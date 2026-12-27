@@ -23,13 +23,21 @@ cd "$(dirname "$0")/.."
 export MSBUILDDISABLENODEREUSE=1
 quiet="-maxcpucount:4 -p:UseSharedCompilation=false -verbosity:quiet -nologo"
 
-rm -rf artifacts/plugins artifacts/packages
+rm -rf artifacts/plugins artifacts/packages artifacts/pack
+# shellcheck disable=SC2086 # Several options.
+dotnet publish applecat.core/tools/AppleCat.Pack --configuration Release --output artifacts/pack $quiet
 for plugin in plugins/*/*.csproj; do
     name=$(basename "$plugin" .csproj)
-    # shellcheck disable=SC2086 # Several options.
+    # shellcheck disable=SC2086
     dotnet publish "$plugin" --configuration Release --output "artifacts/plugins/$name" $quiet
-    # Windows programs have these already, and they are large.
-    rm -f "artifacts/plugins/$name/Microsoft.Windows.SDK.NET.dll" "artifacts/plugins/$name/WinRT.Runtime.dll" "artifacts/plugins/$name"/*.pdb
+    (
+        cd "artifacts/plugins/$name"
+        # What AppleCat has already, and what only helps while writing a plugin.
+        find . -type f | while read -r file; do
+            [ ! -e "../../pack/$file" ] || rm "$file"
+        done
+        rm -f Microsoft.Windows.SDK.NET.dll WinRT.Runtime.dll ./*.pdb ./*.xml
+        find . -type d -empty -delete
+    )
 done
-# shellcheck disable=SC2086
-dotnet run --project applecat.core/tools/AppleCat.Pack --configuration Release $quiet -- artifacts/packages artifacts/plugins/*
+dotnet artifacts/pack/AppleCat.Pack.dll artifacts/packages artifacts/plugins/*

@@ -2,7 +2,8 @@
   <!-- What every plugin has in common. Its version, author and license are in its package.json. -->
   <Import Project="../Directory.Build.props" />
   <PropertyGroup>
-    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- It would list what AppleCat has already, and that isn't in the plugin's folder. -->
+    <GenerateDependencyFile>false</GenerateDependencyFile>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
