@@ -61,9 +61,14 @@ public sealed class MediaControlPlugin : IPlugin
                 "LIST" or "SETTINGS" => null,
                 _ => ["-player"],
             });
-        applecat.AddAction("media-toggle", "Play or pause media", "", () => _ = RunAsync(applecat, "toggle"));
-        applecat.AddAction("media-next", "Next track", "", () => _ = RunAsync(applecat, "next"));
-        applecat.AddAction("media-previous", "Previous track", "", () => _ = RunAsync(applecat, "prev"));
+        foreach (var (name, title, what) in new[]
+        {
+            ("media_toggle", "Play or pause", "toggle"), ("media_next", "Next track", "next"), ("media_previous", "Previous track", "prev"),
+            ("media_stop", "Stop", "stop"), ("media_louder", "Louder", "volume up"), ("media_quieter", "Quieter", "volume down"),
+        })
+        {
+            applecat.AddAction(new ExtensionAction(name, title, target => _ = RunAsync(applecat, what)) { Place = ActionPlace.Extras, Group = "Media" });
+        }
     }
 
     private async Task<bool> RunAsync(Extension applecat, string text, Action<string>? show = null)

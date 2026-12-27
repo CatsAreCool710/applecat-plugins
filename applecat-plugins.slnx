@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="plugins/BrowserExtras/BrowserExtras.csproj" />
   <Project Path="plugins/ChannelGuard/ChannelGuard.csproj" />
   <Project Path="plugins/FileServers/FileServers.csproj" />
   <Project Path="plugins/MediaControl/MediaControl.csproj" />

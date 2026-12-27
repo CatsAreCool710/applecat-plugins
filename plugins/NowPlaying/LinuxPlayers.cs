@@ -25,6 +25,9 @@ internal static class Players
     /// <summary>The players tell it themselves here.</summary>
     public static string AddressOf(Playing playing) => playing.Address;
 
+    /// <summary>By its whole address, or else by the title that some sites give to what they play.</summary>
+    public static string SiteOf(Playing playing) => WebSites.IsName(playing.Player) ? "" : playing.Site;
+
     public static Task<IReadOnlyList<Playing>> AskAsync() => AskAsync(DBusAddress.Session);
 
     /// <summary>What every player has open, on the bus with this address.</summary>

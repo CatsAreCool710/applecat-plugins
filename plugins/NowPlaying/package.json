@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "NowPlaying",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "about": "Adds /np, which tells others what is playing in Spotify, Brave, VLC or nearly any other player or browser. It can announce each new track by itself. Its variables, such as $track, work in aliases, messages and scripts.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
@@ -11,6 +11,14 @@
     "linux"
   ],
   "changes": [
+    {
+      "version": "1.5.0",
+      "what": [
+        "Says which site plays something in a browser, such as YouTube, YouTube Music, Netflix or Spotify, also from a tab in the background. The new variables are $site and $playedon, and there are formats with them to choose from",
+        "Names a site that you installed as an app from Chrome, Brave or Edge by its own name, and Firefox's relatives too",
+        "Hear what is playing and Tell what is playing in the Extras menu, which you can give keys of your own"
+      ]
+    },
     {
       "version": "1.4.1",
       "what": [

@@ -382,9 +382,9 @@ public sealed class ChannelGuardPlugin : IPlugin
             return Task.FromResult(true);
         });
         _applecat.AddAction(new ExtensionAction("protect", "Protect this channel", t => _ = Toggle(t.Conversation, _protect)) { Place = ActionPlace.Conversation, Group = "Channel guard", IsFor = IsForChannel, IsOn = t => IsOn(t, _protect) });
-        _applecat.AddAction(new ExtensionAction("clone-notice", "Tell me about clones", t => _ = Toggle(t.Conversation, _clones)) { Place = ActionPlace.Conversation, Group = "Channel guard", IsFor = IsForChannel, IsOn = t => IsOn(t, _clones) });
+        _applecat.AddAction(new ExtensionAction("clone_notice", "Tell me about clones", t => _ = Toggle(t.Conversation, _clones)) { Place = ActionPlace.Conversation, Group = "Channel guard", IsFor = IsForChannel, IsOn = t => IsOn(t, _clones) });
         _applecat.AddAction(new ExtensionAction("clones", "Find clones", t => _ = Commands.DoAsync(_applecat.App, t.Conversation!, "/clones")) { Place = ActionPlace.Conversation, Group = "Channel guard", IsFor = IsForChannel });
-        foreach (var (name, title, setting) in new[] { ("auto-op", "Always give op here", _ops), ("auto-voice", "Always give voice here", _voices) })
+        foreach (var (name, title, setting) in new[] { ("auto_op", "Always give op here", _ops), ("auto_voice", "Always give voice here", _voices) })
         {
             _applecat.AddAction(new ExtensionAction(name, title, t => _ = ChangeList(t.Conversation!, setting, t.Nick, adds: !IsListed(t, setting)))
             {

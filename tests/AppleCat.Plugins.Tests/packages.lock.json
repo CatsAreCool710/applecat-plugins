@@ -574,6 +574,12 @@
           "AppleCat.Core": "[0.1.0, )"
         }
       },
+      "browserextras": {
+        "type": "Project",
+        "dependencies": {
+          "AppleCat.Core": "[0.1.0, )"
+        }
+      },
       "channelguard": {
         "type": "Project",
         "dependencies": {

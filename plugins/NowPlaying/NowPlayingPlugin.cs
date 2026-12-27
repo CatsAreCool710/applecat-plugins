@@ -103,6 +103,8 @@ public sealed class NowPlayingPlugin : IPlugin
         Add("repeat", "repeat track or repeat all, when the player does that", p => p.Repeat);
         Add("trackurl", "its address on the web, when a browser plays it in the tab that it shows, or when the player tells it on Linux", Address);
         Add("player", "the app that plays it, such as Spotify or Brave", p => p.Player);
+        Add("site", "the site that it is on, such as YouTube or Netflix, when a browser plays it and the site is a known one", Site);
+        Add("playedon", "the site that it is on, or the app that plays it when there is none", p => Site(p) is { Length: > 0 } site ? site : p.Player);
         applecat.AddVariable("players", "every app that has something open", () => string.Join(", ", All().Select(p => p.Player).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)));
         foreach (var name in new[] { "np", "nowplaying" })
         {
@@ -113,23 +115,31 @@ public sealed class NowPlayingPlugin : IPlugin
                 (_, words) => words.Count == 1 ? ["all", "auto", "list", "settings", "-me"] : words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? ["on", "off", "list"] : null);
         }
 
+        void Offer(string name, string title, string command) => applecat.AddAction(
+            new ExtensionAction(name, title, t => _ = Commands.DoAsync(applecat.App, t.Conversation!, command)) { Place = ActionPlace.Extras, Group = "Media", IsFor = t => t.Conversation is not null });
+        Offer("hear_playing", "Hear what is playing", "/np -me");
+        Offer("tell_playing", "Tell what is playing", "/np");
         applecat.AddTimer(_step, () => Watch(applecat, Format), isRepeated: true);
     }
 
     /// <summary>What /np can say, to begin with. What is in brackets is left out when the player doesn't tell it.</summary>
     private static readonly ImmutableArray<(string Name, string Value)> _presets =
     [
+        ("Track and site or app", "/me is listening to $track[ on $playedon]"),
         ("Track and app", "/me is listening to $track[ on $player]"),
+        ("Track, site and app", "/me is listening to $track[ on $site][ in $player]"),
         ("Only the track", "/me is listening to $track"),
         ("Track, album and app", "/me is listening to $track[ from $album][ on $player]"),
         ("Track, app and link", "/me is listening to $track[ on $player][ $trackurl]"),
         ("Track, time and app", "/me is listening to $track[ ($progress)][ on $player]"),
-        ("Everything", "/me is listening to $track[ from $album][, $trackyear][, disc $disc][, track $tracknumber][ of $tracks][, by $composer][, $genre][ ($progress)][, $audioformat][, $bitrate][, $samplerate][, $audiochannels][ at $speed][, $shuffle][, $repeat][ on $player]"),
+        ("Everything", "/me is listening to $track[ from $album][, $trackyear][, disc $disc][, track $tracknumber][ of $tracks][, by $composer][, $genre][ ($progress)][, $audioformat][, $bitrate][, $samplerate][, $audiochannels][ at $speed][, $shuffle][, $repeat][ on $site][ in $player]"),
     ];
 
     private static readonly ImmutableArray<(string Name, string Value)> _videoPresets =
     [
+        ("Video and site or app", "/me is watching $track[ on $playedon]"),
         ("Video and app", "/me is watching $track[ on $player]"),
+        ("Video, site and app", "/me is watching $track[ on $site][ in $player]"),
         ("Only the video", "/me is watching $track"),
         ("Video and link", "/me is watching $track[ $trackurl]"),
         ("Video, time and app", "/me is watching $track[ ($progress)][ on $player]"),
@@ -294,14 +304,14 @@ public sealed class NowPlayingPlugin : IPlugin
         : time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time:mm\\:ss}" : time.ToString(@"m\:ss", CultureInfo.InvariantCulture);
 
     /// <summary>Its address. A browser is only asked for it when a text has it, because that makes the browser work for screen readers.</summary>
-    private static string Address(Playing playing)
-    {
-        if (playing.Address.Length > 0)
-        {
-            return playing.Address;
-        }
+    private static string Address(Playing playing) => playing.Address.Length > 0 ? playing.Address : Ask(playing, Players.AddressOf);
 
-        var asking = Task.Run(() => Players.AddressOf(playing));
+    /// <summary>The site that it is on. The same goes for it, unless the title of a window tells it.</summary>
+    private static string Site(Playing playing) => Ask(playing, Players.SiteOf);
+
+    private static string Ask(Playing playing, Func<Playing, string> how)
+    {
+        var asking = Task.Run(() => how(playing));
         try
         {
             return asking.Wait(_patience) ? asking.Result : "";

@@ -6,9 +6,11 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Added
 
+- BrowserExtras 1.0.0: `/www` tells others the page that is open in your browser, and `/pages` lists the open tabs to tell about or copy one.
+- NowPlaying 1.5.0: names the site that plays, such as YouTube or Netflix, and sites that are installed as an app. It is in the Extras menu too.
+- MediaControl 1.1.0: Stop, Louder and Quieter in its menu.
 - SystemInfo 1.5.0: caches, socket, bus and multiplier of the processor; temperature, power, fan and speed of the graphics; space on each drive; the parts of the main board and firmware; traffic now; and the longest that the computer was on.
 - FileServers 1.0.0: `/packs` searches the files that bots offer, gets them one after another, reads the lists that bots send, and can keep offers from being read out.
-- ChannelGuard 1.0.0: looks after channels where you have op. `/protect` warns, kicks and bans for floods, repeats, capitals and unwanted words, `/autoop` and `/autovoice` know people by their account, `/modelock` keeps the modes, and `/clones` finds people with the same address. All of it is off until you turn it on for a channel.
 - ChannelGuard 1.0.0: looks after channels where you have op. `/protect` warns, kicks and bans for floods, repeats, capitals and unwanted words, `/autoop` and `/autovoice` know people by their account, `/modelock` keeps the modes, and `/clones` finds people with the same address. All of it is off until you turn it on for a channel.
 - MediaControl 1.0.0: `/media` plays, pauses, goes to the next or previous track, seeks, and changes the volume, shuffle, repeat and speed of the player that is open.
 - NowPlaying 1.4.0: `$trackurl`, the link of what plays, works with browsers on Windows.
@@ -25,6 +27,11 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 - NowPlaying 1.1.0: `/np`, with a format and variables. It can announce new tracks.
 - SystemInfo 1.1.0: `/sysinfo`, with a format and variables, or for one part at a time.
 
+### Changed
+
+- MediaControl 1.1.0: its menu is in Extras instead of Tools.
+- MediaControl 1.1.0 and ChannelGuard 1.0.1: names for keys have underscores, such as `media_next`.
+
 ### Removed
 
 - NowPlaying 1.3.0: `/np play`, `/np pause`, `/np next` and `/np previous`.
@@ -33,9 +40,6 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 - NowPlaying 1.4.1 and MediaControl 1.0.1: name the app that plays something, instead of Msedgewebview2, when it shows web pages with a part of Edge.
 - SystemInfo 1.4.0: names a second graphics card that no screen uses, and long names of sound devices in full.
-
-### Fixed
-
 - NowPlaying 1.4.0: an announcement is about its own track, old answers aren't told as new, and one stuck player doesn't hide the others.
 - NowPlaying 1.4.0: the names of more apps from the Microsoft Store, and Winamp's title when it runs along the taskbar.
 - SystemInfo 1.4.1: a slow desktop on Linux doesn't hold up AppleCat.

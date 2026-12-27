@@ -26,9 +26,11 @@ namespace NowPlaying;
 /// </summary>
 internal static class Players
 {
-    public static string Name(string id) => WindowsHosts.IsPart(id) ? WindowsHosts.Playing() : WindowsNames.Of(id);
+    public static string Name(string id) => WindowsHosts.IsPart(id) ? WindowsHosts.Playing() : WindowsApps.NameOf(id) is { Length: > 0 } known ? known : WindowsNames.Of(id);
 
     public static string AddressOf(Playing playing) => WindowsBrowsers.AddressOf(playing);
+
+    public static string SiteOf(Playing playing) => WindowsBrowsers.SiteOf(playing);
 
     public static async Task<IReadOnlyList<Playing>> AskAsync()
     {
@@ -86,6 +88,7 @@ internal static class Players
         var position = time.Position - time.StartTime + (isPlaying && time.LastUpdatedTime.Year > 2000 ? (DateTimeOffset.Now - time.LastUpdatedTime) * speed : TimeSpan.Zero);
         return new(Clean(media.Title), Name(session.SourceAppUserModelId ?? ""))
         {
+            Browser = WindowsApps.BrowserOf(session.SourceAppUserModelId ?? ""),
             Artist = Clean(media.Artist) is { Length: > 0 } artist ? artist : Clean(media.AlbumArtist),
             Album = Clean(media.AlbumTitle),
             AlbumArtist = Clean(media.AlbumArtist),

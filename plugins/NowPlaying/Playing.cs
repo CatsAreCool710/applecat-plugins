@@ -20,6 +20,9 @@ namespace NowPlaying;
 /// <summary>What one player has open.</summary>
 internal sealed record Playing(string Title, string Player)
 {
+    /// <summary>The browser that it plays in, when the player's name is another, such as that of a site installed as an app.</summary>
+    public string Browser { get; init; } = "";
+
     public string Artist { get; init; } = "";
 
     public string Album { get; init; } = "";
@@ -34,6 +37,9 @@ internal sealed record Playing(string Title, string Player)
 
     /// <summary>On the web. Where a file is on the computer is nobody else's business.</summary>
     public string Address { get; init; } = "";
+
+    /// <summary>The site that it is on, when the player tells the address and it is a known one.</summary>
+    public string Site { get; init; } = "";
 
     public string Type { get; init; } = "";
 

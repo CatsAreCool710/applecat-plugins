@@ -31,7 +31,9 @@ dotnet build $tool --configuration Release $quiet
 for plugin in plugins/*/*.csproj; do
     name=$(basename "$plugin" .csproj)
     # One that is built for each system has its libraries in a folder for each.
-    if grep -q '<TargetFrameworks>' "$plugin"; then kinds='net11.0:linux net11.0-windows10.0.17763.0:windows'; else kinds='net11.0:.'; fi
+    if grep -q '<TargetFrameworks>' "$plugin"; then kinds='net11.0:linux net11.0-windows10.0.17763.0:windows'
+    elif grep -q '<TargetFramework>net11.0-windows' "$plugin"; then kinds='net11.0-windows10.0.17763.0:windows'
+    else kinds='net11.0:.'; fi
     for kind in $kinds; do
         # shellcheck disable=SC2086
         dotnet publish "$plugin" --configuration Release --framework "${kind%%:*}" --output "artifacts/plugins/$name/${kind#*:}" -p:DebugType=none $quiet

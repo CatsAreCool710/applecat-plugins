@@ -16,132 +16,93 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Concurrent;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-using Microsoft.CSharp.RuntimeBinder;
 
 namespace NowPlaying;
 
 /// <summary>
-/// The address of the page that plays something. Windows isn't told it, so the browser is asked for
-/// it as a screen reader asks. Only the tab that a window shows can be asked for, and only one with
-/// the title of what plays is.
+/// The page that plays something. Windows isn't told it, so it is looked for among the tabs of the
+/// browser, by its title or because the browser says that it makes a sound.
 /// </summary>
-internal static partial class WindowsBrowsers
+internal static class WindowsBrowsers
 {
-    private const uint Client = 0xFFFFFFFC;
-
-    /// <summary>From a window of Firefox to the page in it.</summary>
-    private const int Embeds = 0x1009;
-
     /// <summary>What was found before, for when another tab is shown while it plays on.</summary>
-    private static readonly ConcurrentDictionary<(string Player, string Track), string> _known = new();
+    private static readonly ConcurrentDictionary<(string Player, string Track), string> _addresses = new();
+    private static readonly ConcurrentDictionary<(string Player, string Track), string> _sites = new();
 
-    private static readonly string[] _firefoxes = ["firefox", "zen", "librewolf", "waterfox", "floorp"];
-    private static readonly string[] _chromiums = ["chrome", "brave", "msedge", "vivaldi", "opera", "chromium", "thorium", "arc"];
-
-    /// <summary>The address, or nothing when it can't be known.</summary>
-    public static string AddressOf(Playing playing)
+    /// <summary>The address, or nothing when it can't be known. Only the tab that a window shows tells it.</summary>
+    public static string AddressOf(Playing playing) => Once(_addresses, playing, static p =>
     {
-        var key = (playing.Player, playing.Track);
-        if (_known.TryGetValue(key, out var known))
+        foreach (var (window, title, program) in WindowsOf(p))
         {
-            return known;
-        }
-
-        var found = playing.Title.Length == 0 ? "" : Find(playing);
-        if (found.Length > 0)
-        {
-            if (_known.Count > 100)
+            if (Has(title, p) && WebAddresses.Clean(WindowsPages.AddressOf(window, program)) is { Length: > 0 } address)
             {
-                _known.Clear();
-            }
-
-            _known[key] = found;
-        }
-
-        return found;
-    }
-
-    /// <summary>Whether something plays in this browser. The kin of Firefox go by a number that comes from their folder.</summary>
-    internal static bool IsPlayer(string player, string program) =>
-        Players.Name(program).Equals(player, StringComparison.OrdinalIgnoreCase)
-        || (_firefoxes.Contains(program, StringComparer.OrdinalIgnoreCase) && player.Length == 16 && player.All(char.IsAsciiHexDigit));
-
-    private static string Find(Playing playing)
-    {
-        var programs = new Dictionary<uint, bool>();
-        foreach (var process in Process.GetProcesses())
-        {
-            using (process)
-            {
-                var isFirefox = _firefoxes.Contains(process.ProcessName, StringComparer.OrdinalIgnoreCase);
-                if ((isFirefox || _chromiums.Contains(process.ProcessName, StringComparer.OrdinalIgnoreCase)) && IsPlayer(playing.Player, process.ProcessName))
-                {
-                    programs[(uint)process.Id] = isFirefox;
-                }
-            }
-        }
-
-        if (programs.Count == 0)
-        {
-            return "";
-        }
-
-        foreach (var (window, program) in WindowsTitles.Titled(programs.Keys, playing.Title))
-        {
-            try
-            {
-                if (Page(window, programs[program]) is { } page && WebAddresses.Clean((string?)page.accValue(0) ?? "") is { Length: > 0 } address)
-                {
-                    return address;
-                }
-            }
-            catch (Exception e) when (e is COMException or RuntimeBinderException or InvalidCastException or NotImplementedException or ArgumentException)
-            {
-                // It has no page, or closed just now.
+                return address;
             }
         }
 
         return "";
-    }
+    });
 
-    private static dynamic? Page(nint window, bool isFirefox)
+    /// <summary>The name of the site, when it is one that is known for what it plays.</summary>
+    public static string SiteOf(Playing playing) => WebSites.IsName(playing.Player) && playing.Browser.Length > 0 ? playing.Player : Once(_sites, playing, Find);
+
+    private static string Find(Playing playing)
     {
-        if (isFirefox)
+        // The titles of windows are there for the asking.
+        var windows = WindowsOf(playing);
+        foreach (var (window, title, program) in windows)
         {
-            return Ask(window) is { } root ? root.accNavigate(Embeds, 0) : null;
-        }
-
-        // Each page of the others has a window of its own, and only that of the tab in front is shown.
-        for (nint page = 0; (page = FindWindowEx(window, page, "Chrome_RenderWidgetHostHWND", null)) != 0;)
-        {
-            if (IsWindowVisible(page))
+            if (Has(title, playing) && !WindowsPages.IsPrivate(title) && WebSites.OfTitle(WindowsPages.WithoutBrowser(title)) is { Length: > 0 } site)
             {
-                return Ask(page);
+                return site;
             }
         }
 
-        return null;
+        return windows.Count == 0 ? "" : Choose(WindowsPages.All(Players.Name, program => IsPlayer(playing, program)), playing);
     }
 
-    private static dynamic? Ask(nint window)
+    /// <summary>The site of the page with the title of what plays, or of the only one that is heard.</summary>
+    internal static string Choose(IReadOnlyList<Page> pages, Playing playing)
     {
-        var kind = new Guid("00020400-0000-0000-C000-000000000046"); // IDispatch
-        return !IsHungAppWindow(window) && AccessibleObjectFromWindow(window, Client, ref kind, out var found) == 0 ? found : null;
+        var its = pages.Where(p => Has(p.Title, playing)).ToList();
+        if (its.Count == 0)
+        {
+            its = [.. pages.Where(p => p.IsHeard)];
+        }
+
+        var sites = its.Select(p => p.IsPrivate ? "" : WebSites.OfAddress(p.Address) is { Length: > 0 } site ? site : WebSites.OfTitle(p.Title)).Distinct().ToList();
+        return sites is [var one] ? one : "";
     }
 
-    [DllImport("oleacc")]
-    private static extern int AccessibleObjectFromWindow(nint window, uint what, ref Guid kind, [MarshalAs(UnmanagedType.IDispatch)] out object? found);
+    /// <summary>Whether something plays in this browser. The kin of Firefox go by a number that comes from their folder.</summary>
+    internal static bool IsPlayer(string player, string program) =>
+        Players.Name(program).Equals(player, StringComparison.OrdinalIgnoreCase) || (WindowsPages.IsFirefox(program) && WindowsApps.IsNumber(player));
 
-    [LibraryImport("user32", EntryPoint = "FindWindowExW", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial nint FindWindowEx(nint parent, nint after, string kind, string? title);
+    private static bool IsPlayer(Playing playing, string program) => IsPlayer(playing.Browser.Length > 0 ? playing.Browser : playing.Player, program);
 
-    [LibraryImport("user32")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool IsWindowVisible(nint window);
+    private static bool Has(string title, Playing playing) => playing.Title.Length > 0 && title.Contains(playing.Title, StringComparison.OrdinalIgnoreCase);
 
-    [LibraryImport("user32")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool IsHungAppWindow(nint window);
+    private static IReadOnlyList<(nint Window, string Title, string Program)> WindowsOf(Playing playing) => WindowsPages.Windows(program => IsPlayer(playing, program));
+
+    private static string Once(ConcurrentDictionary<(string, string), string> known, Playing playing, Func<Playing, string> find)
+    {
+        var key = (playing.Player, playing.Track);
+        if (known.TryGetValue(key, out var before))
+        {
+            return before;
+        }
+
+        var found = playing.Title.Length == 0 ? "" : find(playing);
+        if (found.Length > 0)
+        {
+            if (known.Count > 100)
+            {
+                known.Clear();
+            }
+
+            known[key] = found;
+        }
+
+        return found;
+    }
 }

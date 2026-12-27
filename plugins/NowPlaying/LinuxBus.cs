@@ -110,6 +110,7 @@ internal static class LinuxBus
             Disc = (int)Number(about, "xesam:discNumber"),
             Year = Text(about, "xesam:contentCreated") is { Length: >= 4 } made && int.TryParse(made.AsSpan(0, 4), CultureInfo.InvariantCulture, out var year) ? year : 0,
             Address = WebAddresses.Clean(address),
+            Site = WebSites.OfAddress(address),
             File = where is { IsFile: true } ? where.LocalPath : "",
             Volume = its.ContainsKey("Volume") ? (int)Math.Round(Number(its, "Volume") * 100) : null,
             Type = ofFile.Item2,

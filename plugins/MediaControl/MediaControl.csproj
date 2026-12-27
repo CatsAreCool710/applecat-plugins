@@ -10,11 +10,11 @@
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <Compile Remove="Windows*.cs" />
-    <Compile Include="../NowPlaying/LinuxBus.cs;../NowPlaying/WebAddresses.cs" LinkBase="Shared" />
+    <Compile Include="../NowPlaying/LinuxBus.cs;../NowPlaying/WebAddresses.cs;../NowPlaying/WebSites.cs" LinkBase="Shared" />
     <PackageReference Include="Tmds.DBus.Protocol" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
     <Compile Remove="Linux*.cs" />
-    <Compile Include="../NowPlaying/WindowsTitles.cs;../NowPlaying/WindowsHosts.cs;../NowPlaying/WindowsWinamp.cs;../NowPlaying/WindowsSound.cs" LinkBase="Shared" />
+    <Compile Include="../NowPlaying/WindowsTitles.cs;../NowPlaying/WindowsApps.cs;../NowPlaying/WindowsHosts.cs;../NowPlaying/WindowsWinamp.cs;../NowPlaying/WindowsSound.cs" LinkBase="Shared" />
   </ItemGroup>
 </Project>

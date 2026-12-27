@@ -28,6 +28,7 @@
     <Compile Remove="Windows*.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
+    <ProjectReference Include="../../plugins/BrowserExtras/BrowserExtras.csproj" Aliases="browser" />
     <Compile Remove="Linux*.cs" />
   </ItemGroup>
   <ItemGroup>

@@ -4,6 +4,17 @@ Plugins for [AppleCat](https://github.com/CatsAreCool710/applecat.windows), an I
 
 Once a plugin is loaded, its settings have a page of their own in AppleCat's settings.
 
+## BrowserExtras
+
+Tells others about the page that you have open in Firefox, Chrome, Brave, Edge or another relative of theirs, and lists your tabs. It is for Windows.
+
+- `/www` tells this conversation the title and link of the page in the browser window that you used last. `/www -me` tells only you.
+- `/pages` lists the open tabs of every browser, with which of them plays sound. `/pages cat` has only those with that word. You can tell this conversation about one, or copy its link or title. Only you see the list.
+- Its settings have what `/www` says, and browsers to ignore. The variables are `$pagetitle`, `$pageurl`, `$pagesite`, `$browser` and `$pagecount`.
+- Both are in the Extras menu, under Browser, and can have keys.
+
+Browsers give the names of all their tabs, but only the link of the one that each window shows. Links are told without what sites add to follow you. A page in a private window is never told, and neither is one on your own network, or with something like a password in its link. Nothing is asked of any website or service.
+
 ## ChannelGuard
 
 Looks after channels where you are an operator. It works by itself, and everything is off until you turn it on for a channel. For what you do by hand, AppleCat has Channel tools.
@@ -39,7 +50,7 @@ AppleCat takes the files that you asked for without asking you again, when they 
 - `/media list` has every player that is open. `/media use VLC` always controls that one, and `/media use auto` goes back to whichever plays. `/media next -player VLC` is for once.
 - `/media settings` opens its settings: the player, those to leave alone, how far forward and back go, how much the volume changes, and what you hear after a command.
 
-**Play or pause media**, **Next track** and **Previous track** are in the Tools menu. They have no keys at first, and Keyboard shortcuts in Settings can give them some.
+**Media** in the Extras menu has play or pause, next, previous, stop, louder and quieter. They have no keys at first, and Keyboard shortcuts in Settings can give them some.
 
 A player decides what other programs can do with it, and you are told when it doesn't let them. On Windows, players that work with the media keys usually take play, pause, next and previous, and some of them the rest. VLC, foobar2000, Winamp, WACUP, mpv, SMPlayer, MPC-HC, MPC-BE and PotPlayer are controlled through their window when they don't. That has play, pause, next and previous, and also seeking in Winamp, WACUP and PotPlayer, and shuffle and repeat in the first two. The volume is there while the player makes sound. On Linux it goes over D-Bus, and most players take nearly everything.
 
@@ -53,13 +64,15 @@ A player decides what other programs can do with it, and you are told when it do
 - `/np list` shows what every player has open.
 - `/np settings` opens its settings.
 
-- **What /np says** starts as `/me is listening to $track[ on $player]`. Choose one of the presets, with the album, the time or everything, or write your own. With `/me` in front it is an action. Videos have a format of their own, for players that tell which it is.
+- **What /np says** starts as `/me is listening to $track[ on $playedon]`. Choose one of the presets, with the album, the time or everything, or write your own. With `/me` in front it is an action. Videos have a format of their own, for players that tell which it is.
 - **Players to ignore** keeps a browser out of it, for example.
 - **Titles to ignore** leaves out advertisements, for example.
 - **Include what is paused** also takes what you just paused.
-- Variables: `$track` (artist and title), `$artist`, `$title`, `$subtitle`, `$album`, `$albumartist`, `$composer`, `$genre`, `$trackyear`, `$disc`, `$tracknumber`, `$tracks`, `$length`, `$position`, `$remaining`, `$progress`, `$percent`, `$endsat`, `$speed`, `$shuffle`, `$repeat`, `$mediatype`, `$playstate`, `$volume`, `$bitrate`, `$samplerate`, `$audiochannels`, `$audioformat`, `$bpm`, `$publisher`, `$trackcomment`, `$listposition`, `$trackurl`, `$player` (the app) and `$players` (every app that has something open). What the player doesn't tell is read from the file, such as the bitrate, year and composer. Which file it is can only be known from Winamp, WACUP, and players on Linux. The name of the file is never told to anyone. `$trackurl` is for Linux.
+- Variables: `$track` (artist and title), `$artist`, `$title`, `$subtitle`, `$album`, `$albumartist`, `$composer`, `$genre`, `$trackyear`, `$disc`, `$tracknumber`, `$tracks`, `$length`, `$position`, `$remaining`, `$progress`, `$percent`, `$endsat`, `$speed`, `$shuffle`, `$repeat`, `$mediatype`, `$playstate`, `$volume`, `$bitrate`, `$samplerate`, `$audiochannels`, `$audioformat`, `$bpm`, `$publisher`, `$trackcomment`, `$site`, `$playedon`, `$listposition`, `$trackurl`, `$player` (the app) and `$players` (every app that has something open). What the player doesn't tell is read from the file, such as the bitrate, year and composer. Which file it is can only be known from Winamp, WACUP, and players on Linux. The name of the file is never told to anyone. `$trackurl` is for Linux.
 
 On Windows it knows every player that works with the media keys. VLC, foobar2000, Winamp, WACUP, mpv, SMPlayer, MPC-HC, MPC-BE and PotPlayer are read from the title of their window when they don't, which has no times. Winamp and WACUP answer more, so they have everything. On Linux it asks the players over D-Bus, as nearly all of them can be.
+
+`$site` is the site that a browser plays from, such as YouTube, YouTube Music, Netflix or Spotify. It is found by the names of the tabs, so it also works for one in the background. Only well-known sites for music and videos are named, and nothing in a private window is. `$playedon` is the site, or the app when there is none. A site that you installed as an app goes by its own name.
 
 `$trackurl` only uses what is on this computer. On Windows it has the page that Firefox, Chrome, Brave or Edge plays from, and nothing for Spotify's app, which doesn't tell its link. On Linux, Firefox and Spotify tell theirs, and Chrome and its relatives do with Plasma's browser integration.
 
