@@ -14,6 +14,8 @@
     <PackageReference Include="xunit.v3.mtp-v2" />
     <ProjectReference Include="../../applecat.core/src/AppleCat.Core/AppleCat.Core.csproj" />
     <ProjectReference Include="../../applecat.core/tools/AppleCat.Pack/AppleCat.Pack.csproj" />
+    <!-- It has some of the same code as Now playing, so its names are kept apart. -->
+    <ProjectReference Include="../../plugins/MediaControl/MediaControl.csproj" Aliases="media" />
     <ProjectReference Include="../../plugins/NowPlaying/NowPlaying.csproj" />
     <ProjectReference Include="../../plugins/SystemInfo/SystemInfo.csproj" />
     <Compile Include="../../applecat.core/tests/AppleCat.Core.Tests/Helpers.cs" Link="Helpers.cs" />

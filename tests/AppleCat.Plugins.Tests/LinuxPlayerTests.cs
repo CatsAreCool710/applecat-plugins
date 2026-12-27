@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+extern alias media;
+
 using System.Diagnostics;
 using NowPlaying;
 using Tmds.DBus.Protocol;
@@ -30,9 +32,27 @@ public sealed class LinuxPlayerTests
 
         public bool HandlesChildPaths => false;
 
+        /// <summary>What it was told to do.</summary>
+        public List<string> Told { get; } = [];
+
         public ValueTask HandleMethodAsync(MethodContext context)
         {
+            var member = context.Request.MemberAsString!;
             var reader = context.Request.GetBodyReader();
+            if (member != "GetAll")
+            {
+                Told.Add(member switch
+                {
+                    "Set" => $"{reader.ReadString()} {reader.ReadString()} {reader.ReadVariantValue()}",
+                    "SetPosition" => $"{member} {reader.ReadObjectPathAsString()} {reader.ReadInt64()}",
+                    "Seek" => $"{member} {reader.ReadInt64()}",
+                    _ => member,
+                });
+                using var nothing = context.CreateReplyWriter(null);
+                context.Reply(nothing.CreateMessage());
+                return ValueTask.CompletedTask;
+            }
+
             var of = reader.ReadString();
             using var writer = context.CreateReplyWriter("a{sv}");
             writer.WriteDictionary(of == "org.mpris.MediaPlayer2" ? new Dictionary<string, VariantValue> { ["Identity"] = name } : its);
@@ -52,17 +72,22 @@ public sealed class LinuxPlayerTests
             Assert.Empty(await Players.AskAsync(address));
 
             var opened = new List<DBusConnection>();
-            async Task Open(string bus, string name, Dictionary<string, VariantValue> its)
+            async Task<Player> Open(string bus, string name, Dictionary<string, VariantValue> its)
             {
+                var player = new Player(name, its);
                 var connection = new DBusConnection(address!);
                 opened.Add(connection);
                 await connection.ConnectAsync();
-                connection.AddMethodHandler(new Player(name, its));
+                connection.AddMethodHandler(player);
                 await connection.RequestNameAsync("org.mpris.MediaPlayer2." + bus, RequestNameOptions.None);
+                return player;
             }
 
-            await Open("a", "Rhythmbox", new()
+            var rhythmbox = await Open("a", "Rhythmbox", new()
             {
+                ["CanGoNext"] = true,
+                ["CanSeek"] = true,
+                ["CanPlay"] = true,
                 ["PlaybackStatus"] = "Paused",
                 ["LoopStatus"] = "Playlist",
                 ["Shuffle"] = true,
@@ -71,6 +96,7 @@ public sealed class LinuxPlayerTests
                 ["Position"] = 65_000_000L,
                 ["Metadata"] = new Dict<string, VariantValue>
                 {
+                    ["mpris:trackid"] = new ObjectPath("/track/3"),
                     ["xesam:title"] = "Song",
                     ["xesam:artist"] = new Array<string>(["Ann", "Bob"]),
                     ["xesam:album"] = "Album",
@@ -110,6 +136,23 @@ public sealed class LinuxPlayerTests
             // Where the file is stays out of it.
             Assert.Equal(new Playing("A Film", "vlc") { Type = "video", File = "/home/ann/A Film.mkv" }, all[1]);
             Assert.Equal(2, all.Count);
+
+            // The same players, told what to do.
+            var media = new media::MediaControl.MediaCommands(() => media::MediaControl.Players.FindAsync(address), TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(20));
+            foreach (var (text, isDone) in new[]
+                {
+                    ("next", true), ("prev", false), ("play", true), ("stop", true), ("seek 2:00", true), ("volume 70", true), ("shuffle", true), ("repeat track", true),
+                    ("speed 2", false), ("mute", true),
+                })
+            {
+                Assert.Equal((text, isDone), (text, (await media.RunAsync(text + " -player Rhythmbox", new())).IsDone));
+            }
+
+            const string Its = "org.mpris.MediaPlayer2.Player ";
+            Assert.Equal(["Next", "Play", "Stop", "SetPosition /track/3 120000000"], rhythmbox.Told[..4]);
+            Assert.All(rhythmbox.Told[4..], told => Assert.StartsWith(Its, told, StringComparison.Ordinal));
+            Assert.Equal(["Volume", "Shuffle", "LoopStatus", "Volume"], rhythmbox.Told[4..].Select(told => told.Split(' ')[1]));
+            Assert.Equal(3, (await media.RunAsync("list", new())).Lines.Count);
             opened.ForEach(c => c.Dispose());
         }
         finally

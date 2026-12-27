@@ -6,6 +6,7 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Added
 
+- MediaControl 1.0.0: `/media` plays, pauses, goes to the next or previous track, seeks, and changes the volume, shuffle, repeat and speed of the player that is open.
 - NowPlaying 1.4.0: `$trackurl`, the link of what plays, works with browsers on Windows.
 - NowPlaying 1.4.0: players to prefer when several play at once.
 - NowPlaying 1.3.0: works with VLC, foobar2000, Winamp, WACUP, mpv, SMPlayer, MPC-HC, MPC-BE and PotPlayer too.

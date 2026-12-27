@@ -75,15 +75,18 @@ internal static partial class WindowTitles
         }
 
         // Their own name comes last, in the user's language. A window with only that has nothing open.
-        var ending = player switch { "MPC-HC" => "Media Player Classic", "MPC-BE" => "MPC-BE", _ => player };
         var at = title.LastIndexOf(" - ", StringComparison.Ordinal);
-        if (at <= 0 || !(title[(at + 3)..] is var last && (last.Contains(ending, StringComparison.OrdinalIgnoreCase) || last.Contains(player, StringComparison.OrdinalIgnoreCase))))
+        if (at <= 0 || !IsOf(player, title[(at + 3)..]))
         {
             return null;
         }
 
         return title[..at].Trim() is { Length: > 0 } name && !name.Equals("No file", StringComparison.Ordinal) ? FileNames.Track(name, player) : null;
     }
+
+    /// <summary>Whether a title has the player's own name in it.</summary>
+    public static bool IsOf(string player, string title) => title.Contains(player, StringComparison.OrdinalIgnoreCase)
+        || (player == "MPC-HC" && title.Contains("Media Player Classic", StringComparison.OrdinalIgnoreCase));
 
     // Ann - [Album #03] Title  [foobar2000]
     [GeneratedRegex(@"^(?:(?<artist>.+?) - )?(?:\[(?<album>.+?)(?: CD\d+)?(?: #(?<number>\d+))?\] )?(?<title>.+?)\s+\[foobar2000[^\]]*\]$", RegexOptions.ExplicitCapture)]

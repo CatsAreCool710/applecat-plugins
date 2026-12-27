@@ -26,34 +26,7 @@ namespace NowPlaying;
 /// </summary>
 internal static class Players
 {
-    /// <summary>What a player calls itself to Windows, as a name to read.</summary>
-    public static string Name(string id)
-    {
-        ArgumentNullException.ThrowIfNull(id);
-
-        // An app from the store is Publisher.App_letters!Name, and a program may be Name.exe, Name.more or com.maker.Name.
-        var name = id[(id.LastIndexOf('!') + 1)..];
-        if (id.Contains('!', StringComparison.Ordinal) && name.Equals("App", StringComparison.OrdinalIgnoreCase))
-        {
-            // Many are only called App there.
-            name = id.Split('_')[0].Split('.')[^1];
-        }
-
-        name = name[(name.LastIndexOf('\\') + 1)..];
-        name = name.StartsWith("com.", StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name.Split('.')[^1] : name.Split('.')[0];
-        return name switch
-        {
-            _ when WindowTitles.Players.TryGetValue(name, out var known) => known,
-
-            // Firefox goes by a number that it makes from its folder. This is the usual one.
-            "308046B0AF4A39CB" => "Firefox",
-            "MSEdge" or "msedge" => "Edge",
-            "ZuneMusic" => "Media Player",
-            "ZuneVideo" => "Movies & TV",
-            { Length: > 0 } => char.ToUpperInvariant(name[0]) + name[1..],
-            _ => "",
-        };
-    }
+    public static string Name(string id) => WindowsNames.Of(id);
 
     public static string AddressOf(Playing playing) => WindowsBrowsers.AddressOf(playing);
 

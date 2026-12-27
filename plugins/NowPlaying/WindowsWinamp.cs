@@ -51,7 +51,10 @@ internal static partial class WindowsWinamp
         };
     }
 
-    private static int? Ask(nint window, nint value, nint what) => (int?)Send(window, value, what);
+    /// <summary>Of its many windows, only one tells its version.</summary>
+    public static bool IsMain(nint window) => Ask(window, 0, 0) is > 0;
+
+    internal static int? Ask(nint window, nint value, nint what) => (int?)Send(window, value, what);
 
     /// <summary>One that hangs is asked no longer than this.</summary>
     private static nint? Send(nint window, nint value, nint what)

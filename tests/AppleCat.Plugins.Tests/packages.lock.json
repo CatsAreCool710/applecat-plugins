@@ -263,6 +263,13 @@
           "AppleCat.Core": "[0.1.0, )"
         }
       },
+      "mediacontrol": {
+        "type": "Project",
+        "dependencies": {
+          "AppleCat.Core": "[0.1.0, )",
+          "Tmds.DBus.Protocol": "[0.95.2, )"
+        }
+      },
       "nowplaying": {
         "type": "Project",
         "dependencies": {
@@ -538,6 +545,12 @@
         "type": "Project"
       },
       "applecat.pack": {
+        "type": "Project",
+        "dependencies": {
+          "AppleCat.Core": "[0.1.0, )"
+        }
+      },
+      "mediacontrol": {
         "type": "Project",
         "dependencies": {
           "AppleCat.Core": "[0.1.0, )"

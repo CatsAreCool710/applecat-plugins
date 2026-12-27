@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net11.0-windows10.0.17763.0</TargetFrameworks>
+    <!-- Each part can be built on any system. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+  <!-- How players are found is the same as in Now playing. -->
+  <ItemGroup>
+    <Compile Include="../NowPlaying/Playing.cs;../NowPlaying/FileNames.cs;../NowPlaying/WindowTitles.cs;../NowPlaying/WindowsNames.cs" LinkBase="Shared" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <Compile Remove="Windows*.cs" />
+    <Compile Include="../NowPlaying/LinuxBus.cs;../NowPlaying/WebAddresses.cs" LinkBase="Shared" />
+    <PackageReference Include="Tmds.DBus.Protocol" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
+    <Compile Remove="Linux*.cs" />
+    <Compile Include="../NowPlaying/WindowsTitles.cs;../NowPlaying/WindowsWinamp.cs;../NowPlaying/WindowsSound.cs" LinkBase="Shared" />
+  </ItemGroup>
+</Project>

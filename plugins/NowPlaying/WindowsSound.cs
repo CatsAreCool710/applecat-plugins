@@ -30,15 +30,29 @@ internal static class WindowsSound
     /// </summary>
     public static Dictionary<uint, bool> Heard(IEnumerable<uint> programs)
     {
+        const int IsActive = 1;
         var all = new Dictionary<uint, bool>();
         var wanted = programs.ToHashSet();
+        Each((id, session) =>
+        {
+            if (wanted.Contains(id) && ((ISession)session).GetState(out var state) >= 0)
+            {
+                all[id] = all.GetValueOrDefault(id) || state == IsActive;
+            }
+        });
+        return all;
+    }
+
+    /// <summary>Goes through every program that has sound, with what Windows knows it by.</summary>
+    public static void Each(Action<uint, object> look)
+    {
         try
         {
             const int IsActive = 1;
             var devices = (IDevices)(object)new DeviceList();
             if (devices.EnumAudioEndpoints(Output, IsActive, out var outputs) < 0 || outputs.GetCount(out var count) < 0)
             {
-                return all;
+                return;
             }
 
             for (var i = 0u; i < count; i++)
@@ -52,9 +66,9 @@ internal static class WindowsSound
 
                 for (var j = 0; j < many; j++)
                 {
-                    if (sessions.GetSession(j, out var session) >= 0 && session.GetProcessId(out var id) >= 0 && wanted.Contains(id) && session.GetState(out var state) >= 0)
+                    if (sessions.GetSession(j, out var session) >= 0 && session.GetProcessId(out var id) >= 0)
                     {
-                        all[id] = all.GetValueOrDefault(id) || state == IsActive;
+                        look(id, session);
                     }
                 }
             }
@@ -63,8 +77,6 @@ internal static class WindowsSound
         {
             // Sound is turned off in Windows, or was just now.
         }
-
-        return all;
     }
 
     /// <summary>How loud Windows is, in percent, or null when that can't be told.</summary>

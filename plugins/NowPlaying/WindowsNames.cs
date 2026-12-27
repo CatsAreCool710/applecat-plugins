@@ -1,0 +1,51 @@
+// Plugins for AppleCat
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+namespace NowPlaying;
+
+/// <summary>The names of programs, as people know them.</summary>
+internal static class WindowsNames
+{
+    /// <summary>What a player calls itself to Windows, as a name to read.</summary>
+    public static string Of(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+
+        // An app from the store is Publisher.App_letters!Name, and a program may be Name.exe, Name.more or com.maker.Name.
+        var name = id[(id.LastIndexOf('!') + 1)..];
+        if (id.Contains('!', StringComparison.Ordinal) && name.Equals("App", StringComparison.OrdinalIgnoreCase))
+        {
+            // Many are only called App there.
+            name = id.Split('_')[0].Split('.')[^1];
+        }
+
+        name = name[(name.LastIndexOf('\\') + 1)..];
+        name = name.StartsWith("com.", StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name.Split('.')[^1] : name.Split('.')[0];
+        return name switch
+        {
+            _ when WindowTitles.Players.TryGetValue(name, out var known) => known,
+
+            // Firefox goes by a number that it makes from its folder. This is the usual one.
+            "308046B0AF4A39CB" => "Firefox",
+            "MSEdge" or "msedge" => "Edge",
+            "ZuneMusic" => "Media Player",
+            "ZuneVideo" => "Movies & TV",
+            { Length: > 0 } => char.ToUpperInvariant(name[0]) + name[1..],
+            _ => "",
+        };
+    }
+}

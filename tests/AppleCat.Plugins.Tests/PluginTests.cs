@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+extern alias media;
+
 using System.Reflection;
 using AppleCat.Core;
 using AppleCat.Core.Extensions;
@@ -52,6 +54,22 @@ public sealed class PluginTests : IDisposable
     }
 
     private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+
+    /// <summary>Nothing that would reach a player that is really open.</summary>
+    [Fact]
+    public void Media_control_adds_its_command_and_actions() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var it = Install(t, typeof(media::MediaControl.MediaControlPlugin));
+        Assert.True(await Type(t, "/set MediaControl.player No such player"));
+        Assert.False(await Type(t, "/media next"));
+        Assert.Contains("No such player isn't open", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.False(await Type(t, "/set MediaControl.step 0"));
+        Assert.True(await Type(t, "/media use auto"));
+        Assert.Equal("! Whichever player plays is controlled", t.Listener.Said[^1]);
+        Assert.Equal(5, it.OwnSettings.Count);
+        Assert.Contains("prev", CommandCompletion.After(t.Network.Server, ["media"], "p")!);
+    });
 
     [Fact]
     public void System_info_fills_in_the_format() => OneThread.Run(async () =>

@@ -24,7 +24,13 @@ namespace NowPlaying;
 internal static partial class WindowsTitles
 {
     /// <summary>What they have open, without those that are known already.</summary>
-    public static IReadOnlyList<Playing> Ask(IReadOnlyCollection<string> known)
+    public static IReadOnlyList<Playing> Ask(IReadOnlyCollection<string> known) => [.. Find(known, takesIdle: false).Select(f => f.Its)];
+
+    /// <summary>
+    /// The same with the window and process of each. <paramref name="takesIdle"/> includes those that
+    /// have nothing open, without a title.
+    /// </summary>
+    public static IReadOnlyList<(nint Window, uint Process, Playing Its)> Find(IReadOnlyCollection<string> known, bool takesIdle)
     {
         var programs = new Dictionary<uint, string>();
         foreach (var process in Process.GetProcesses())
@@ -44,26 +50,43 @@ internal static partial class WindowsTitles
         }
 
         // Also those that aren't shown, since a player can be only an icon beside the clock.
-        var found = new Dictionary<uint, Playing>();
+        var found = new Dictionary<uint, (nint Window, Playing Its)>();
+        var idle = new Dictionary<uint, (nint Window, Playing Its)>();
         EnumWindows(
             (window, data) =>
             {
                 _ = GetWindowThreadProcessId(window, out var id);
-                if (programs.TryGetValue(id, out var program) && !found.ContainsKey(id) && Title(window) is { Length: > 0 } title && WindowTitles.Read(program, title) is { } playing)
+                if (!programs.TryGetValue(id, out var program) || found.ContainsKey(id) || Title(window) is not { Length: > 0 } title)
                 {
-                    found[id] = playing.Player is "Winamp" or "WACUP" ? WindowsWinamp.Complete(playing, window, id) : playing;
+                    return true;
+                }
+
+                var player = WindowTitles.Players[program];
+                var isWinamp = player is "Winamp" or "WACUP";
+                if (WindowTitles.Read(program, title) is { } playing)
+                {
+                    found[id] = (window, isWinamp ? WindowsWinamp.Complete(playing, window, id) : playing);
+                }
+                else if (takesIdle && !idle.ContainsKey(id) && (isWinamp ? WindowsWinamp.IsMain(window) : WindowTitles.IsOf(player, title)))
+                {
+                    idle[id] = (window, new("", player) { IsPlaying = false });
                 }
 
                 return true;
             },
             0);
+        foreach (var (id, its) in idle)
+        {
+            found.TryAdd(id, its);
+        }
+
         if (found.Count == 0)
         {
             return [];
         }
 
         var isHeard = WindowsSound.Heard(found.Keys);
-        return [.. found.Select(f => f.Value with { IsPlaying = f.Value.IsPlaying && isHeard.GetValueOrDefault(f.Key, true) }).OrderByDescending(p => p.IsPlaying)];
+        return [.. found.Select(f => (f.Value.Window, f.Key, f.Value.Its with { IsPlaying = f.Value.Its.IsPlaying && isHeard.GetValueOrDefault(f.Key, true) })).OrderByDescending(p => p.Item3.IsPlaying)];
     }
 
     /// <summary>The windows of these programs that have a text in their title, with the program of each.</summary>
