@@ -14,6 +14,8 @@
     <PackageReference Include="xunit.v3.mtp-v2" />
     <ProjectReference Include="../../applecat.core/src/AppleCat.Core/AppleCat.Core.csproj" />
     <ProjectReference Include="../../applecat.core/tools/AppleCat.Pack/AppleCat.Pack.csproj" />
+    <ProjectReference Include="../../plugins/ChannelGuard/ChannelGuard.csproj" />
+    <ProjectReference Include="../../plugins/FileServers/FileServers.csproj" />
     <!-- It has some of the same code as Now playing, so its names are kept apart. -->
     <ProjectReference Include="../../plugins/MediaControl/MediaControl.csproj" Aliases="media" />
     <ProjectReference Include="../../plugins/NowPlaying/NowPlaying.csproj" />
@@ -23,6 +25,7 @@
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <PackageReference Include="Tmds.DBus.Protocol" />
+    <Compile Remove="Windows*.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
     <Compile Remove="Linux*.cs" />

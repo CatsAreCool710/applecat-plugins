@@ -75,7 +75,7 @@ internal static class WindowsVolume
         try
         {
             using var process = Process.GetProcessById((int)id);
-            return process.ProcessName == "Microsoft.Media.Player" ? "Media Player" : WindowsNames.Of(process.ProcessName + ".exe");
+            return process.ProcessName == "Microsoft.Media.Player" ? "Media Player" : WindowsHosts.IsPart(process.ProcessName) ? WindowsHosts.Of(id) : WindowsNames.Of(process.ProcessName + ".exe");
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {

@@ -78,7 +78,7 @@ internal static class Players
 
         // Players tell the place only now and then, and it has moved on since.
         var position = time.Position - time.StartTime + (isPlaying && time.LastUpdatedTime.Year > 2000 ? (DateTimeOffset.Now - time.LastUpdatedTime) * speed : TimeSpan.Zero);
-        var its = WithVolume(new(Clean(media.Title), WindowsNames.Of(session.SourceAppUserModelId ?? ""))
+        var its = WithVolume(new(Clean(media.Title), session.SourceAppUserModelId is { } id && WindowsHosts.IsPart(id) ? WindowsHosts.Playing() : WindowsNames.Of(session.SourceAppUserModelId ?? ""))
         {
             Artist = Clean(media.Artist) is { Length: > 0 } artist ? artist : Clean(media.AlbumArtist),
             IsPlaying = isPlaying,

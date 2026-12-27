@@ -26,7 +26,7 @@ namespace NowPlaying;
 /// </summary>
 internal static class Players
 {
-    public static string Name(string id) => WindowsNames.Of(id);
+    public static string Name(string id) => WindowsHosts.IsPart(id) ? WindowsHosts.Playing() : WindowsNames.Of(id);
 
     public static string AddressOf(Playing playing) => WindowsBrowsers.AddressOf(playing);
 

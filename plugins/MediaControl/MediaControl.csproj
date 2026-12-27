@@ -15,6 +15,6 @@
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
     <Compile Remove="Linux*.cs" />
-    <Compile Include="../NowPlaying/WindowsTitles.cs;../NowPlaying/WindowsWinamp.cs;../NowPlaying/WindowsSound.cs" LinkBase="Shared" />
+    <Compile Include="../NowPlaying/WindowsTitles.cs;../NowPlaying/WindowsHosts.cs;../NowPlaying/WindowsWinamp.cs;../NowPlaying/WindowsSound.cs" LinkBase="Shared" />
   </ItemGroup>
 </Project>

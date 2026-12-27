@@ -33,16 +33,18 @@ public sealed class PluginTests : IDisposable
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
     /// <summary>Packs a plugin, installs it and loads it. Those that are given out can be tried by naming their folder.</summary>
-    private Extension Install(TestApp t, Type plugin)
+    private Extension Install(TestApp t, Type plugin) => Install(t, plugin, _folder);
+
+    internal static Extension Install(TestApp t, Type plugin, string folder)
     {
         var name = plugin.Assembly.GetName().Name!;
         var packages = Environment.GetEnvironmentVariable("APPLECAT_PACKAGES");
         var source = typeof(PluginTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(m => m.Key == "Plugins").Value!;
-        var from = Path.Combine(_folder, "from", name);
+        var from = Path.Combine(folder, "from", name);
         Directory.CreateDirectory(from);
         File.Copy(plugin.Assembly.Location, Path.Combine(from, name + ".dll"));
         File.Copy(Path.Combine(source, name, ExtensionInfo.FileName), Path.Combine(from, ExtensionInfo.FileName));
-        var file = Path.Combine(_folder, name + ExtensionPackage.Ending);
+        var file = Path.Combine(folder, name + ExtensionPackage.Ending);
         ExtensionPackage.OfPlugin(from).Save(file);
         var package = ExtensionPackage.Open(packages is null ? file : Path.Combine(packages, name + ExtensionPackage.Ending));
         Assert.Null(t.App.Extensions.Install(package, loads: true));

@@ -6,6 +6,9 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Added
 
+- FileServers 1.0.0: `/packs` searches the files that bots offer, gets them one after another, reads the lists that bots send, and can keep offers from being read out.
+- ChannelGuard 1.0.0: looks after channels where you have op. `/protect` warns, kicks and bans for floods, repeats, capitals and unwanted words, `/autoop` and `/autovoice` know people by their account, `/modelock` keeps the modes, and `/clones` finds people with the same address. All of it is off until you turn it on for a channel.
+- ChannelGuard 1.0.0: looks after channels where you have op. `/protect` warns, kicks and bans for floods, repeats, capitals and unwanted words, `/autoop` and `/autovoice` know people by their account, `/modelock` keeps the modes, and `/clones` finds people with the same address. All of it is off until you turn it on for a channel.
 - MediaControl 1.0.0: `/media` plays, pauses, goes to the next or previous track, seeks, and changes the volume, shuffle, repeat and speed of the player that is open.
 - NowPlaying 1.4.0: `$trackurl`, the link of what plays, works with browsers on Windows.
 - NowPlaying 1.4.0: players to prefer when several play at once.
@@ -27,6 +30,7 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Fixed
 
+- NowPlaying 1.4.1 and MediaControl 1.0.1: name the app that plays something, instead of Msedgewebview2, when it shows web pages with a part of Edge.
 - SystemInfo 1.4.0: names a second graphics card that no screen uses, and long names of sound devices in full.
 
 ### Fixed

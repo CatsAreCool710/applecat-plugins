@@ -4,6 +4,29 @@ Plugins for [AppleCat](https://github.com/CatsAreCool710/applecat.windows), an I
 
 Once a plugin is loaded, its settings have a page of their own in AppleCat's settings.
 
+## ChannelGuard
+
+Looks after channels where you are an operator. It works by itself, and everything is off until you turn it on for a channel. For what you do by hand, AppleCat has Channel tools.
+
+- `/protect on` warns, kicks and then bans people who flood, repeat themselves, write in capitals or use words you don't want. What counts, how many times, and what happens each time are in its settings, and the words can be different in every channel. Operators and people with voice are left alone, and so is what a bridge passes on.
+- `/autoop add ann` and `/autovoice add ann` give ann op or voice whenever ann joins. People are known by their account, or by a mask with a host such as `*!*@example.org`, and never by the nick alone, since anyone can take that.
+- `/modelock +nt-s` puts the modes back when someone changes them. `/modelock off` ends it.
+- `/clones` lists people with the same address. **Tell me when several people here have the same address** says it as they join.
+
+All of this is in Conversation settings too, and under Channel guard in the Conversation menu.
+
+## FileServers
+
+For channels where bots offer files. It collects what they offer, to search through, and gets what you want one after another.
+
+- `/packs` lists every file that was offered, and `/packs cat song` those with both words in their name. Get asks for the chosen ones.
+- `/packs get Bot 3, 5-8` asks for packs by their number.
+- `/packs list Bot` asks a bot for the list of all its files, and adds them when the list comes. `/packs read FILE` does the same with a list that you have.
+- `/packs wanted` shows what you are waiting for, and `/packs stop` gives up on all of it.
+- `/packs quiet` stops the offers in this channel from being read out. They are still collected.
+
+AppleCat takes the files that you asked for without asking you again, when they come from that bot and have that name. A setting turns this off.
+
 ## MediaControl
 
 `/media` controls the music or video that plays on this computer, in Spotify, Brave, VLC or nearly any other player or browser. Only you hear of it.
