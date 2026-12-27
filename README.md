@@ -22,6 +22,8 @@ Once a plugin is loaded, its settings have a page of their own in AppleCat's set
 
 On Windows it knows every player that works with the media keys. VLC, foobar2000, Winamp, WACUP, mpv, SMPlayer, MPC-HC, MPC-BE and PotPlayer are read from the title of their window when they don't, which has no times. Winamp and WACUP answer more, so they have everything. On Linux it asks the players over D-Bus, as nearly all of them can be.
 
+`$trackurl` only uses what is on this computer. On Windows it has the page that Firefox, Chrome, Brave or Edge plays from, and nothing for Spotify's app, which doesn't tell its link. On Linux, Firefox and Spotify tell theirs, and Chrome and its relatives do with Plasma's browser integration.
+
 ## SystemInfo
 
 `/sysinfo` tells the conversation about your computer. `/sysinfo -me` tells only you.
