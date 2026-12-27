@@ -26,17 +26,46 @@ internal sealed record Firmware(int Cores, string MemoryKind, int Modules, int S
 {
     public static Firmware Nothing { get; } = new(0, "", 0, 0);
 
+    /// <summary>What the processor sits in, such as LGA1700.</summary>
+    public string Socket { get; init; } = "";
+
+    /// <summary>The clock that the processor multiplies, in MHz.</summary>
+    public int Bus { get; init; }
+
+    /// <summary>How much memory the main board can take.</summary>
+    public long MemoryMost { get; init; }
+
+    /// <summary>Who made the memory, and what it is called.</summary>
+    public string MemoryMaker { get; init; } = "";
+
+    /// <summary>The number that stands for a laptop, a tower and so on.</summary>
+    public int Case { get; init; }
+
     public static Firmware Read(ReadOnlySpan<byte> table)
     {
         var (cores, modules, slots) = (0, 0, 0);
         var kinds = new List<string>();
+        var makers = new List<string>();
+        var (socket, bus, most, kindOfCase) = ("", 0, 0L, 0);
         while (table.Length >= 4 && table[1] >= 4 && table[1] <= table.Length)
         {
             var one = table[..table[1]];
+            var texts = table[one.Length..];
             switch (one[0])
             {
                 case 4 when one.Length > 0x23 && (one[0x18] & 0x40) != 0:
                     cores += one[0x23] == 0xFF && one.Length > 0x2B ? Word(one, 0x2A) : one[0x23];
+                    socket = socket.Length > 0 ? socket : TextOf(texts, one[0x04]);
+                    bus = bus > 0 ? bus : Word(one, 0x12);
+                    break;
+                case 3 when one.Length > 0x05 && kindOfCase == 0:
+                    kindOfCase = one[0x05] & 0x7F;
+                    break;
+
+                // For the system's memory, and not that of the graphics.
+                case 16 when one.Length > 0x0E && one[0x05] == 3:
+                    var size = BinaryPrimitives.ReadUInt32LittleEndian(one[0x07..]);
+                    most += size != 0x80000000 ? size * 1024L : one.Length > 0x16 ? BinaryPrimitives.ReadInt64LittleEndian(one[0x0F..]) : 0;
                     break;
                 case 17 when one.Length > 0x16:
                     slots++;
@@ -46,6 +75,7 @@ internal sealed record Firmware(int Cores, string MemoryKind, int Modules, int S
                         var speed = Word(one, 0x20) is > 0 and < 0xFFFF and var now ? now : Word(one, 0x15);
                         var kind = _kinds.GetValueOrDefault(one[0x12], "");
                         kinds.Add(string.Join(", ", new[] { kind, speed is > 0 and < 0xFFFF ? speed.ToString(CultureInfo.InvariantCulture) + " MT/s" : "" }.Where(p => p.Length > 0)));
+                        makers.Add(one.Length > 0x1A ? Computer.Named(TextOf(texts, one[0x17]), TextOf(texts, one[0x1A])) : "");
                     }
 
                     break;
@@ -61,8 +91,52 @@ internal sealed record Firmware(int Cores, string MemoryKind, int Modules, int S
             table = table[(one.Length + end + 2)..];
         }
 
-        return new(cores, string.Join(" and ", kinds.Where(k => k.Length > 0).Distinct()), modules, slots);
+        return new(cores, string.Join(" and ", kinds.Where(k => k.Length > 0).Distinct()), modules, slots)
+        {
+            Socket = socket,
+            Bus = bus,
+            MemoryMost = most,
+            MemoryMaker = string.Join(" and ", makers.Where(m => m.Length > 0 && !m.StartsWith("Unknown", StringComparison.OrdinalIgnoreCase)).Distinct()),
+            Case = kindOfCase,
+        };
     }
+
+    /// <summary>One of the texts that follow, which are counted from 1.</summary>
+    private static string TextOf(ReadOnlySpan<byte> texts, int number)
+    {
+        for (; number > 0 && texts.Length > 0 && texts[0] != 0; number--)
+        {
+            var end = texts.IndexOf((byte)0);
+            if (end < 0)
+            {
+                break;
+            }
+
+            if (number == 1)
+            {
+                return Encoding.Latin1.GetString(texts[..end]).Trim();
+            }
+
+            texts = texts[(end + 1)..];
+        }
+
+        return "";
+    }
+
+    /// <summary>What kind of computer a number for the case stands for, or nothing for those that say little.</summary>
+    public static string CaseOf(int number) => number switch
+    {
+        3 or 4 or 5 or 6 or 7 or 15 or 16 => "desktop",
+        8 or 9 or 10 or 14 => "laptop",
+        11 => "handheld",
+        13 => "all-in-one",
+        17 or 23 or 28 => "server",
+        30 => "tablet",
+        31 or 32 => "convertible laptop",
+        35 => "mini PC",
+        36 => "stick PC",
+        _ => "",
+    };
 
     private static int Word(ReadOnlySpan<byte> one, int at) => one.Length >= at + 2 ? BinaryPrimitives.ReadUInt16LittleEndian(one[at..]) : 0;
 

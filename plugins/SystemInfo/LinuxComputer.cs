@@ -25,8 +25,11 @@ namespace SystemInfo;
 /// </summary>
 /// <param name="root">Where the files are, which is / but for tests.</param>
 /// <param name="ask">Runs a command and gives what it writes, or nothing.</param>
-internal sealed class LinuxComputer(string root, Func<string, string[], string> ask) : Computer
+internal sealed class LinuxComputer(string root, Func<string, string[], string> ask) : Computer, IDisposable
 {
+    /// <summary>Not in tests, which have a computer of their own.</summary>
+    private readonly Lazy<Nvidia?> _nvidia = new(() => root == "/" ? Nvidia.Find() : null);
+
     /// <summary>Where systems keep the names of all cards.</summary>
     private static readonly string[] _cardLists = ["usr/share/hwdata/pci.ids", "usr/share/misc/pci.ids"];
 
@@ -52,6 +55,14 @@ internal sealed class LinuxComputer(string root, Func<string, string[], string> 
     public override string Board => Named(Text("sys/class/dmi/id/board_vendor"), Text("sys/class/dmi/id/board_name"));
 
     public override string Firmware => Named(Text("sys/class/dmi/id/bios_version"), Text("sys/class/dmi/id/bios_date"));
+
+    public override (string Maker, string Name, string Version) BoardParts =>
+        (Text("sys/class/dmi/id/board_vendor"), Text("sys/class/dmi/id/board_name"), Text("sys/class/dmi/id/board_version"));
+
+    public override (string Maker, string Version, string Date) FirmwareParts =>
+        (Text("sys/class/dmi/id/bios_vendor"), Text("sys/class/dmi/id/bios_version"), Text("sys/class/dmi/id/bios_date"));
+
+    public override string Case => SystemInfo.Firmware.CaseOf((int)Number("sys/class/dmi/id/chassis_type"));
 
     public override string SecureBoot => Bytes("sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c") is [_, _, _, _, var state] ? state == 1 ? "on" : "off" : "";
 
@@ -83,6 +94,31 @@ internal sealed class LinuxComputer(string root, Func<string, string[], string> 
 
     public override double Speed => Number("sys/devices/system/cpu/cpu0/cpufreq/base_frequency") is > 0 and var usual ? usual / 1e6
         : Number("sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq") is > 0 and var most ? most / 1e6 : SpeedNow();
+
+    public override string Socket => Table.Socket;
+
+    public override int Bus => Table.Bus;
+
+    public override (long First, long Second, long Third) Caches
+    {
+        get
+        {
+            // Each thread lists all that it uses, so one that several share comes several times.
+            var known = new HashSet<(string Level, string Kind, string Users)>();
+            var sizes = new long[4];
+            foreach (var cache in Folders("sys/devices/system/cpu").Where(c => char.IsAsciiDigit(c[^1])).SelectMany(c => Folders(c + "/cache")).Where(c => c.Contains("/index", StringComparison.Ordinal)))
+            {
+                var (level, size) = ((int)Number(cache + "/level"), Text(cache + "/size"));
+                if (level is >= 1 and <= 3 && size.Length > 1 && known.Add((Text(cache + "/level"), Text(cache + "/type"), Text(cache + "/shared_cpu_list")))
+                    && long.TryParse(size[..^1], CultureInfo.InvariantCulture, out var number))
+                {
+                    sizes[level] += number << (size[^1] == 'M' ? 20 : 10);
+                }
+            }
+
+            return (sizes[1], sizes[2], sizes[3]);
+        }
+    }
 
     public override double SpeedNow() => Lines("proc/cpuinfo").Where(l => l.StartsWith("cpu MHz", StringComparison.Ordinal))
         .Select(l => double.TryParse(After(l, ':'), CultureInfo.InvariantCulture, out var speed) ? speed / 1000 : 0).DefaultIfEmpty().Average();
@@ -165,11 +201,33 @@ internal sealed class LinuxComputer(string root, Func<string, string[], string> 
 
     private static string Maker(string id, string name) => id switch { "10de" => "NVIDIA", "1002" => "AMD", "8086" => "Intel", _ => name.Trim() };
 
-    public override long GraphicsMemory => Cards.Select(c => Number(c + "/mem_info_vram_total")).DefaultIfEmpty().Max();
+    public override long GraphicsMemory => Cards.Select(c => Number(c + "/mem_info_vram_total")).DefaultIfEmpty().Max() is > 0 and var size ? size : _nvidia.Value?.Memory.Total ?? 0;
 
-    public override long GraphicsMemoryUsed() => Cards.OrderByDescending(c => Number(c + "/mem_info_vram_total")).Select(c => Number(c + "/mem_info_vram_used")).FirstOrDefault();
+    public override long GraphicsMemoryUsed() => Cards.OrderByDescending(c => Number(c + "/mem_info_vram_total")).Select(c => Number(c + "/mem_info_vram_used")).FirstOrDefault() is > 0 and var size
+        ? size : _nvidia.Value?.Memory.Used ?? 0;
 
-    public override int? GraphicsLoad() => Cards.Select(c => Text(c + "/gpu_busy_percent")).Where(t => t.Length > 0).Select(t => (int?)int.Parse(t, CultureInfo.InvariantCulture)).Max();
+    public override int? GraphicsLoad() => Cards.Select(c => Text(c + "/gpu_busy_percent")).Where(t => t.Length > 0).Select(t => (int?)int.Parse(t, CultureInfo.InvariantCulture)).Max() ?? _nvidia.Value?.Load;
+
+    /// <summary>What the graphics measure about themselves, which is where all measurements are.</summary>
+    private string? Sensors => Folders("sys/class/hwmon").FirstOrDefault(s => Text(s + "/name") is "amdgpu" or "radeon" or "nouveau" or "i915" or "xe");
+
+    private double? Measured(string name, double unit) => Sensors is { } at && Number($"{at}/{name}") is > 0 and var value ? value / unit : null;
+
+    public override double? GraphicsTemperature() => Measured("temp1_input", 1000) ?? _nvidia.Value?.Temperature;
+
+    public override double? GraphicsPower() => Measured("power1_average", 1e6) ?? Measured("power1_input", 1e6) ?? _nvidia.Value?.Power;
+
+    public override string GraphicsFan() => Measured("fan1_input", 1) is { } turns ? $"{turns} rpm" : _nvidia.Value?.Fan is { } fan ? $"{fan}%" : "";
+
+    public override double GraphicsSpeed() => Measured("freq1_input", 1e9) ?? _nvidia.Value?.Speed ?? 0;
+
+    public void Dispose()
+    {
+        if (_nvidia.IsValueCreated)
+        {
+            _nvidia.Value?.Dispose();
+        }
+    }
 
     public override string GraphicsDriver => Text("sys/module/nvidia/version") is { Length: > 0 } version ? "nvidia " + version
         : string.Join(" and ", Cards.Select(c => Of(Pairs(Lines(c + "/uevent"), '='), "DRIVER")).Where(d => d.Length > 0 && !d.StartsWith("faux", StringComparison.Ordinal)).Distinct());
@@ -197,6 +255,13 @@ internal sealed class LinuxComputer(string root, Func<string, string[], string> 
     public override string MemoryKind => Table.MemoryKind;
 
     public override (int Used, int Slots) MemoryModules => (Table.Modules, Table.Slots);
+
+    public override string MemoryMaker => Table.MemoryMaker;
+
+    public override long MemoryMost => Table.MemoryMost;
+
+    public override IReadOnlyList<string> OpticalDrives() => [.. Folders("sys/block").Where(d => d.Contains("/sr", StringComparison.Ordinal))
+        .Select(d => Named(Text(d + "/device/vendor"), Text(d + "/device/model"))).Where(n => n.Length > 0)];
 
     public override IReadOnlyList<Disk> Disks()
     {

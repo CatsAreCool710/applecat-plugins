@@ -169,6 +169,12 @@ public sealed class PluginTests : IDisposable
             ("sys/class/hwmon/hwmon0/name", "nvme\n"), ("sys/class/hwmon/hwmon0/temp1_input", "30000\n"), ("sys/class/hwmon/hwmon1/name", "k10temp\n"), ("sys/class/hwmon/hwmon1/temp1_input", "45500\n"),
             ("sys/class/dmi/id/sys_vendor", "LENOVO\n"), ("sys/class/dmi/id/product_name", "21CB\n"), ("sys/class/dmi/id/product_version", "ThinkPad X1\n"),
             ("sys/class/dmi/id/board_vendor", "LENOVO\n"), ("sys/class/dmi/id/board_name", "To be filled by O.E.M.\n"),
+            ("sys/class/dmi/id/board_version", "1.0\n"), ("sys/class/dmi/id/bios_vendor", "LENOVO\n"), ("sys/class/dmi/id/bios_version", "N3\n"), ("sys/class/dmi/id/bios_date", "01/02/2026\n"), ("sys/class/dmi/id/chassis_type", "10\n"),
+            ("sys/devices/system/cpu/cpu0/cache/index0/level", "1\n"), ("sys/devices/system/cpu/cpu0/cache/index0/type", "Data\n"), ("sys/devices/system/cpu/cpu0/cache/index0/size", "48K\n"), ("sys/devices/system/cpu/cpu0/cache/index0/shared_cpu_list", "0-1\n"),
+            ("sys/devices/system/cpu/cpu1/cache/index0/level", "1\n"), ("sys/devices/system/cpu/cpu1/cache/index0/type", "Data\n"), ("sys/devices/system/cpu/cpu1/cache/index0/size", "48K\n"), ("sys/devices/system/cpu/cpu1/cache/index0/shared_cpu_list", "0-1\n"),
+            ("sys/devices/system/cpu/cpu0/cache/index3/level", "3\n"), ("sys/devices/system/cpu/cpu0/cache/index3/type", "Unified\n"), ("sys/devices/system/cpu/cpu0/cache/index3/size", "32M\n"), ("sys/devices/system/cpu/cpu0/cache/index3/shared_cpu_list", "0-2\n"),
+            ("sys/class/hwmon/hwmon2/name", "amdgpu\n"), ("sys/class/hwmon/hwmon2/temp1_input", "52000\n"), ("sys/class/hwmon/hwmon2/power1_average", "35000000\n"), ("sys/class/hwmon/hwmon2/fan1_input", "1200\n"), ("sys/class/hwmon/hwmon2/freq1_input", "1900000000\n"),
+            ("sys/block/sr0/device/vendor", "Cat\n"), ("sys/block/sr0/device/model", "DVD 16X\n"), ("sys/block/sr0/size", "2097151\n"),
             ("sys/class/drm/card1/device/uevent", "DRIVER=amdgpu\nPCI_ID=1002:73BF\n"), ("sys/class/drm/card1/device/mem_info_vram_total", "17163091968\n"), ("sys/class/drm/card1/device/mem_info_vram_used", "1073741824\n"),
             ("sys/class/drm/card1/device/gpu_busy_percent", "7\n"), ("sys/class/drm/card1-DP-1/status", "connected\n"), ("sys/class/drm/card1-DP-1/modes", "2560x1440\n1920x1080\n"), ("sys/class/drm/card1-HDMI-1/status", "disconnected\n"),
             ("usr/share/hwdata/pci.ids", "# All\n1001  Other\n\t73bf  Wrong\n1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t73be  Not this\n\t73bf  Navi 21 [Radeon RX 6800]\n10de  NVIDIA Corporation\n"),
@@ -186,6 +192,10 @@ public sealed class PluginTests : IDisposable
         Assert.Equal(("LENOVO ThinkPad X1", "LENOVO", "low power", "2 (dpkg)"), (c.Model, c.Board, c.PowerPlan(), c.Packages()));
         Assert.Equal(["AMD Radeon RX 6800"], c.Graphics);
         Assert.Equal((17163091968L, 1073741824L, 7, "amdgpu"), (c.GraphicsMemory, c.GraphicsMemoryUsed(), c.GraphicsLoad(), c.GraphicsDriver));
+        Assert.Equal((52.0, 35.0, "1200 rpm", 1.9), (c.GraphicsTemperature(), c.GraphicsPower(), c.GraphicsFan(), c.GraphicsSpeed()));
+        Assert.Equal((("LENOVO", "To be filled by O.E.M.", "1.0"), ("LENOVO", "N3", "01/02/2026"), "laptop"), (c.BoardParts, c.FirmwareParts, c.Case));
+        Assert.Equal((48L << 10, 0L, 32L << 20), c.Caches);
+        Assert.Equal(["Cat DVD 16X"], c.OpticalDrives());
         Assert.Equal([new("Fast SSD", 3907029168L * 512, "NVMe SSD"), new("Old Disk", 1953525168L * 512, "hard drive")], c.Disks());
         Assert.Equal(["/", "/mnt/My Files"], c.Places());
         Assert.Equal(["2560x1440"], c.Screens());
@@ -221,20 +231,34 @@ public sealed class PluginTests : IDisposable
                 (one[at], one[at + 1]) = ((byte)value, (byte)(value >> 8));
             }
 
-            return [.. one, .. "Maker\0\0"u8];
+            return [.. one, .. "Maker\0LGA1700\0Meow-5600\0\0"u8];
         }
 
         byte[] table =
         [
-            .. One(4, 0x30, (0x18, 0x41), (0x23, 14)), .. One(4, 0x30, (0x18, 0x00), (0x23, 99)), .. One(17, 0x28, (0x0C, 16384), (0x12, 0x22), (0x15, 5600), (0x20, 5200)),
+            .. One(3, 0x16, (0x05, 0x8A)), .. One(4, 0x30, (0x04, 2), (0x12, 100), (0x18, 0x41), (0x23, 14)),
+            .. One(16, 0x17, (0x05, 3), (0x09, 0x0800)), .. One(16, 0x17, (0x05, 4), (0x09, 0x0100)),
+            .. One(17, 0x28, (0x0C, 16384), (0x12, 0x22), (0x15, 5600), (0x17, 1), (0x1A, 3), (0x20, 5200)), .. One(4, 0x30, (0x18, 0x00), (0x23, 99)), .. One(17, 0x28, (0x0C, 16384), (0x12, 0x22), (0x15, 5600), (0x20, 5200)),
             .. One(17, 0x28, (0x0C, 16384), (0x12, 0x22), (0x15, 5600), (0x20, 5200)), .. One(17, 0x28), .. One(127, 4),
         ];
-        Assert.Equal(new Firmware(14, "DDR5, 5200 MT/s", 2, 3), Firmware.Read(table));
+        var read = Firmware.Read(table);
+        Assert.Equal(
+            new Firmware(14, "DDR5, 5200 MT/s", 3, 4)
+            {
+                Socket = "LGA1700",
+                Bus = 100,
+                MemoryMost = 128L << 30,
+                MemoryMaker = "Maker Meow-5600",
+                Case = 10,
+            },
+            read);
+        Assert.Equal(("laptop", "L1 1.4 MB, L2 24 MB, L3 36 MB", "L2 512 KB"),
+            (Firmware.CaseOf(read.Case), SystemInfoPlugin.Caches((1408 << 10, 24 << 20, 36 << 20)), SystemInfoPlugin.Caches((0, 512 << 10, 0))));
 
         // Cut off anywhere, it says less and never fails.
         for (var i = 0; i < table.Length; i++)
         {
-            Assert.InRange(Firmware.Read(table.AsSpan(0, i)).Slots, 0, 3);
+            Assert.InRange(Firmware.Read(table.AsSpan(0, i)).Slots, 0, 4);
         }
     }
 
@@ -265,8 +289,14 @@ public sealed class PluginTests : IDisposable
         Assert.NotEmpty(personal);
         HashSet<string> Used(int preset) => [.. System.Text.RegularExpressions.Regex.Matches(it.OwnSettings[0].Presets.Where(p => p.Name.StartsWith("Everything", StringComparison.Ordinal)).ElementAt(preset).Value, @"\$(\w+)").Select(m => m.Groups[1].Value)];
 
-        // The main screen is among all of them.
-        var all = it.Variables.Select(v => v.Name).Where(n => n != "screen").ToHashSet();
+        if (Environment.GetEnvironmentVariable("APPLECAT_SHOW") is { } show)
+        {
+            await File.WriteAllLinesAsync(show, t.Network.Server.Lines.Select(l => l.Text).Where(l => !l.EndsWith("(says something about you)", StringComparison.Ordinal)));
+        }
+
+        // Some are part of another that is in it, as the main screen is among all of them.
+        string[] parts = ["screen", "boardmaker", "boardname", "boardversion", "biosmaker", "biosversion", "biosdate", "download", "upload", "received", "sent"];
+        var all = it.Variables.Select(v => v.Name).Except(parts).ToHashSet();
         Assert.True(all.SetEquals(Used(1)), string.Join(' ', all.Except(Used(1))));
         Assert.True(all.Except(personal).ToHashSet().SetEquals(Used(0)));
     });

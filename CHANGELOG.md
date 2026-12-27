@@ -6,6 +6,7 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Added
 
+- SystemInfo 1.5.0: caches, socket, bus and multiplier of the processor; temperature, power, fan and speed of the graphics; space on each drive; the parts of the main board and firmware; traffic now; and the longest that the computer was on.
 - FileServers 1.0.0: `/packs` searches the files that bots offer, gets them one after another, reads the lists that bots send, and can keep offers from being read out.
 - ChannelGuard 1.0.0: looks after channels where you have op. `/protect` warns, kicks and bans for floods, repeats, capitals and unwanted words, `/autoop` and `/autovoice` know people by their account, `/modelock` keeps the modes, and `/clones` finds people with the same address. All of it is off until you turn it on for a channel.
 - ChannelGuard 1.0.0: looks after channels where you have op. `/protect` warns, kicks and bans for floods, repeats, capitals and unwanted words, `/autoop` and `/autovoice` know people by their account, `/modelock` keeps the modes, and `/clones` finds people with the same address. All of it is off until you turn it on for a channel.

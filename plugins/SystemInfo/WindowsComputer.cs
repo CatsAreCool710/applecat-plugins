@@ -25,8 +25,9 @@ namespace SystemInfo;
 
 /// <summary>Asks Windows about the computer, only for what every user may know.</summary>
 [SupportedOSPlatform("windows")]
-internal sealed partial class WindowsComputer : Computer
+internal sealed partial class WindowsComputer : Computer, IDisposable
 {
+    private readonly Lazy<Nvidia?> _nvidia = new(Nvidia.Find);
     private readonly Version _version = Environment.OSVersion.Version;
     private readonly Counters _counters = new();
     private Firmware? _table;
@@ -47,6 +48,12 @@ internal sealed partial class WindowsComputer : Computer
     public override string Board => Named(Bios("BaseBoardManufacturer"), Bios("BaseBoardProduct"));
 
     public override string Firmware => Named(Bios("BIOSVersion"), Bios("BIOSReleaseDate"));
+
+    public override (string Maker, string Name, string Version) BoardParts => (Bios("BaseBoardManufacturer"), Bios("BaseBoardProduct"), Bios("BaseBoardVersion"));
+
+    public override (string Maker, string Version, string Date) FirmwareParts => (Bios("BIOSVendor"), Bios("BIOSVersion"), Bios("BIOSReleaseDate"));
+
+    public override string Case => SystemInfo.Firmware.CaseOf(Table.Case);
 
     public override string SecureBoot => Machine(@"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") switch { 1 => "on", 0 => "off", _ => "" };
 
@@ -72,6 +79,34 @@ internal sealed partial class WindowsComputer : Computer
 
     public override int Cores => Table.Cores;
 
+    public override string Socket => Table.Socket;
+
+    public override int Bus => Table.Bus;
+
+    public override (long First, long Second, long Third) Caches
+    {
+        get
+        {
+            const int OfCache = 2;
+            var length = 0;
+            _ = GetLogicalProcessorInformationEx(OfCache, null, ref length);
+            var all = new byte[length];
+            if (!GetLogicalProcessorInformationEx(OfCache, all, ref length))
+            {
+                return default;
+            }
+
+            // Each cache is there once, however many cores share it.
+            var sizes = new long[256];
+            for (var at = 0; at + 16 <= length && BitConverter.ToInt32(all, at + 4) is > 0 and var size; at += size)
+            {
+                sizes[all[at + 8]] += BitConverter.ToUInt32(all, at + 12);
+            }
+
+            return (sizes[1], sizes[2], sizes[3]);
+        }
+    }
+
     // The time of the system has the idle time in it.
     public override (long Busy, long All)? Work() => GetSystemTimes(out var idle, out var system, out var user) ? (system + user - idle, system + user) : null;
 
@@ -92,6 +127,10 @@ internal sealed partial class WindowsComputer : Computer
     public override string MemoryKind => Table.MemoryKind;
 
     public override (int Used, int Slots) MemoryModules => (Table.Modules, Table.Slots);
+
+    public override string MemoryMaker => Table.MemoryMaker;
+
+    public override long MemoryMost => Table.MemoryMost;
 
     private Firmware Table => _table ??= ReadTable();
 
@@ -123,6 +162,22 @@ internal sealed partial class WindowsComputer : Computer
     public override long GraphicsMemoryUsed() => (long)(_counters.Read().GraphicsMemory ?? 0);
 
     public override int? GraphicsLoad() => _counters.Read().Graphics is { } load ? (int)Math.Clamp(load, 0, 100) : null;
+
+    public override double? GraphicsTemperature() => _nvidia.Value?.Temperature;
+
+    public override double? GraphicsPower() => _nvidia.Value?.Power;
+
+    public override string GraphicsFan() => _nvidia.Value?.Fan is { } fan ? $"{fan}%" : "";
+
+    public override double GraphicsSpeed() => _nvidia.Value?.Speed ?? 0;
+
+    public void Dispose()
+    {
+        if (_nvidia.IsValueCreated)
+        {
+            _nvidia.Value?.Dispose();
+        }
+    }
 
     /// <summary>What Windows keeps of the first graphics adapter that has memory of its own.</summary>
     private static object? Adapter(string name)
@@ -245,10 +300,35 @@ internal sealed partial class WindowsComputer : Computer
 
     public override IReadOnlyList<string> Places()
     {
-        // Not those elsewhere on the network, which can take long to answer.
+        // Not those elsewhere on the network, which can take long to answer, nor what a program shows as a drive.
         var system = Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\";
-        return [system, .. DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.Name != system).Select(d => d.Name)];
+        return [system, .. DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.Name != system && IsThing(d.Name)).Select(d => d.Name)];
     }
+
+    /// <summary>Whether a place is on a disk. A program that only shows one says that it is something else.</summary>
+    private static bool IsThing(string place)
+    {
+        const uint GetNumber = 0x2D1080;
+        const uint GetExtents = 0x560000;
+        const int IsDisk = 7;
+        using var disk = Open(place);
+        var number = new byte[12];
+
+        // One that is spread over several disks has no number, but knows where it is.
+        return !disk.IsInvalid && (Ask(disk, GetNumber, [], number) ? BitConverter.ToInt32(number) == IsDisk : Ask(disk, GetExtents, [], new byte[1024]));
+    }
+
+    public override bool IsWithinAnother(string place)
+    {
+        using var disk = Open(place);
+        var about = new byte[1024];
+        return !disk.IsInvalid && Ask(disk, QueryStorage, new byte[12], about) && IsFile(about);
+    }
+
+    private static Microsoft.Win32.SafeHandles.SafeFileHandle Open(string place) => CreateFile($@"\\.\{place[..2]}", 0, FileShare.ReadWrite, 0, FileMode.Open, 0, 0);
+
+    /// <summary>Whether a drive says about itself that it is a file.</summary>
+    private static bool IsFile(byte[] about) => BitConverter.ToInt32(about, 28) is 14 or 15;
 
     public override IReadOnlyList<Disk> Disks()
     {
@@ -264,7 +344,6 @@ internal sealed partial class WindowsComputer : Computer
                 continue;
             }
 
-            string Text(int at) => BitConverter.ToInt32(about, at) is > 0 and < 1023 and var from ? Encoding.ASCII.GetString(about.AsSpan(from)).Split('\0')[0].Trim() : "";
             var isSpinning = new byte[12];
             var isKnown = Ask(disk, QueryStorage, [7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], isSpinning);
             var kind = BitConverter.ToInt32(about, 28) switch
@@ -272,18 +351,39 @@ internal sealed partial class WindowsComputer : Computer
                 17 => "NVMe SSD",
                 12 or 13 => "memory card",
                 7 => "USB drive",
-
-                // A file that is used as a drive.
-                14 or 15 => null,
+                _ when IsFile(about) => null,
                 _ => isKnown && isSpinning[8] != 0 ? "hard drive" : "SSD",
             };
             if (kind is not null)
             {
-                found.Add(new(Named(Text(12) is "NVMe" or "ATA" ? "" : Text(12), Text(16)), BitConverter.ToInt64(size, 24), kind));
+                found.Add(new(NameIn(about), BitConverter.ToInt64(size, 24), kind));
             }
         }
 
         return found;
+    }
+
+    public override IReadOnlyList<string> OpticalDrives()
+    {
+        var found = new List<string>();
+        foreach (var drive in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.CDRom))
+        {
+            using var disk = Open(drive.Name);
+            var about = new byte[1024];
+            if (!disk.IsInvalid && Ask(disk, QueryStorage, new byte[12], about) && NameIn(about) is { Length: > 0 } name)
+            {
+                found.Add(name);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The maker and model in what a drive says about itself.</summary>
+    private static string NameIn(byte[] about)
+    {
+        string Text(int at) => BitConverter.ToInt32(about, at) is > 0 and < 1023 and var from ? Encoding.ASCII.GetString(about.AsSpan(from)).Split('\0')[0].Trim() : "";
+        return Named(Text(12) is "NVMe" or "ATA" ? "" : Text(12), Text(16));
     }
 
     private const uint QueryStorage = 0x2D1400;
@@ -468,6 +568,10 @@ internal sealed partial class WindowsComputer : Computer
     [LibraryImport("kernel32")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetSystemTimes(out long idle, out long system, out long user);
+
+    [LibraryImport("kernel32")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetLogicalProcessorInformationEx(int about, [Out] byte[]? answer, ref int length);
 
     [LibraryImport("user32")]
     private static partial uint GetDpiForSystem();

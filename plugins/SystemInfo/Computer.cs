@@ -38,6 +38,15 @@ internal abstract class Computer
 
     public virtual string Firmware => "";
 
+    /// <summary>The maker, the name and the version of the main board.</summary>
+    public virtual (string Maker, string Name, string Version) BoardParts => ("", "", "");
+
+    /// <summary>The maker, the version and the date of the firmware.</summary>
+    public virtual (string Maker, string Version, string Date) FirmwareParts => ("", "", "");
+
+    /// <summary>Such as laptop or desktop.</summary>
+    public virtual string Case => "";
+
     /// <summary>On, off or empty.</summary>
     public virtual string SecureBoot => "";
 
@@ -52,6 +61,15 @@ internal abstract class Computer
     public virtual double Speed => 0;
 
     public virtual double SpeedNow() => 0;
+
+    /// <summary>What the processor sits in.</summary>
+    public virtual string Socket => "";
+
+    /// <summary>The clock that the processor multiplies, in MHz.</summary>
+    public virtual int Bus => 0;
+
+    /// <summary>The processor's caches of each level, in bytes.</summary>
+    public virtual (long First, long Second, long Third) Caches => default;
 
     /// <summary>How busy the processor has been until now: the time that it worked and all of the time, in any unit.</summary>
     public virtual (long Busy, long All)? Work() => null;
@@ -72,6 +90,18 @@ internal abstract class Computer
 
     public virtual int? GraphicsLoad() => null;
 
+    /// <summary>In degrees Celsius.</summary>
+    public virtual double? GraphicsTemperature() => null;
+
+    /// <summary>In watts.</summary>
+    public virtual double? GraphicsPower() => null;
+
+    /// <summary>How fast the fan turns, such as 40% or 1200 rpm.</summary>
+    public virtual string GraphicsFan() => "";
+
+    /// <summary>How fast the graphics work now, in GHz.</summary>
+    public virtual double GraphicsSpeed() => 0;
+
     public virtual (long Total, long Free) Memory() => default;
 
     /// <summary>What the drive lends when memory runs out: the page file, or swap.</summary>
@@ -83,11 +113,23 @@ internal abstract class Computer
     /// <summary>How many modules it has and how many it can have.</summary>
     public virtual (int Used, int Slots) MemoryModules => default;
 
+    /// <summary>Who made the memory, and what it is called.</summary>
+    public virtual string MemoryMaker => "";
+
+    /// <summary>How much memory the main board can take.</summary>
+    public virtual long MemoryMost => 0;
+
+    /// <summary>What reads CDs, DVDs and the like.</summary>
+    public virtual IReadOnlyList<string> OpticalDrives() => [];
+
     /// <summary>Its drives by maker and model.</summary>
     public virtual IReadOnlyList<Disk> Disks() => [];
 
     /// <summary>Where files are: the drives in this computer, each once, that of the system first.</summary>
     public virtual IReadOnlyList<string> Places() => [];
+
+    /// <summary>Whether a place is only a file on another, so its space is counted there.</summary>
+    public virtual bool IsWithinAnother(string place) => false;
 
     /// <summary>The screens in use with their size in pixels, the main one first where the system tells which it is.</summary>
     public virtual IReadOnlyList<string> Screens() => [];

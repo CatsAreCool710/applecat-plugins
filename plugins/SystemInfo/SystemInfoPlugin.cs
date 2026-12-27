@@ -24,15 +24,15 @@ using AppleCat.Core.Extensions;
 namespace SystemInfo;
 
 /// <summary>Tells about the computer, when the user asks for it.</summary>
-public sealed partial class SystemInfoPlugin : IPlugin
+public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
 {
     private const string Usual = "$sysname[ $sysrelease][ $sysedition][ $sysversion] ([$sysbuild, ]$sysarch)[, $cpu], $cores threads[, $gpu][, $memory memory][, $storage][, up $uptime]";
-    private const string Everything = "$sysname[ $sysrelease][ $sysedition][ $sysversion] ([$sysbuild, ]$sysarch)[, installed $installed][, $packages packages][, computer $model][, main board $board][, firmware $bios][, Secure Boot $secureboot]"
-        + "[, $cpu][, $physicalcores cores], $cores threads[, $cpuspeed][, now $cpuspeednow][, $cpuload busy][, $cputemp][, load average $loadaverage]"
-        + "[, $gpu][, $gpumemory graphics memory][, $gpumemoryused of it in use][, graphics $gpuload busy][, graphics driver $gpudriver]"
-        + "[, $memory memory][, $memorytype][, $memorymodules modules][, $memoryused in use][, $memoryload][, $memoryfree free][, page file $swap][, $swapused of it in use]"
-        + "[, storage $storage][, drives $disks][, screens $screens][, monitors $monitors][, scale $scale][, $theme theme][, desktop $desktop][, sound $audio][, microphone $microphone]"
-        + "[, battery $battery][, $batterytime left][, battery health $batteryhealth][, charged $batterycycles times][, power plan $powerplan][, up $uptime][, on since $started][, $processes processes][, .NET $dotnet][, AppleCat uses $appmemory]";
+    private const string Everything = "$sysname[ $sysrelease][ $sysedition][ $sysversion] ([$sysbuild, ]$sysarch)[, installed $installed][, $packages packages][, computer $model][, main board $board][, firmware $bios][, a $case][, Secure Boot $secureboot]"
+        + "[, $cpu][, $physicalcores cores], $cores threads[, $cpuspeed][, now $cpuspeednow][, socket $cpusocket][, $cpubus times $cpumultiplier][, cache $cpucache][, $cpuload busy][, $cputemp][, load average $loadaverage]"
+        + "[, $gpu][, $gpumemory graphics memory][, $gpumemoryused of it in use][, graphics $gpuload busy][, graphics at $gpuspeed][, $gputemp][, $gpupower][, fan at $gpufan][, graphics driver $gpudriver]"
+        + "[, $memory memory][, $memorytype][, $memorymodules modules][, made by $memorymaker][, room for $memorymost][, $memoryused in use][, $memoryload][, $memoryfree free][, page file $swap][, $swapused of it in use]"
+        + "[, storage $storage][, by drive $drivespace][, $storagefree free of $storagetotal on all drives][, drives $disks][, disc drive $opticaldrives][, file system $filesystem][, screens $screens][, monitors $monitors][, scale $scale][, $theme theme][, desktop $desktop][, sound $audio][, microphone $microphone]"
+        + "[, battery $battery][, $batterytime left][, battery health $batteryhealth][, charged $batterycycles times][, power plan $powerplan][, up $uptime][, on since $started][, longest $uptimerecord][, $processes processes][, .NET $dotnet][, AppleCat uses $appmemory]";
     private Func<string> _sizes = static () => "GB";
     private Func<string> _units = static () => "auto";
     private Func<string> _decimals = static () => "0";
@@ -53,7 +53,7 @@ public sealed partial class SystemInfoPlugin : IPlugin
                 ("Memory and storage", "[$memoryused of $memory memory in use][, storage $storage]"),
                 ("Everything", Everything),
                 ("Everything, with what says something about you, such as your screen reader and private address", Everything
-                    + "[, screen reader $screenreader][, contrast theme $contrast][, language $language][, online by $connection][, traffic $traffic][, computer name $computername][, user $username][, private address $privateaddress]"),
+                    + "[, screen reader $screenreader][, contrast theme $contrast][, language $language][, online by $connection][, network adapter $networkadapter][, $bandwidth][, traffic $traffic][, computer name $computername][, user $username][, private address $privateaddress]"),
                 ("Only the system and the time since restart", "$sysname[ $sysrelease][, up $uptime]"),
             ],
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $cpu, $memory memory" : null,
@@ -91,6 +91,8 @@ public sealed partial class SystemInfoPlugin : IPlugin
             _parts.Add(part);
         }
 
+        ReadRecord(applecat.DataFolder);
+        applecat.AddTimer(TimeSpan.FromHours(1), KeepRecord, isRepeated: true);
         applecat.AddCommand(
             "sysinfo", "[PART…, list or settings] [-me]",
             "Tells this conversation about your computer, or only one part, such as cpu. list shows you every part. With -me, only you hear it",
@@ -187,6 +189,8 @@ public sealed partial class SystemInfoPlugin : IPlugin
         static Func<string> Once(Func<string> read) => new Lazy<string>(read) is var value ? () => value.Value : read;
         static string Number(int number) => number > 0 ? number.ToString(CultureInfo.InvariantCulture) : "";
         static string Percent(long part, long all) => all > 0 ? $"{part * 100 / all}%" : "";
+        IEnumerable<string> Whole() => c.Places().Where(p => !c.IsWithinAnother(p));
+        static string Rounded(double? number, string unit) => number is { } known ? $"{Math.Round(known).ToString(CultureInfo.InvariantCulture)} {unit}" : "";
         static string Gigahertz(double speed) => speed <= 0 ? "" : speed.ToString("0.0", CultureInfo.InvariantCulture) + " GHz";
         return
         [
@@ -201,19 +205,34 @@ public sealed partial class SystemInfoPlugin : IPlugin
             new("model", "Computer", "the maker and model of the computer", Once(() => c.Model)),
             new("board", "Main board", "its main board", Once(() => c.Board)),
             new("bios", "Firmware", "the version and date of its firmware", Once(() => c.Firmware)),
+            new("boardmaker", "Main board maker", "who made its main board", Once(() => Computer.Named("", c.BoardParts.Maker))),
+            new("boardname", "Main board name", "the name of its main board", Once(() => Computer.Named("", c.BoardParts.Name))),
+            new("boardversion", "Main board version", "the version of its main board", Once(() => Computer.Named("", c.BoardParts.Version))),
+            new("biosmaker", "Firmware maker", "who made its firmware", Once(() => c.FirmwareParts.Maker)),
+            new("biosversion", "Firmware version", "the version of its firmware", Once(() => c.FirmwareParts.Version)),
+            new("biosdate", "Firmware date", "the date of its firmware", Once(() => c.FirmwareParts.Date)),
+            new("case", "Kind of computer", "laptop, desktop or another kind", Once(() => c.Case)),
             new("secureboot", "Secure Boot", "on or off", Once(() => c.SecureBoot)),
             new("cpu", "Processor", "the computer's processor", Once(() => c.Processor)),
             new("physicalcores", "Cores", "how many cores the processor has", Once(() => Number(c.Cores))),
             new("cores", "Threads", "how many threads the processor runs at once", () => Number(Environment.ProcessorCount)),
             new("cpuspeed", "Processor speed", "its usual speed, such as 3.8 GHz", Once(() => Gigahertz(c.Speed))),
             new("cpuspeednow", "Processor speed now", "how fast it works now, such as 4.6 GHz", () => Gigahertz(c.SpeedNow())),
+            new("cpusocket", "Processor socket", "what the processor sits in, such as LGA1700", Once(() => c.Socket)),
+            new("cpubus", "Bus speed", "the clock that the processor multiplies, such as 100 MHz", Once(() => c.Bus > 0 ? $"{c.Bus} MHz" : "")),
+            new("cpumultiplier", "Multiplier", "how often it does so at its usual speed, such as 38", Once(() => c.Bus > 0 && c.Speed > 0 ? Number((int)Math.Round(c.Speed * 1000 / c.Bus)) : "")),
+            new("cpucache", "Processor cache", "its caches, such as L1 1.4 MB, L2 24 MB, L3 36 MB", Once(() => Caches(c.Caches))),
             new("cpuload", "Processor in use", "how busy the processor is now, such as 12%", Load),
-            new("cputemp", "Processor temperature", "how warm the processor is, on Linux, such as 45 °C", () => c.Temperature() is { } heat ? Math.Round(heat).ToString(CultureInfo.InvariantCulture) + " °C" : ""),
+            new("cputemp", "Processor temperature", "how warm the processor is, on Linux, such as 45 °C", () => Rounded(c.Temperature(), "°C")),
             new("loadaverage", "Load average", "how many programs wanted the processor over 1, 5 and 15 minutes, on Linux", c.LoadAverage),
             new("gpu", "Graphics", "its graphics", Once(() => string.Join(" and ", c.Graphics))),
             new("gpumemory", "Graphics memory", "how much memory the graphics have", () => Size(c.GraphicsMemory)),
             new("gpumemoryused", "Graphics memory in use", "how much of it is in use", () => Size(c.GraphicsMemoryUsed())),
             new("gpuload", "Graphics in use", "how busy the graphics are now, such as 30%", () => c.GraphicsLoad() is { } load ? $"{load}%" : ""),
+            new("gpuspeed", "Graphics speed now", "how fast the graphics work now, such as 1.9 GHz", () => Gigahertz(c.GraphicsSpeed())),
+            new("gputemp", "Graphics temperature", "how warm the graphics are, such as 45 °C", () => Rounded(c.GraphicsTemperature(), "°C")),
+            new("gpupower", "Graphics power", "how much power the graphics use now, such as 35 W", () => Rounded(c.GraphicsPower(), "W")),
+            new("gpufan", "Graphics fan", "how fast the fan of the graphics turns, such as 40%", c.GraphicsFan),
             new("gpudriver", "Graphics driver", "the version of the graphics driver", Once(() => c.GraphicsDriver)),
             new("memory", "Memory", "how much memory it has", () => Size(c.Memory().Total)),
             new("memoryused", "Memory in use", "how much of its memory is in use", () => c.Memory() is var (total, free) ? Size(total - free) : ""),
@@ -221,9 +240,16 @@ public sealed partial class SystemInfoPlugin : IPlugin
             new("memoryload", "Memory in use", "how much of its memory is in use, such as 45%", () => c.Memory() is var (total, free) ? Percent(total - free, total) : ""),
             new("memorytype", "Memory type", "the kind and speed of its memory, such as DDR5, 4800 MT/s", Once(() => c.MemoryKind)),
             new("memorymodules", "Memory modules", "how many memory modules it has, such as 2 of 4", Once(() => c.MemoryModules is var (used, slots) && used > 0 ? $"{used} of {slots}" : "")),
+            new("memorymaker", "Memory maker", "who made its memory, and what it is called", Once(() => c.MemoryMaker)),
+            new("memorymost", "Most memory", "how much memory the main board can take", () => Size(c.MemoryMost)),
             new("swap", "Page file", "how much of a drive is there for when memory runs out", () => Size(c.Swap().Total)),
             new("swapused", "Page file in use", "how much of that is in use", () => Size(c.Swap().Used)),
             new("storage", "Storage", "free and total space on its drives", Storage),
+            new("drivespace", "Space on each drive", "free and total space on each of its drives", () => OnEach(c.Places())),
+            new("storagefree", "Free storage", "how much is free on all its drives together", () => Size(Whole().Sum(p => Room(p).Free))),
+            new("storagetotal", "All storage", "how much all its drives hold together", () => Size(Whole().Sum(p => Room(p).Total))),
+            new("filesystem", "File system", "how files are kept on the system drive, such as NTFS", () => c.Places() is [var first, ..] ? new DriveInfo(first).DriveFormat : ""),
+            new("opticaldrives", "Disc drive", "what reads CDs and DVDs", () => string.Join(", ", c.OpticalDrives())),
             new("disks", "Drives", "its drives by name, such as Samsung SSD 990 PRO (1.8 TB, NVMe SSD)", () => string.Join(", ", c.Disks().Select(d => $"{d.Name} ({Size(d.Size)}, {d.Kind})"))),
             new("screen", "Screen", "its main screen, such as 1920x1080 at 60 Hz", () => c.Screens() is [var main, ..] ? main : ""),
             new("screens", "Screens", "all its screens", () => string.Join(", ", c.Screens())),
@@ -240,6 +266,7 @@ public sealed partial class SystemInfoPlugin : IPlugin
             new("powerplan", "Power plan", "how it saves power, such as Balanced", c.PowerPlan),
             new("uptime", "Up", "how long the computer has been on", () => Length(TimeSpan.FromMilliseconds(Environment.TickCount64), _times())),
             new("started", "On since", "when the computer was started", () => DateTime.Now.AddMilliseconds(-Environment.TickCount64).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
+            new("uptimerecord", "Longest up", "the longest that the computer was on, since System info was installed", () => Length(Record(), _times())),
             new("processes", "Processes", "how many programs and services are running", () => Number(System.Diagnostics.Process.GetProcesses().Length)),
             new("dotnet", ".NET", "the version of .NET that AppleCat runs on", () => Environment.Version.ToString()),
             new("appmemory", "AppleCat's memory", "how much memory AppleCat uses", () => $"{Environment.WorkingSet >> 20} MB"),
@@ -247,6 +274,12 @@ public sealed partial class SystemInfoPlugin : IPlugin
             new("contrast", "Contrast theme", "on, when a contrast theme is", c.Contrast, IsPrivate: true),
             new("language", "Language", "the language of the system, such as English (United States)", () => CultureInfo.InstalledUICulture.EnglishName, IsPrivate: true),
             new("connection", "Connection", "how it is online, such as Wi-Fi, 866 Mbps", Connection, IsPrivate: true),
+            new("networkadapter", "Network adapter", "what connects it to the network", () => string.Join(" and ", Online().Select(n => n.Description).Distinct()), IsPrivate: true),
+            new("bandwidth", "Traffic now", "how fast it receives and sends now, such as 1.2 MB/s down, 80 KB/s up", () => Flow() is var (down, up) ? $"{Rate(down)} down, {Rate(up)} up" : "", IsPrivate: true),
+            new("download", "Receiving now", "how fast it receives now", () => Flow() is var (down, _) ? Rate(down) : "", IsPrivate: true),
+            new("upload", "Sending now", "how fast it sends now", () => Flow() is var (_, up) ? Rate(up) : "", IsPrivate: true),
+            new("received", "Received", "how much was received since the computer was started", () => Size(Moved().Received, 1), IsPrivate: true),
+            new("sent", "Sent", "how much was sent since the computer was started", () => Size(Moved().Sent, 1), IsPrivate: true),
             new("traffic", "Traffic", "what was received and sent since the computer was started", Traffic, IsPrivate: true),
             new("computername", "Computer name", "the name that the computer was given", () => Environment.MachineName, IsPrivate: true),
             new("username", "User name", "the name of your account on the computer", () => Environment.UserName, IsPrivate: true),
@@ -311,21 +344,79 @@ public sealed partial class SystemInfoPlugin : IPlugin
             return places.Count > 0 ? Space(places[0]) : "";
         }
 
-        return string.Join(", ", places.Select(p => (Name: p, Space: Space(p))).Where(p => p.Space.Length > 0).Select(p => $"{p.Name.TrimEnd('\\')} {p.Space}"));
+        return OnEach(places);
     }
 
-    private string Space(string place)
+    private string OnEach(IReadOnlyList<string> places) =>
+        string.Join(", ", places.Select(p => (Name: p, Space: Space(p))).Where(p => p.Space.Length > 0).Select(p => $"{p.Name.TrimEnd('\\')} {p.Space}"));
+
+    private string Space(string place) => Room(place) is { Total: > 0 } room ? $"{Size(room.Free)} free of {Size(room.Total)}" : "";
+
+    private static (long Free, long Total) Room(string place)
     {
         try
         {
             var drive = new DriveInfo(place);
-            return $"{Size(drive.AvailableFreeSpace)} free of {Size(drive.TotalSize)}";
+            return (drive.AvailableFreeSpace, drive.TotalSize);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // It is locked, or there is nothing in it.
-            return "";
+            return default;
         }
+    }
+
+    /// <summary>Caches are too small for the units of everything else.</summary>
+    internal static string Caches((long First, long Second, long Third) sizes) => string.Join(", ", new[] { ("L1", sizes.First), ("L2", sizes.Second), ("L3", sizes.Third) }
+        .Where(c => c.Item2 > 0).Select(c => c.Item1 + " " + (c.Item2 >= 1 << 20 ? (c.Item2 / 1048576.0).ToString("0.#", CultureInfo.InvariantCulture) + " MB" : $"{c.Item2 >> 10} KB")));
+
+    // ---- The longest that the computer was on.
+
+    private string _recordFile = "";
+    private long _record;
+
+    private TimeSpan Record() => TimeSpan.FromMilliseconds(Math.Max(_record, Environment.TickCount64));
+
+    private void ReadRecord(string folder)
+    {
+        _recordFile = Path.Combine(folder, "longest-uptime.txt");
+        try
+        {
+            _ = long.TryParse(File.Exists(_recordFile) ? File.ReadAllText(_recordFile) : "", CultureInfo.InvariantCulture, out _record);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // It starts again.
+        }
+    }
+
+    private void KeepRecord()
+    {
+        if (Environment.TickCount64 <= _record)
+        {
+            return;
+        }
+
+        _record = Environment.TickCount64;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_recordFile)!);
+            File.WriteAllText(_recordFile, _record.ToString(CultureInfo.InvariantCulture));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // There is another time in an hour.
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_recordFile.Length > 0)
+        {
+            KeepRecord();
+        }
+
+        (_computer as IDisposable)?.Dispose();
     }
 
     private static string ScreenReader()
@@ -375,11 +466,37 @@ public sealed partial class SystemInfoPlugin : IPlugin
             ? (n.Speed / 1e9).ToString("0.#", CultureInfo.InvariantCulture) + " Gbps" : (n.Speed / 1_000_000).ToString(CultureInfo.InvariantCulture) + " Mbps");
     }).Distinct());
 
-    private string Traffic()
+    private static (long Received, long Sent) Moved()
     {
         var all = Online().Select(n => n.GetIPStatistics()).ToList();
-        return all.Count == 0 ? "" : $"{Size(all.Sum(s => s.BytesReceived), 1)} received, {Size(all.Sum(s => s.BytesSent), 1)} sent";
+        return (all.Sum(s => s.BytesReceived), all.Sum(s => s.BytesSent));
     }
+
+    private string Traffic() => Moved() is ( > 0, _) and var (received, sent) ? $"{Size(received, 1)} received, {Size(sent, 1)} sent" : "";
+
+    private readonly Lock _measuring = new();
+    private (double Down, double Up)? _flow;
+    private long _measuredAt;
+
+    /// <summary>Bytes a second, over a moment. Both ways are measured at once, and again only after two seconds.</summary>
+    private (double Down, double Up)? Flow()
+    {
+        lock (_measuring)
+        {
+            if (_measuredAt == 0 || TimeProvider.System.GetElapsedTime(_measuredAt) > TimeSpan.FromSeconds(2))
+            {
+                var (before, from) = (Moved(), TimeProvider.System.GetTimestamp());
+                Thread.Sleep(250);
+                var (after, time) = (Moved(), TimeProvider.System.GetElapsedTime(from).TotalSeconds);
+                _flow = before.Received == 0 ? null : (Math.Max(0, after.Received - before.Received) / time, Math.Max(0, after.Sent - before.Sent) / time);
+                _measuredAt = TimeProvider.System.GetTimestamp();
+            }
+
+            return _flow;
+        }
+    }
+
+    internal static string Rate(double bytes) => bytes >= 1_000_000 ? (bytes / 1e6).ToString("0.0", CultureInfo.InvariantCulture) + " MB/s" : $"{Math.Round(bytes / 1000)} KB/s";
 
     private static IEnumerable<string> Addresses() => Online().SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address)
         .Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).Select(a => a.ToString()).Distinct();

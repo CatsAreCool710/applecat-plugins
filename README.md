@@ -75,15 +75,15 @@ On Windows it knows every player that works with the media keys. VLC, foobar2000
 - **Units** writes sizes in MB, GB or TB, whichever fits, or always in the one you choose.
 - **Sizes**, **Decimal places of sizes**, **Time since restart** and **Storage** decide how they are written.
 - Variables:
-  - The system: `$sysname`, `$sysrelease`, `$sysedition`, `$sysversion`, `$sysbuild`, `$sysarch`, `$installed`, `$packages`, `$desktop`, `$theme`, `$scale`, `$secureboot`, `$uptime`, `$started` and `$processes`.
-  - The computer: `$model`, `$board` and `$bios`.
-  - The processor: `$cpu`, `$physicalcores`, `$cores` (threads), `$cpuspeed`, `$cpuspeednow`, `$cpuload`, `$cputemp` and `$loadaverage`.
-  - The graphics: `$gpu`, `$gpumemory`, `$gpumemoryused`, `$gpuload`, `$gpudriver`, `$screen`, `$screens` and `$monitors`.
-  - The memory: `$memory`, `$memoryused`, `$memoryfree`, `$memoryload`, `$memorytype`, `$memorymodules`, `$swap` and `$swapused`.
-  - Drives and sound: `$storage`, `$disks`, `$audio` and `$microphone`.
+  - The system: `$sysname`, `$sysrelease`, `$sysedition`, `$sysversion`, `$sysbuild`, `$sysarch`, `$installed`, `$packages`, `$desktop`, `$theme`, `$scale`, `$secureboot`, `$uptime`, `$uptimerecord`, `$started` and `$processes`.
+  - The computer: `$model`, `$case`, `$board`, `$boardmaker`, `$boardname`, `$boardversion`, `$bios`, `$biosmaker`, `$biosversion` and `$biosdate`.
+  - The processor: `$cpu`, `$physicalcores`, `$cores` (threads), `$cpuspeed`, `$cpuspeednow`, `$cpusocket`, `$cpubus`, `$cpumultiplier`, `$cpucache`, `$cpuload`, `$cputemp` and `$loadaverage`.
+  - The graphics: `$gpu`, `$gpumemory`, `$gpumemoryused`, `$gpuload`, `$gpuspeed`, `$gputemp`, `$gpupower`, `$gpufan`, `$gpudriver`, `$screen`, `$screens` and `$monitors`.
+  - The memory: `$memory`, `$memoryused`, `$memoryfree`, `$memoryload`, `$memorytype`, `$memorymodules`, `$memorymaker`, `$memorymost`, `$swap` and `$swapused`.
+  - Drives and sound: `$storage`, `$drivespace`, `$storagefree`, `$storagetotal`, `$filesystem`, `$disks`, `$opticaldrives`, `$audio` and `$microphone`.
   - The battery: `$battery`, `$batterytime`, `$batteryhealth`, `$batterycycles` and `$powerplan`.
   - AppleCat: `$dotnet` and `$appmemory`.
-  - What says something about you: `$screenreader`, `$contrast`, `$language`, `$connection`, `$traffic`, `$computername`, `$username` and `$privateaddress`.
+  - What says something about you: `$screenreader`, `$contrast`, `$language`, `$connection`, `$networkadapter`, `$traffic`, `$received`, `$sent`, `$bandwidth`, `$download`, `$upload`, `$computername`, `$username` and `$privateaddress`.
 
 It works on Windows and Linux. What a computer doesn't tell is blank, such as the temperature of the processor on Windows, which only an administrator can read.
 
