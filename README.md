@@ -12,10 +12,10 @@ Once a plugin is loaded, its settings have a page of their own in AppleCat's set
 - `/np play`, `/np pause`, `/np next` and `/np previous` are for the player, and `/np list` shows what every player has open.
 - `/np settings` opens its settings.
 
-- **What /np says** is yours to write, and starts as `/me is listening to $track`. With `/me` in front it is an action.
+- **What /np says** starts as `/me is listening to $track[ on $player]`. Choose one of the presets, with the album, the time or everything, or write your own. With `/me` in front it is an action. Videos have a format of their own, for players that tell which it is.
 - **Players to ignore** keeps a browser out of it, for example.
 - **Include what is paused** also takes what you just paused.
-- Variables: `$track` (artist and title), `$artist`, `$title`, `$album`, `$albumartist`, `$genre`, `$tracknumber`, `$length`, `$position`, `$playstate` and `$player`.
+- Variables: `$track` (artist and title), `$artist`, `$title`, `$subtitle`, `$album`, `$albumartist`, `$genre`, `$tracknumber`, `$tracks`, `$length`, `$position`, `$remaining`, `$progress`, `$percent`, `$endsat`, `$speed`, `$shuffle`, `$repeat`, `$mediatype`, `$playstate`, `$player` (the app) and `$players` (every app that has something open).
 
 ## SystemInfo
 
@@ -26,6 +26,7 @@ Once a plugin is loaded, its settings have a page of their own in AppleCat's set
 - `/sysinfo settings` opens its settings.
 
 - **What /sysinfo says** decides which details are in it, and in what order.
+- **Units** writes sizes in MB, GB or TB, whichever fits, or always in the one you choose.
 - **Sizes**, **Decimal places of sizes**, **Time since restart** and **Storage** decide how they are written.
 - Variables: `$sysname`, `$sysrelease`, `$sysbuild`, `$sysarch`, `$cpu`, `$cores`, `$gpu`, `$board`, `$memory`, `$memoryused`, `$memoryfree`, `$storage`, `$screen`, `$battery` and `$uptime`.
 

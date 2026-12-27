@@ -105,7 +105,33 @@ public sealed class PluginTests : IDisposable
         const long Bytes = 32L << 30;
         Assert.Equal(("32 GB", "34.4 GB", "32.00 GiB", ""),
             (SystemInfoPlugin.Size(Bytes, "GB", 0), SystemInfoPlugin.Size(Bytes, "GB1000", 1), SystemInfoPlugin.Size(Bytes, "GiB", 2), SystemInfoPlugin.Size(0, "GB", 0)));
+
+        // Large ones in TB, always with a decimal place, and small ones in MB.
+        const long Drive = 2_000_398_934_016;
+        Assert.Equal(("1.8 TB", "2.0 TB", "1.82 TiB", "1863 GB", "512 MB", "0.5 GB", "0.03 TB"),
+            (SystemInfoPlugin.Size(Drive, "GB", 0), SystemInfoPlugin.Size(Drive, "GB1000", 0), SystemInfoPlugin.Size(Drive, "GiB", 2), SystemInfoPlugin.Size(Drive, "GB", 0, "G"),
+                SystemInfoPlugin.Size(512L << 20, "GB", 0), SystemInfoPlugin.Size(512L << 20, "GB", 1, "G"), SystemInfoPlugin.Size(Bytes, "GB", 2, "T")));
     }
+
+    [Fact]
+    public void Presets_only_use_variables_that_there_are() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        foreach (var plugin in new[] { typeof(NowPlayingPlugin), typeof(SystemInfoPlugin) })
+        {
+            var it = Install(t, plugin);
+            var known = it.Variables.Select(v => v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            Assert.True(known.Count > 10);
+            foreach (var setting in it.OwnSettings.Where(s => s.HasVariables))
+            {
+                Assert.Equal(setting.Usual, setting.Presets[0].Value);
+                foreach (var (_, value) in setting.Presets)
+                {
+                    Assert.All(System.Text.RegularExpressions.Regex.Matches(value, @"\$(\w+)").Select(m => m.Groups[1].Value), v => Assert.Contains(v, known));
+                }
+            }
+        }
+    });
 
     [Fact]
     public void Now_playing_loads_and_always_answers() => OneThread.Run(async () =>

@@ -29,6 +29,7 @@ public sealed partial class SystemInfoPlugin : IPlugin
 {
     private const string Usual = "$sysname $sysrelease[ $sysedition][ $sysversion] ($sysbuild, $sysarch)[, $cpu], $cores threads[, $gpu][, $memory memory][, $storage][, up $uptime]";
     private Func<string> _sizes = static () => "GB";
+    private Func<string> _units = static () => "auto";
     private Func<string> _decimals = static () => "0";
     private Func<string> _times = static () => "short";
     private Func<string> _drives = static () => "system";
@@ -40,13 +41,26 @@ public sealed partial class SystemInfoPlugin : IPlugin
         var format = applecat.AddSetting(new ExtensionSetting("format", "What /sysinfo says", Usual)
         {
             HasVariables = true,
+            Presets =
+            [
+                ("Usual", Usual),
+                ("Short", "[$cpu][, $memory memory][, $gpu]"),
+                ("Memory and storage", "[$memoryused of $memory memory in use][, storage $storage]"),
+                ("Only Windows and the time since restart", "[$sysname $sysrelease][, up $uptime]"),
+            ],
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $cpu, $memory memory" : null,
         });
         _sizes = applecat.AddSetting(new ExtensionSetting("sizes", "Sizes", "GB")
         {
             Kind = ExtensionSettingKind.Choice,
             Choices = ["GB", "GB1000", "GiB"],
-            ChoiceLabels = ["GB, counted in 1024s as Windows does", "GB, counted in 1000s as on the box", "GiB"],
+            ChoiceLabels = ["GB and TB, counted in 1024s as Windows does", "GB and TB, counted in 1000s as on the box", "GiB and TiB"],
+        });
+        _units = applecat.AddSetting(new ExtensionSetting("units", "Units", "auto")
+        {
+            Kind = ExtensionSettingKind.Choice,
+            Choices = ["auto", "G", "T"],
+            ChoiceLabels = ["Automatic, such as 512 MB, 32 GB or 1.8 TB", "Always GB", "Always TB"],
         });
         _decimals = applecat.AddSetting(new ExtensionSetting("decimals", "Decimal places of sizes", "0") { Kind = ExtensionSettingKind.Number, Most = 2 });
         _times = applecat.AddSetting(new ExtensionSetting("uptime", "Time since restart", "short")
@@ -201,10 +215,26 @@ public sealed partial class SystemInfoPlugin : IPlugin
 
     // ---- How it is written.
 
-    private string Size(long bytes) => Size(bytes, _sizes(), int.Parse(_decimals(), CultureInfo.InvariantCulture));
+    private string Size(long bytes) => Size(bytes, int.Parse(_decimals(), CultureInfo.InvariantCulture));
 
-    internal static string Size(long bytes, string sizes, int decimals) => bytes <= 0 ? ""
-        : (bytes / (sizes == "GB1000" ? 1e9 : 1 << 30)).ToString("F" + decimals, CultureInfo.InvariantCulture) + (sizes == "GiB" ? " GiB" : " GB");
+    private string Size(long bytes, int decimals) => Size(bytes, _sizes(), decimals, _units());
+
+    internal static string Size(long bytes, string sizes, int decimals, string units = "auto")
+    {
+        if (bytes <= 0)
+        {
+            return "";
+        }
+
+        var step = sizes == "GB1000" ? 1000.0 : 1024;
+        var whole = Math.Pow(step, 3);
+        var unit = units is "G" or "T" ? units[0] : bytes >= whole * step ? 'T' : bytes >= whole ? 'G' : 'M';
+        var size = bytes / (unit switch { 'T' => whole * step, 'G' => whole, _ => whole / step });
+
+        // Without a decimal place, a drive of 1.8 TB would be 2.
+        return size.ToString("F" + (unit == 'T' ? Math.Max(1, decimals) : unit == 'M' ? 0 : decimals), CultureInfo.InvariantCulture)
+            + $" {unit}{(sizes == "GiB" ? "iB" : "B")}";
+    }
 
     internal static string Length(TimeSpan time, string style)
     {
@@ -335,7 +365,7 @@ public sealed partial class SystemInfoPlugin : IPlugin
     private string Traffic()
     {
         var all = Online().Select(n => n.GetIPStatistics()).ToList();
-        return all.Count == 0 ? "" : $"{Size(all.Sum(s => s.BytesReceived), _sizes(), 1)} received, {Size(all.Sum(s => s.BytesSent), _sizes(), 1)} sent";
+        return all.Count == 0 ? "" : $"{Size(all.Sum(s => s.BytesReceived), 1)} received, {Size(all.Sum(s => s.BytesSent), 1)} sent";
     }
 
     private static IEnumerable<string> Addresses() => Online().SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address)

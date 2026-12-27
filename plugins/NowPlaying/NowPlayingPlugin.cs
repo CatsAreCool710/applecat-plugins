@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using AppleCat.Core;
@@ -42,11 +43,14 @@ public sealed class NowPlayingPlugin : IPlugin
     {
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.Title = "Now playing";
-        var format = applecat.AddSetting(new ExtensionSetting("format", "What /np says", "/me is listening to $track")
+        var format = applecat.AddSetting(new ExtensionSetting("format", "What /np says", _presets[0].Value)
         {
             HasVariables = true,
+            Presets = _presets,
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as /me is listening to $track" : null,
         });
+        var video = applecat.AddSetting(new ExtensionSetting("video_format", "What /np says for a video, or blank for the same", _videoPresets[0].Value) { HasVariables = true, Presets = _videoPresets });
+        string Format() => Now()?.Type == "video" && video().Trim() is { Length: > 0 } its ? its : format();
         _ignored = applecat.AddSetting(new ExtensionSetting("ignored_players", "Players to ignore, such as Brave, Edge"));
         _paused = applecat.AddSetting(new ExtensionSetting("paused", "Include what is paused", "off") { Kind = ExtensionSettingKind.Switch });
 
@@ -71,19 +75,42 @@ public sealed class NowPlayingPlugin : IPlugin
         Add("speed", "how fast it plays, such as 1.5x, when that isn't the usual speed", p => p.Speed is > 0 and not 1 ? p.Speed.ToString("0.##", CultureInfo.InvariantCulture) + "x" : "");
         Add("mediatype", "music, video or image, when the player tells", p => p.Type);
         Add("playstate", "playing or paused", p => p.IsPlaying ? "playing" : "paused");
-        Add("player", "the program that plays it", p => p.Player);
+        Add("percent", "how much of it has played, such as 40%", p => p.Length > TimeSpan.Zero ? (int)(100 * p.Position / p.Length) + "%" : "");
+        Add("endsat", "when it will be over, such as 14:30", p => p.IsPlaying && p.Length > p.Position && p.Speed > 0
+            ? (DateTime.Now + ((p.Length - p.Position) / p.Speed)).ToString("t", CultureInfo.CurrentCulture) : "");
+        Add("shuffle", "shuffle, when the player plays in any order", p => p.IsShuffled ? "shuffle" : "");
+        Add("repeat", "repeat track or repeat all, when the player does that", p => p.Repeat);
+        Add("player", "the app that plays it, such as Spotify or Brave", p => p.Player);
+        applecat.AddVariable("players", "every app that has something open", () => string.Join(", ", All().Select(p => p.Player).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)));
         foreach (var name in new[] { "np", "nowplaying" })
         {
             applecat.AddCommand(
                 name, "[auto on, auto off, list, play, pause, next, previous or settings] [-me]",
                 "Tells this conversation what is playing. With -me, only you hear it. auto tells it each new track, list shows what every player has open, "
                     + "play, pause, next and previous are for the player",
-                c => RunAsync(c, applecat, format),
+                c => RunAsync(c, applecat, Format),
                 (_, words) => words.Count == 1 ? ["auto", "list", "play", "pause", "next", "previous", "settings", "-me"] : words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? ["on", "off"] : null);
         }
 
-        applecat.AddTimer(_step, () => Watch(applecat, format), isRepeated: true);
+        applecat.AddTimer(_step, () => Watch(applecat, Format), isRepeated: true);
     }
+
+    /// <summary>What /np can say, to begin with. What is in brackets is left out when the player doesn't tell it.</summary>
+    private static readonly ImmutableArray<(string Name, string Value)> _presets =
+    [
+        ("Track and app", "/me is listening to $track[ on $player]"),
+        ("Only the track", "/me is listening to $track"),
+        ("Track, album and app", "/me is listening to $track[ from $album][ on $player]"),
+        ("Track, time and app", "/me is listening to $track[ ($progress)][ on $player]"),
+        ("Everything", "/me is listening to $track[ from $album][, track $tracknumber][ of $tracks][, $genre][ ($progress)][ at $speed][, $shuffle][, $repeat][ on $player]"),
+    ];
+
+    private static readonly ImmutableArray<(string Name, string Value)> _videoPresets =
+    [
+        ("Video and app", "/me is watching $track[ on $player]"),
+        ("Only the video", "/me is watching $track"),
+        ("Video, time and app", "/me is watching $track[ ($progress)][ on $player]"),
+    ];
 
     private const string Announcing = "Announcing";
     private static readonly TimeSpan _step = TimeSpan.FromSeconds(5);
@@ -339,6 +366,13 @@ public sealed class NowPlayingPlugin : IPlugin
             Length = length,
             Position = position < TimeSpan.Zero ? TimeSpan.Zero : position > length ? length : position,
             IsPlaying = isPlaying,
+            IsShuffled = info.IsShuffleActive == true,
+            Repeat = info.AutoRepeatMode switch
+            {
+                Windows.Media.MediaPlaybackAutoRepeatMode.Track => "repeat track",
+                Windows.Media.MediaPlaybackAutoRepeatMode.List => "repeat all",
+                _ => "",
+            },
         };
     }
 
@@ -368,6 +402,10 @@ public sealed class NowPlayingPlugin : IPlugin
         public TimeSpan Position { get; init; }
 
         public bool IsPlaying { get; init; } = true;
+
+        public bool IsShuffled { get; init; }
+
+        public string Repeat { get; init; } = "";
 
         public string Track => Artist.Length > 0 ? $"{Artist} - {Title}" : Title;
     }
