@@ -4,6 +4,10 @@ Plugins for [AppleCat](https://github.com/CatsAreCool710/applecat.windows), an I
 
 Once a plugin is loaded, its settings have a page of their own in AppleCat's settings.
 
+## AiUsage
+
+`/aiusage` tells others how much you have used Codex or Claude Code, with its model, your limits and today's tokens. It can announce it while you work. [All about it](plugins/AiUsage/README.md).
+
 ## BrowserExtras
 
 Tells others about the page that you have open in Firefox, Chrome, Brave, Edge or another relative of theirs, and lists your tabs. It is for Windows.
