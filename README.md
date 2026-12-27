@@ -6,18 +6,7 @@ Once a plugin is loaded, its settings have a page of their own in AppleCat's set
 
 ## AiUsage
 
-Tells others how much you have used the AI coding tool that you work with. It knows Claude Code and Codex, and takes the one that you used last.
-
-- `/aiusage` tells this conversation the tool, its model, how much of your limits you have used, and how many tokens it read and wrote today. `/aiusage -me` tells only you.
-- `/aiusage claude` and `/aiusage codex` are about that one.
-- `/aiusage auto on` announces it in this channel or private chat while you work, at most once an hour and only when you used the tool since. `/aiusage auto off` ends it, and `/aiusage auto list` shows where it is on. **Announce your AI usage here while you work**, in Conversation settings, does the same.
-- `/aiusage list` shows every tool that you used in the last 7 days. Only you see it.
-- Its settings have what `/aiusage` says, which tool it is about, and how often it is announced. The variables are `$aiagent`, `$aimodel`, `$aiusage`, `$aireset`, `$aitokens` and `$airepeated`.
-- **Hear your AI usage** and **Tell your AI usage** are in the Tools menu, and can have keys.
-
-It reads the files that these tools keep on this computer, and takes only numbers, times and the name of the model from them. What you say to a tool, and the names of your folders, are never told or kept. It asks no website or service itself, and never looks at how you are logged in.
-
-Codex writes down how much of your limits you have used. Claude Code doesn't always, so the plugin starts it for a moment with its own command `/usage` when nothing new is known. Claude Code then asks its maker, as it does when you type that. It takes no tokens, and happens only when you use `/aiusage` or an announcement is due, at most every 10 minutes. **Ask Claude Code for your limits when nothing new is known about them**, in the settings, turns it off. It isn't needed with the extension [plain-usage](https://github.com/liseo21/plain-usage) when its **Save the figures for other programs** is on.
+`/aiusage` tells others how much you have used Codex or Claude Code, with its model, your limits and today's tokens. It can announce it while you work. [All about it](plugins/AiUsage/README.md).
 
 ## BrowserExtras
 

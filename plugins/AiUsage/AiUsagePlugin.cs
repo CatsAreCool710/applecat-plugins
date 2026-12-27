@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Globalization;
 using AppleCat.Core;
 using AppleCat.Core.Extensions;
@@ -43,7 +44,7 @@ public sealed class AiUsagePlugin : IPlugin
     ];
 
     private readonly ExtensionSetting _announcing = new("announce", "Announce your AI usage here while you work", "off") { Kind = ExtensionSettingKind.Switch };
-    private readonly ImmutableArray<IAgent> _agents = [ClaudeCode.OfUser(), Codex.OfUser()];
+    private readonly ImmutableArray<IAgent> _agents = [Codex.OfUser(), ClaudeCode.OfUser()];
     private readonly Lock _reading = new();
 
     /// <summary>Where it was announced, and when.</summary>
@@ -52,8 +53,12 @@ public sealed class AiUsagePlugin : IPlugin
     private Func<string> _every = static () => "60";
     private Func<string> _agent = static () => "auto";
     private volatile IReadOnlyList<(IAgent Agent, Usage Usage)> _known = [];
-    private Func<string> _asks = static () => "off";
+    private volatile HashSet<string> _open = [];
     private bool _isWatching;
+
+    /// <summary>How long the variables go without a new look at the files, for messages and scripts that have them.</summary>
+    private static readonly TimeSpan _readEvery = TimeSpan.FromMinutes(5);
+    private DateTimeOffset _readAt;
 
     /// <summary>The tool that a command is about, instead of the one in the settings.</summary>
     private readonly AsyncLocal<string?> _chosen = new();
@@ -72,14 +77,13 @@ public sealed class AiUsagePlugin : IPlugin
         {
             Kind = ExtensionSettingKind.Choice,
             Choices = ["auto", .. _agents.Select(a => a.Id)],
-            ChoiceLabels = ["The one that you used last", .. _agents.Select(a => a.Name)],
+            ChoiceLabels = ["Whichever is open", .. _agents.Select(a => a.Name)],
         });
-        _asks = applecat.AddSetting(new ExtensionSetting("ask_claude", "Ask Claude Code for your limits when nothing new is known about them", "on") { Kind = ExtensionSettingKind.Switch });
         _isAnnounced = applecat.AddConversationSetting(_announcing);
         _every = applecat.AddSetting(new ExtensionSetting("announce_every", "Announce at most once every (minutes)", "60") { Kind = ExtensionSettingKind.Number, Least = 10, Most = 1440, Tab = Announcing });
 
         void Add(string name, string about, Func<Usage, string> read) => applecat.AddVariable(name, about, () => Now() is { } usage ? read(usage) : "");
-        Add("aiagent", "the AI tool that you used last, such as Claude Code or Codex", u => u.Agent);
+        Add("aiagent", "the AI tool that is open, such as Codex or Claude Code. Without one, all of these are empty", u => u.Agent);
         Add("aimodel", "the model that it used", u => u.Model);
         Add("aiusage", "how much of its limits you have used, such as 49% of this week's limit", u => Words.Of(u.Limits));
         Add("aireset", "how long it is until the first of these limits starts again, such as 5 days", u => u.Limits is [{ Resets: { } resets }, ..] ? Words.Of(resets - applecat.App.Clock.GetUtcNow()) : "");
@@ -87,40 +91,49 @@ public sealed class AiUsagePlugin : IPlugin
         Add("airepeated", "how many tokens it read again today", u => Words.Of(u.Repeated));
 
         applecat.AddCommand(
-            "aiusage", "[claude or codex, list, auto on, auto off, auto list, or settings] [-me]",
+            "aiusage", "[codex or claude, list, auto on, auto off, auto list, or settings] [-me]",
             "Tells this conversation how much you have used the AI tool that you work with. With -me, only you hear it. auto announces it here while you work, and list shows every tool that you use",
             c => RunAsync(c, applecat, format),
             (_, words) => words.Count == 1 ? [.. _agents.Select(a => a.Id), "list", "auto", "settings", "-me"]
                 : words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? ["on", "off", "list"] : ["-me"]);
-        void Offer(string name, string title, string command) => applecat.AddAction(
-            new ExtensionAction(name, title, t => _ = Commands.DoAsync(applecat.App, t.Conversation!, command)) { Group = "AI usage", IsFor = t => t.Conversation is not null });
-        Offer("hear_aiusage", "Hear your AI usage", "/aiusage -me");
-        Offer("tell_aiusage", "Tell your AI usage", "/aiusage");
+        void Offer(string name, string title, string command, Func<ActionTarget, bool> isFor) => applecat.AddAction(
+            new ExtensionAction(name, title, t => _ = Commands.DoAsync(applecat.App, t.Conversation!, command)) { Place = ActionPlace.Extras, Group = "AI usage", IsFor = isFor });
+        Offer("hear_aiusage", "Hear your AI usage", "/aiusage -me", static t => t.Conversation is not null);
+        Offer("tell_aiusage", "Tell your AI usage", "/aiusage", static t => t.Conversation?.IsTalk == true);
         applecat.AddTimer(_step, () => _ = WatchAsync(applecat, format), isRepeated: true);
 
         // The first time takes longest, so it is done before anyone asks.
-        _ = AskAsync(applecat, mayAsk: false);
+        _ = ReadAsync(applecat);
     }
 
     /// <summary>Reads what is new on another thread.</summary>
-    private Task AskAsync(Extension applecat, bool mayAsk)
+    private Task ReadAsync(Extension applecat)
     {
-        mayAsk &= _asks() == "on";
-        var now = applecat.App.Clock.GetUtcNow();
+        var now = _readAt = applecat.App.Clock.GetUtcNow();
         return Task.Run(() =>
         {
             lock (_reading)
             {
-                _known = [.. _agents.Select(a => (Agent: a, Usage: a.Read(now, mayAsk))).Where(u => u.Usage is not null).Select(u => (u.Agent, u.Usage!)).OrderByDescending(u => u.Item2.UsedAt)];
+                _open = _agents.Where(a => IsRunning(a.Program)).Select(a => a.Id).ToHashSet();
+                _known = [.. _agents.Select(a => (Agent: a, Usage: a.Read(now))).Where(u => u.Usage is not null).Select(u => (u.Agent, u.Usage!)).OrderByDescending(u => u.Item2.UsedAt)];
             }
         });
     }
 
+    /// <summary>Looks only at the names of the programs that are open. It can stand for them in a test.</summary>
+    internal static Func<string, bool> IsRunning { get; set; } = static program =>
+    {
+        var all = Process.GetProcessesByName(program);
+        Array.ForEach(all, p => p.Dispose());
+        return all.Length > 0;
+    };
+
+    /// <summary>The use of the tool that is wanted, when it is open.</summary>
     private Usage? Now()
     {
         var wanted = _chosen.Value ?? _agent();
-        var known = _known;
-        return known.FirstOrDefault(u => wanted == "auto" || u.Agent.Id == wanted).Usage;
+        var open = _open;
+        return _known.FirstOrDefault(u => open.Contains(u.Agent.Id) && (wanted == "auto" || u.Agent.Id == wanted)).Usage;
     }
 
     private static bool Answer(CommandCall c, string text, bool isDone)
@@ -140,7 +153,7 @@ public sealed class AiUsagePlugin : IPlugin
                 applecat.OpenSettings();
                 return true;
             case ["list"]:
-                await AskAsync(applecat, mayAsk: true);
+                await ReadAsync(applecat);
                 return List(c);
             case ["auto", "list"]:
                 var on = applecat.App.Conversations.Where(w => w.IsTalk && _isAnnounced(w) == "on").ToList();
@@ -149,18 +162,20 @@ public sealed class AiUsagePlugin : IPlugin
             case ["auto"] or ["auto", "on" or "off"]:
                 return Auto(c, applecat, words.ElementAtOrDefault(1));
             case [] or [_] when words.Length == 0 || _agents.Any(a => a.Id == words[0]):
-                await AskAsync(applecat, mayAsk: true);
+                await ReadAsync(applecat);
                 _chosen.Value = words.FirstOrDefault();
                 if (Now() is null)
                 {
-                    var wanted = _agents.FirstOrDefault(a => a.Id == (_chosen.Value ?? _agent()))?.Name;
-                    return Answer(c, $"{wanted ?? "No AI tool that this plugin knows"} was{(wanted is null ? "" : "n't")} used on this computer in the last 7 days", false);
+                    // Nothing goes to the conversation then.
+                    var wanted = _agents.FirstOrDefault(a => a.Id == (_chosen.Value ?? _agent()));
+                    return Answer(c, wanted is null ? _open.Count == 0 ? $"Neither {string.Join(" nor ", _agents.Select(a => a.Name))} is open" : "The AI tool that is open wasn't used in the last 7 days"
+                        : _open.Contains(wanted.Id) ? $"{wanted.Name} wasn't used in the last 7 days" : $"{wanted.Name} isn't open", false);
                 }
 
                 // What it says is filled in here, so that the choice of a tool holds for it.
                 return await applecat.App.TellAsync(c.Conversation, format(), isOnlyMe);
             default:
-                return Answer(c, $"/aiusage doesn't know {c.Rest}. Usage: /aiusage [claude or codex, list, auto on, auto off, auto list, or settings] [-me]", false);
+                return Answer(c, $"/aiusage doesn't know {c.Rest}. Usage: /aiusage [codex or claude, list, auto on, auto off, auto list, or settings] [-me]", false);
         }
     }
 
@@ -177,8 +192,7 @@ public sealed class AiUsagePlugin : IPlugin
             c.Show($"{agent.Name}: {string.Join(", ", parts.Where(p => p.Length > 0))}");
             if (agent is ClaudeCode && usage.Limits.Count == 0)
             {
-                c.Show(_asks() == "on" ? "Claude Code didn't tell your limits. It does for a subscription, when it is up to date and you are logged in"
-                    : "Claude Code's limits aren't known. The settings of this plugin can have it asked for them");
+                c.Show("Claude Code hasn't written down your limits lately. It does when you type /usage in it");
             }
         }
 
@@ -214,7 +228,8 @@ public sealed class AiUsagePlugin : IPlugin
                     && (!_told.TryGetValue(NameOf(c), out var before) || now - before >= every))] : [];
         }
 
-        if (_isWatching || !applecat.App.Conversations.Any(c => c.IsTalk && _isAnnounced(c) == "on"))
+        var isAnnouncedAnywhere = applecat.App.Conversations.Any(c => c.IsTalk && _isAnnounced(c) == "on");
+        if (_isWatching || (!isAnnouncedAnywhere && applecat.App.Clock.GetUtcNow() - _readAt < _readEvery))
         {
             return;
         }
@@ -222,14 +237,12 @@ public sealed class AiUsagePlugin : IPlugin
         _isWatching = true;
         try
         {
-            await AskAsync(applecat, mayAsk: false);
-            if (Due().Count == 0)
+            await ReadAsync(applecat);
+            if (!isAnnouncedAnywhere || Due().Count == 0)
             {
                 return;
             }
 
-            // The tool is only started when what it tells is going to be used.
-            await AskAsync(applecat, mayAsk: true);
             foreach (var where in Due())
             {
                 _told[NameOf(where)] = applecat.App.Clock.GetUtcNow();

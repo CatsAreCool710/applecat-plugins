@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 using AiUsage;
 using AppleCat.Core;
@@ -60,8 +61,7 @@ public sealed class AiUsageTests : IDisposable
 
     private string Settings => Path.Combine(_folder, "settings.json");
 
-    /// <summary>Without a way to ask, that would start what is on this computer.</summary>
-    private ClaudeLimits Plan(Func<bool>? ask = null) => new(Limits, Settings, ask ?? (static () => throw new InvalidOperationException("Asked")));
+    private ClaudeLimits Plan() => new(Limits, Settings);
 
     [Fact]
     public void Each_answer_of_Claude_Code_counts_once_and_only_today()
@@ -106,64 +106,23 @@ public sealed class AiUsageTests : IDisposable
         $$$$$"""{"oauthAccount":{"accountUuid":"me"},"cachedUsageUtilization":{"fetchedAtMs":{{{{{at.ToUnixTimeMilliseconds()}}}}},"accountUuid":"{{{{{whose}}}}}","utilization":{"five_hour":{"utilization":0,"resets_at":null},"seven_day":{"utilization":{{{{{percent}}}}},"resets_at":"{{{{{Text(_now.AddDays(5))}}}}}"}}}}""";
 
     [Fact]
-    public void Claude_Code_is_only_asked_for_limits_when_nothing_new_is_known()
+    public void Old_limits_and_those_of_another_account_arent_told()
     {
-        var (asked, answer, mayAgain) = (0, Kept(_now, 60), true);
-        var plan = Plan(() =>
-        {
-            asked++;
-            File.WriteAllText(Settings, answer);
-            return mayAgain;
-        });
-        string Told(DateTimeOffset now, DateTimeOffset usedAt, bool mayAsk = true) => Words.Of(plan.Read(now, usedAt, mayAsk));
-
-        // What is new enough, or from after the last answer, is taken as it is.
+        var plan = Plan();
+        string Told(DateTimeOffset now, DateTimeOffset usedAt) => Words.Of(plan.Read(now, usedAt));
+        Assert.Equal("", Told(_now, _now));
         File.WriteAllText(Settings, Kept(_now.AddMinutes(-5), 20));
         Assert.Equal("20% of this week's limit", Told(_now, _now));
         File.WriteAllText(Settings, Kept(_now.AddHours(-5), 30));
         Assert.Equal("30% of this week's limit", Told(_now, _now.AddHours(-6)));
-
-        // What is old isn't told, nor is what is of someone else.
-        Assert.Equal("", Told(_now, _now, mayAsk: false));
+        Assert.Equal("", Told(_now, _now));
         File.WriteAllText(Settings, Kept(_now, 40, "other"));
-        Assert.Equal("", Told(_now, _now, mayAsk: false));
-        Assert.Equal(0, asked);
-        Assert.Equal("60% of this week's limit", Told(_now, _now));
-        Assert.Equal(1, asked);
-
-        // Not again too soon, whatever came of it, and never when it may not be.
-        answer = "{}";
-        Told(_now.AddMinutes(11), _now.AddMinutes(11));
-        Told(_now.AddMinutes(20), _now.AddMinutes(20));
-        Assert.Equal(2, asked);
-        mayAgain = false;
-        Told(_now.AddMinutes(30), _now.AddMinutes(30));
-        Told(_now.AddHours(2), _now.AddHours(2));
-        Assert.Equal(3, asked);
+        Assert.Equal("", Told(_now, _now));
 
         // The newest of the two files counts.
         File.WriteAllText(Settings, Kept(_now, 60));
         File.WriteAllText(Limits, $$"""{"savedAt":"{{Text(_now.AddMinutes(1))}}","limits":[{"kind":"seven_day","percentUsed":61,"resetsAt":"{{Text(_now.AddDays(5))}}"}]}""");
         Assert.Equal("61% of this week's limit", Told(_now, _now));
-    }
-
-    /// <summary>With a program that is part of the test.</summary>
-    [Theory]
-    [InlineData("""{"num_turns":0}""", true)]
-    [InlineData("""{"num_turns":1}""", false)]
-    [InlineData("error: unknown option", false)]
-    public void Claude_Code_is_not_asked_again_when_that_took_tokens_or_it_does_not_know_how(string says, bool mayAgain)
-    {
-        var file = Path.Combine(_folder, OperatingSystem.IsWindows() ? "claude.cmd" : "claude");
-        File.WriteAllText(file, OperatingSystem.IsWindows() ? $"@echo {says}\r\n@echo %*> asked.txt\r\n" : $"#!/bin/sh\necho '{says}'\necho \"$@\" > asked.txt\n");
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-
-        Assert.Equal(mayAgain, ClaudeCommand.Run(file, _folder, TimeSpan.FromSeconds(20)));
-        Assert.StartsWith("-p /usage --safe-mode", File.ReadAllText(Path.Combine(_folder, "asked.txt")), StringComparison.Ordinal);
-        Assert.False(ClaudeCommand.Run(file + "nothing", _folder, TimeSpan.FromSeconds(1)));
     }
 
     [Fact]
@@ -217,6 +176,16 @@ public sealed class AiUsageTests : IDisposable
         Assert.Equal(["again", "new"], seen);
     }
 
+    /// <summary>A line that nothing with numbers can be is passed over, and what comes after it is read.</summary>
+    [Fact]
+    public void A_line_without_end_is_passed_over()
+    {
+        Write("a.jsonl", "first\n" + new string('a', 70 << 20) + "\nlast\n");
+        List<string> seen = [];
+        new NewLines(_folder).Read(_now, _now, (_, line) => seen.Add(Encoding.UTF8.GetString(line.Span)), _ => seen.Add("again"));
+        Assert.Equal(["first", "last"], seen);
+    }
+
     [Theory]
     [InlineData(0, "")]
     [InlineData(950, "950")]
@@ -244,13 +213,19 @@ public sealed class AiUsageTests : IDisposable
     {
         Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", Path.Combine(_folder, "claude"));
         Environment.SetEnvironmentVariable("CODEX_HOME", Path.Combine(_folder, "codex"));
+        HashSet<string> open = ["codex", "claude"];
         try
         {
             var clock = new FakeTimeProvider(_now);
             using var server = new ScriptedServer();
             await using var t = new TestApp(server.Config("#a", "#b"), clock: clock, folder: Path.Combine(_folder, "data")) { Server = server };
             var it = PluginTests.Install(t, typeof(AiUsagePlugin), _folder);
-            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set AiUsage.ask_claude off"));
+
+            // AppleCat loads a copy of its own, and what is really open here mustn't count.
+            foreach (var copy in AppDomain.CurrentDomain.GetAssemblies().Where(a => a.GetName().Name == "AiUsage"))
+            {
+                copy.GetType(typeof(AiUsagePlugin).FullName!)!.GetProperty(nameof(AiUsagePlugin.IsRunning), BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, (Func<string, bool>)open.Contains);
+            }
             var connecting = t.Network.ConnectAsync();
             await server.Accept();
             await server.Expect("JOIN");
@@ -264,7 +239,7 @@ public sealed class AiUsageTests : IDisposable
 
             // Nothing was used yet.
             Assert.False(await Type("/aiusage"));
-            Assert.Equal("! No AI tool that this plugin knows was used on this computer in the last 7 days", t.Listener.Said[^1]);
+            Assert.Equal("! The AI tool that is open wasn't used in the last 7 days", t.Listener.Said[^1]);
             Assert.False(await Type("/aiusage list"));
 
             Write("claude/projects/a/1.jsonl", Claude(_now.AddHours(-1), "one", 1100));
@@ -282,6 +257,18 @@ public sealed class AiUsageTests : IDisposable
             Assert.Equal("! 2 AI tools listed", t.Listener.Said[^1]);
             Assert.Contains(channel.Lines, l => l.Text == "Codex: gpt-6-luna, 40% of this week's limit, 2.5K tokens today, used just now");
             Assert.False(await Type("/aiusage nothing"));
+
+            // Without one that is open, only the user is told so.
+            open.Clear();
+            Assert.False(await Type("/aiusage"));
+            Assert.Equal("! Neither Codex nor Claude Code is open", t.Listener.Said[^1]);
+            open.Add("claude");
+            Assert.False(await Type("/aiusage codex"));
+            Assert.Equal("! Codex isn't open", t.Listener.Said[^1]);
+            Assert.True(await Type("/aiusage -me"));
+            Assert.StartsWith("! me is using Claude Code", t.Listener.Said[^1], StringComparison.Ordinal);
+            open.Add("codex");
+            Assert.True(await Type("/aiusage -me"));
             Assert.All(it.OwnSettings, s => Assert.Null(it.WhyNot(s, s.Usual)));
 
             // Nobody else heard any of it, and nothing is announced until that is turned on.
@@ -297,6 +284,13 @@ public sealed class AiUsageTests : IDisposable
 
             await Pass(TimeSpan.FromMinutes(2));
             Assert.Equal(0, Sent());
+
+            // What messages and scripts have stays current by itself.
+            Write("codex/sessions/2.jsonl", Model("gpt-6-sol") + Codex(clock.GetUtcNow(), 0, 0, Primary(40, 10080, _now.AddDays(3).AddMinutes(1))));
+            await Pass(TimeSpan.FromMinutes(6));
+            await t.Until(() => Variables.Fill("$aimodel", t.Network) == "gpt-6-sol", "the new model");
+            Write("codex/sessions/1.jsonl", Codex(clock.GetUtcNow(), 2500, 0, Primary(40, 10080, _now.AddDays(3).AddMinutes(1))));
+            Assert.True(await Type("/aiusage -me"));
             const string Told = "PRIVMSG #a :\u0001ACTION is using Codex with gpt-6-luna, 40% of this week's limit, 2.5K tokens today\u0001";
             Assert.True(await Type("/aiusage"));
             Assert.Equal(Told, await server.Expect("PRIVMSG"));

@@ -15,41 +15,25 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 
 namespace AiUsage;
 
 /// <summary>
-/// How much of a Claude plan is used. Claude Code keeps what it knew last in its settings, and looks
-/// again when it is asked for its usage. Its extension plain-usage can keep it in a file as well.
+/// How much of a Claude plan is used. Claude Code keeps what it knew last in its settings. Its
+/// extension plain-usage can keep it in a file as well. Neither is ever started or asked from here.
 /// </summary>
 /// <param name="shared">The file of plain-usage.</param>
-/// <param name="settings">The settings of Claude Code, of which nothing else is looked at.</param>
-/// <param name="ask">Has Claude Code look again, and tells whether it may be asked another time.</param>
-internal sealed class ClaudeLimits(string shared, string settings, Func<bool> ask)
+/// <param name="settings">The settings of Claude Code. Besides the limits, only the number of the account is looked at, to know whether they are of the same one.</param>
+internal sealed class ClaudeLimits(string shared, string settings)
 {
-    /// <summary>What is known counts as new for this long, and Claude Code is not asked again before.</summary>
-    private static readonly TimeSpan _fresh = TimeSpan.FromMinutes(10);
-
     /// <summary>What was known this long before the last answer is too old to tell.</summary>
     private static readonly TimeSpan _old = TimeSpan.FromHours(1);
     private static readonly string[] _kinds = ["five_hour", "seven_day"];
-    private DateTimeOffset _askedAt;
-    private bool _mayAsk = true;
 
-    public List<Limit> Read(DateTimeOffset now, DateTimeOffset usedAt, bool mayAsk)
+    public List<Limit> Read(DateTimeOffset now, DateTimeOffset usedAt)
     {
         var known = Known();
-        if (mayAsk && _mayAsk && known.At < now - _fresh && known.At < usedAt && _askedAt < now - _fresh)
-        {
-            _askedAt = now;
-            _mayAsk = ask();
-            known = Known();
-        }
-
         return known.At < usedAt - _old ? [] : [.. known.Limits.Where(l => l.Resets > now).OrderBy(l => l.Resets)];
     }
 
@@ -95,76 +79,5 @@ internal sealed class ClaudeLimits(string shared, string settings, Func<bool> as
         }
 
         return (DateTimeOffset.MinValue, []);
-    }
-}
-
-/// <summary>Asks Claude Code for its usage, which takes no tokens.</summary>
-internal static class ClaudeCommand
-{
-    private static readonly TimeSpan _patience = TimeSpan.FromSeconds(20);
-
-    /// <summary>
-    /// It loads nothing of the user's and has no tools. A version that is too old for that says so and
-    /// ends. Should one take the command for a question, a small model answers, and it isn't asked again.
-    /// </summary>
-    private static readonly string[] _arguments =
-        ["-p", "/usage", "--safe-mode", "--strict-mcp-config", "--tools", "", "--model", "haiku", "--output-format", "json", "--no-session-persistence"];
-
-    public static bool Ask(string home) => Find(home) is { } file && Run(file, home, _patience);
-
-    /// <summary>Only from folders with a whole path, so that no file from where AppleCat was started is run.</summary>
-    private static string? Find(string home)
-    {
-        string[] names = OperatingSystem.IsWindows() ? ["claude.exe", "claude.cmd"] : ["claude"];
-        return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Append(Path.Combine(home, ".local", "bin")).Where(Path.IsPathFullyQualified)
-            .SelectMany(folder => names.Select(name => Path.Combine(folder, name))).FirstOrDefault(File.Exists);
-    }
-
-    /// <summary>Tells whether it may be asked again.</summary>
-    internal static bool Run(string file, string folder, TimeSpan patience)
-    {
-        var start = new ProcessStartInfo(file, _arguments)
-        {
-            WorkingDirectory = folder,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-        };
-        try
-        {
-            using var process = Process.Start(start);
-            if (process is null)
-            {
-                return false;
-            }
-
-            process.StandardInput.Close();
-            var said = process.StandardOutput.ReadToEndAsync();
-            _ = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(patience) || !said.Wait(patience))
-            {
-                process.Kill(entireProcessTree: true);
-                return true;
-            }
-
-            if (!Json.TryParse(Encoding.UTF8.GetBytes(said.Result), out var document))
-            {
-                return false;
-            }
-
-            using (document)
-            {
-                JsonElement? all = document.RootElement;
-                return all.In("num_turns") is not null && all.In("num_turns").Number() == 0;
-            }
-        }
-        catch (Exception e) when (e is Win32Exception or IOException or InvalidOperationException or AggregateException)
-        {
-            return false;
-        }
     }
 }

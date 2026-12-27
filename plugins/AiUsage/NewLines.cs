@@ -19,10 +19,12 @@ namespace AiUsage;
 
 /// <summary>
 /// Reads what was added to the files of a folder since the last time. They can be hundreds of
-/// megabytes, and grow while the tool works. Only whole lines are handed on.
+/// megabytes, and grow while the tool works. Only whole lines are handed on, and none that is longer
+/// than any with numbers in it can be.
 /// </summary>
 internal sealed class NewLines(string folder)
 {
+    private const int Longest = 64 << 20;
     private readonly Dictionary<string, long> _read = new(StringComparer.OrdinalIgnoreCase);
 
     public delegate void Reader(string file, ReadOnlyMemory<byte> line);
@@ -40,9 +42,9 @@ internal sealed class NewLines(string folder)
             files.ForEach(f => f.Refresh());
             files = [.. files.Where(f => f.LastWriteTimeUtc >= oldest.UtcDateTime).OrderBy(f => f.LastWriteTimeUtc)];
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // The tool isn't on this computer.
+            // The tool isn't on this computer, or keeps them for itself.
             return;
         }
 
@@ -73,20 +75,30 @@ internal sealed class NewLines(string folder)
         stream.Position = from;
         var buffer = new byte[1 << 20];
         var (held, done) = (0, 0L);
+        var isTooLong = false;
         while (stream.Read(buffer, held, buffer.Length - held) is > 0 and var count)
         {
             // What was held has no end of a line in it.
             var (start, end) = (0, held + count);
             for (var at = held; Array.IndexOf(buffer, (byte)'\n', at, end - at) is >= 0 and var stop; at = start)
             {
-                reader(buffer.AsMemory(start, stop - start));
-                start = stop + 1;
+                if (!isTooLong)
+                {
+                    reader(buffer.AsMemory(start, stop - start));
+                }
+
+                (start, isTooLong) = (stop + 1, false);
             }
 
             done += start;
             held = end - start;
             Buffer.BlockCopy(buffer, start, buffer, 0, held);
-            if (held == buffer.Length)
+            if (held >= Longest)
+            {
+                // The rest of it is passed over as well.
+                (done, held, isTooLong) = (done + held, 0, true);
+            }
+            else if (held == buffer.Length)
             {
                 Array.Resize(ref buffer, buffer.Length * 2);
             }

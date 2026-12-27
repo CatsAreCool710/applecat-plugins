@@ -2,7 +2,7 @@
   "kind": "plugin",
   "name": "AiUsage",
   "version": "1.0.0",
-  "about": "Adds /aiusage, which tells others how much you have used the AI coding tool that you work with: Claude Code or Codex, whichever you used last. It can announce it by itself while you work. It reads only numbers that these tools keep on this computer, never what you say to them, and can ask Claude Code itself for your limits.",
+  "about": "Adds /aiusage, which tells others how much you have used the AI coding tool that you work with: Codex or Claude Code, whichever is open. It can announce it by itself while you work. It reads only numbers that these tools keep on this computer, never what you say to them.",
   "author": "Apple",
   "license": "GPL-3.0-or-later",
   "needs": "0.1.0",

@@ -38,10 +38,12 @@ internal sealed class Codex(string folder) : IAgent
 
     public string Name => "Codex";
 
+    public string Program => "codex";
+
     public static Codex OfUser() => new(Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } own ? own
         : Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE") ?? Environment.GetEnvironmentVariable("HOME") ?? "", ".codex"));
 
-    public Usage? Read(DateTimeOffset now, bool mayAsk = false)
+    public Usage? Read(DateTimeOffset now)
     {
         if (Day.Start(now) is var today && today != _today)
         {

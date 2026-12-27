@@ -35,15 +35,17 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
 
     public string Name => "Claude Code";
 
+    public string Program => "claude";
+
     public static ClaudeCode OfUser()
     {
         var home = Environment.GetEnvironmentVariable("USERPROFILE") ?? Environment.GetEnvironmentVariable("HOME") ?? "";
         var own = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") is { Length: > 0 } folder ? folder : null;
         return new(own ?? Path.Combine(home, ".claude"),
-            new ClaudeLimits(Path.Combine(home, ".plain-usage.json"), Path.Combine(own ?? home, ".claude.json"), () => ClaudeCommand.Ask(home)));
+            new ClaudeLimits(Path.Combine(home, ".plain-usage.json"), Path.Combine(own ?? home, ".claude.json")));
     }
 
-    public Usage? Read(DateTimeOffset now, bool mayAsk = false)
+    public Usage? Read(DateTimeOffset now)
     {
         var today = Day.Start(now);
         foreach (var old in _answers.Where(a => a.Value.Time < today).Select(a => a.Key).ToList())
@@ -53,7 +55,7 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
 
         _lines.Read(today, now - Day.Longest, (_, line) => See(line, today), static _ => { });
         return _usedAt < now - Day.Longest ? null
-            : new Usage(Name, Words.Model(_model), _answers.Values.Sum(a => a.Tokens), _answers.Values.Sum(a => a.Repeated), limits.Read(now, _usedAt, mayAsk), _usedAt);
+            : new Usage(Name, Words.Model(_model), _answers.Values.Sum(a => a.Tokens), _answers.Values.Sum(a => a.Repeated), limits.Read(now, _usedAt), _usedAt);
     }
 
     private void See(ReadOnlyMemory<byte> line, DateTimeOffset today)

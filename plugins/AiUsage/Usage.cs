@@ -37,9 +37,11 @@ internal interface IAgent
 
     string Name { get; }
 
+    /// <summary>What its program is called while it runs.</summary>
+    string Program { get; }
+
     /// <summary>Its use up to now, or null when it wasn't used in the last days.</summary>
-    /// <param name="mayAsk">Whether the tool may be started to tell what it hasn't written down.</param>
-    Usage? Read(DateTimeOffset now, bool mayAsk = false);
+    Usage? Read(DateTimeOffset now);
 }
 
 /// <summary>Writes it all in words.</summary>
