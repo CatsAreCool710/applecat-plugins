@@ -1,0 +1,14 @@
+<Project>
+  <!-- What every plugin has in common. Its version, author and license are in its package.json. -->
+  <Import Project="../Directory.Build.props" />
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- AppleCat has these already, so they stay out of the plugin's folder. -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../applecat.core/src/AppleCat.Core/AppleCat.Core.csproj" Private="false" ExcludeAssets="runtime" />
+    <None Include="package.json" CopyToOutputDirectory="PreserveNewest" />
+    <InternalsVisibleTo Include="AppleCat.Tests" />
+  </ItemGroup>
+</Project>

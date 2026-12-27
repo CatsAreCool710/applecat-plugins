@@ -1,0 +1,41 @@
+# Plugins for AppleCat
+
+Plugins for [AppleCat](../applecat.windows), an IRC client. Each comes as one file that ends in `.applecat`. Press Enter on it in File Explorer: AppleCat shows what it is, who made it and its license, and asks before installing it. `/plugin install FILE` does the same without asking.
+
+Once a plugin is loaded, its settings have a page of their own in AppleCat's settings.
+
+## NowPlaying
+
+`/np` tells the conversation what is playing in Spotify, Brave or any other player or browser that works with the media keys of Windows. `/np -me` tells only you.
+
+- **What /np says** is yours to write, and starts as `/me is listening to $track`. With `/me` in front it is an action.
+- **Players to ignore** keeps a browser out of it, for example.
+- **Include what is paused** also takes what you just paused.
+- Variables: `$track` (artist and title), `$artist`, `$title`, `$album`, `$albumartist`, `$genre`, `$tracknumber`, `$length`, `$position`, `$playstate` and `$player`.
+
+## SystemInfo
+
+`/sysinfo` tells the conversation about your computer. `/sysinfo -me` tells only you.
+
+- **What /sysinfo says** decides which details are in it, and in what order.
+- **Sizes**, **Decimal places of sizes**, **Time since restart** and **Storage** decide how they are written.
+- Variables: `$sysname`, `$sysrelease`, `$sysbuild`, `$sysarch`, `$cpu`, `$cores`, `$gpu`, `$board`, `$memory`, `$memoryused`, `$memoryfree`, `$storage`, `$screen`, `$battery` and `$uptime`.
+
+## Writing a format
+
+A player doesn't always know the album, and not every computer has a battery. Put such a part in brackets, and it is left out when there is nothing to fill in: `/me is listening to $track[ from $album][ ($player)]`.
+
+The variables of both work in aliases, messages, CTCP replies and scripts too, while the plugin is loaded.
+
+## Building
+
+```sh
+scripts/setup-dev.sh
+scripts/pack.sh
+```
+
+The packages are then in `artifacts/packages`. `scripts/check.sh` runs every check and test. How plugins are written is in [AppleCat's guide](applecat.core/docs/scripting.md).
+
+## License
+
+Copyright (C) 2026 Jeremiah Ticket. Free software under the [GNU General Public License](LICENSE), version 3 or, at your option, any later version. It comes without any warranty.
