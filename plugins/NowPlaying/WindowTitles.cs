@@ -67,6 +67,9 @@ internal static partial class WindowTitles
 
         if (player is "Winamp" or "WACUP")
         {
+            // It can run the title round and round on the taskbar, with stars where it begins again.
+            var start = title.IndexOf("***", StringComparison.Ordinal);
+            title = start >= 0 ? title[(start + 3)..].TrimStart() + title[..start] : title.Trim('*', ' ');
             var its = Winamp().Match(title);
             return !its.Success || its.Groups["state"].Value == "Stopped" ? null : FileNames.Track(its.Groups["title"].Value, player) with { Type = "music", IsPlaying = its.Groups["state"].Value != "Paused" };
         }

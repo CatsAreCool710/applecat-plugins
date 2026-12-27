@@ -30,11 +30,19 @@ public sealed class NowPlayingPlugin : IPlugin
 {
     private static readonly TimeSpan _patience = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan _fresh = TimeSpan.FromSeconds(1);
+
+    /// <summary>What was known this long ago says nothing about now.</summary>
+    private static readonly TimeSpan _stale = TimeSpan.FromSeconds(10);
     private readonly Lock _asking = new();
     private Func<string> _ignored = static () => "";
+    private Func<string> _preferred = static () => "";
     private Func<string> _paused = static () => "off";
     private IReadOnlyList<Playing> _last = [];
     private long _askedAt;
+    private long _toldAt;
+
+    /// <summary>The track that is being announced. Another may play by the time that it is told.</summary>
+    private readonly AsyncLocal<Playing?> _announced = new();
     private bool _isLate;
 
     public void Start(Extension applecat)
@@ -49,6 +57,7 @@ public sealed class NowPlayingPlugin : IPlugin
         });
         var video = applecat.AddSetting(new ExtensionSetting("video_format", "What /np says for a video, or blank for the same", _videoPresets[0].Value) { HasVariables = true, Presets = _videoPresets });
         string Format() => Now()?.Type == "video" && video().Trim() is { Length: > 0 } its ? its : format();
+        _preferred = applecat.AddSetting(new ExtensionSetting("preferred_players", "Players to prefer when several play, first to last, such as Spotify, VLC", ""));
         _ignored = applecat.AddSetting(new ExtensionSetting("ignored_players", "Players to ignore, such as Brave, Edge"));
         _paused = applecat.AddSetting(new ExtensionSetting("paused", "Include what is paused", "off") { Kind = ExtensionSettingKind.Switch });
 
@@ -239,7 +248,7 @@ public sealed class NowPlayingPlugin : IPlugin
             return;
         }
 
-        var playing = _asked is { IsCompletedSuccessfully: true } ? Choose(_asked.Result, _ignored(), takesPaused: false, _ignoredTitles()) : null;
+        var playing = _asked is { IsCompletedSuccessfully: true } ? Choose(_asked.Result, _ignored(), takesPaused: false, _ignoredTitles(), _preferred()) : null;
         var hasAnswer = _asked is { IsCompletedSuccessfully: true };
         _asked = Task.Run(Players.AskAsync);
         if (!hasAnswer)
@@ -249,6 +258,7 @@ public sealed class NowPlayingPlugin : IPlugin
 
         var due = _watch.See(playing?.Track, applecat.App.Clock.GetUtcNow(), places, TimeSpan.FromSeconds(int.Parse(_after(), CultureInfo.InvariantCulture)),
             TimeSpan.FromMinutes(int.Parse(_every(), CultureInfo.InvariantCulture)));
+        _announced.Value = playing;
         foreach (var place in due)
         {
             if (all[place] is var where && CanTell(where))
@@ -256,22 +266,32 @@ public sealed class NowPlayingPlugin : IPlugin
                 _ = applecat.App.TellAsync(where, format());
             }
         }
+
+        _announced.Value = null;
     }
 
-    /// <summary>Of everything that is open, what plays. What is paused only counts when it is wanted and nothing plays.</summary>
-    internal static Playing? Choose(IReadOnlyList<Playing> all, string ignored, bool takesPaused, string ignoredTitles = "")
+    private static string[] Names(string text) => text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>
+    /// Of everything that is open, what plays. What is paused only counts when it is wanted and
+    /// nothing plays. Of several, the player that comes first in the user's list, and those that
+    /// aren't in it come last, in the system's order.
+    /// </summary>
+    internal static Playing? Choose(IReadOnlyList<Playing> all, string ignored, bool takesPaused, string ignoredTitles = "", string preferred = "")
     {
-        var names = ignored.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var names = Names(ignored);
+        var first = Names(preferred);
         var titles = Lines(ignoredTitles);
         var known = all.Where(p => p.Title.Length > 0 && !names.Contains(p.Player, StringComparer.OrdinalIgnoreCase)
-            && !titles.Exists(t => FileSystemName.MatchesSimpleExpression(t, p.Title) || FileSystemName.MatchesSimpleExpression(t, p.Track))).ToList();
+            && !titles.Exists(t => FileSystemName.MatchesSimpleExpression(t, p.Title) || FileSystemName.MatchesSimpleExpression(t, p.Track)))
+            .OrderBy(p => Array.FindIndex(first, n => n.Equals(p.Player, StringComparison.OrdinalIgnoreCase)) is >= 0 and var place ? place : first.Length).ToList();
         return known.Find(p => p.IsPlaying) ?? (takesPaused ? known.FirstOrDefault() : null);
     }
 
     internal static string Length(TimeSpan time) => time <= TimeSpan.Zero ? ""
         : time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time:mm\\:ss}" : time.ToString(@"m\:ss", CultureInfo.InvariantCulture);
 
-    private Playing? Now() => Choose(All(), _ignored(), _paused() == "on", _ignoredTitles());
+    private Playing? Now() => _announced.Value ?? Choose(All(), _ignored(), _paused() == "on", _ignoredTitles(), _preferred());
 
     /// <summary>What every player has open. One question is enough for all the variables in a text.</summary>
     private IReadOnlyList<Playing> All()
@@ -289,7 +309,14 @@ public sealed class NowPlayingPlugin : IPlugin
             {
                 // What there was a moment ago is likelier right than nothing at all.
                 _isLate = !asking.Wait(_patience);
-                _last = _isLate ? _last : asking.Result;
+                if (!_isLate)
+                {
+                    (_last, _toldAt) = (asking.Result, TimeProvider.System.GetTimestamp());
+                }
+                else if (TimeProvider.System.GetElapsedTime(_toldAt) > _stale)
+                {
+                    _last = [];
+                }
             }
             catch (AggregateException)
             {

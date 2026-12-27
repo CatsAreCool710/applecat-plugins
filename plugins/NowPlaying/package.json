@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "NowPlaying",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "about": "Adds /np, which tells others what is playing in Spotify, Brave, VLC or nearly any other player or browser. It can announce each new track by itself. Its variables, such as $track, work in aliases, messages and scripts.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
@@ -11,6 +11,16 @@
     "linux"
   ],
   "changes": [
+    {
+      "version": "1.4.0",
+      "what": [
+        "Players to prefer when several play at once, in your order, on its page in the settings",
+        "An announcement is about the track that it is for, also when the next one has just begun",
+        "Doesn't tell what played a while ago when the players don't answer, and one that is stuck no longer hides the others",
+        "Tells the name of more apps from the Microsoft Store, instead of App",
+        "Works with Winamp when it runs its title along the taskbar"
+      ]
+    },
     {
       "version": "1.3.0",
       "what": [

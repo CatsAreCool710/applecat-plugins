@@ -168,7 +168,7 @@ public sealed partial class SystemInfoPlugin : IPlugin
     private readonly List<Part> _parts = [];
 
     /// <summary>This computer, or null on a system that can't be asked much.</summary>
-    internal static Computer? Ask() => OperatingSystem.IsWindows() ? new WindowsComputer() : OperatingSystem.IsLinux() ? new LinuxComputer("/", LinuxComputer.Run) : null;
+    internal static Computer? Ask() => OperatingSystem.IsWindows() ? new WindowsComputer() : OperatingSystem.IsLinux() ? new LinuxComputer("/", new Remembered(LinuxComputer.Run).Ask) : null;
 
     private Computer _computer = new Unknown();
 

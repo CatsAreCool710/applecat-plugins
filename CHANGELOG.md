@@ -6,6 +6,7 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Added
 
+- NowPlaying 1.4.0: players to prefer when several play at once.
 - NowPlaying 1.3.0: works with VLC, foobar2000, Winamp, WACUP, mpv, SMPlayer, MPC-HC, MPC-BE and PotPlayer too.
 - NowPlaying 1.3.0: works on Linux, with every player that tells what it plays there, and has `$trackyear`, `$disc`, `$composer` and `$trackurl`.
 - NowPlaying 1.3.0: **Announce new tracks here** in the settings of each channel and private chat, `/np auto list` and `/np all`. Turning it on announces what plays already too.
@@ -25,3 +26,9 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 ### Fixed
 
 - SystemInfo 1.4.0: names a second graphics card that no screen uses, and long names of sound devices in full.
+
+### Fixed
+
+- NowPlaying 1.4.0: an announcement is about its own track, old answers aren't told as new, and one stuck player doesn't hide the others.
+- NowPlaying 1.4.0: the names of more apps from the Microsoft Store, and Winamp's title when it runs along the taskbar.
+- SystemInfo 1.4.1: a slow desktop on Linux doesn't hold up AppleCat.

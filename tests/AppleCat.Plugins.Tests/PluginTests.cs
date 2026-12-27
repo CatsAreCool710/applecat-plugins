@@ -401,6 +401,31 @@ public sealed class PluginTests : IDisposable
         Assert.Equal("Paused", NowPlayingPlugin.Choose(all, "Brave,Foobar2000", takesPaused: true)?.Track);
         Assert.Equal("Ann - Song", NowPlayingPlugin.Choose(all, "", takesPaused: true, "Advert*\nvideo")?.Track);
         Assert.Equal("Paused", NowPlayingPlugin.Choose(all, "", takesPaused: true, "ann - *\nvideo")?.Track);
+        Assert.Equal("Ann - Song", NowPlayingPlugin.Choose(all, "", takesPaused: true, "", "vlc, Spotify, foobar2000, brave")?.Track);
+        Assert.Equal("Video", NowPlayingPlugin.Choose(all, "", takesPaused: false, "", "VLC")?.Track);
+    }
+
+    [Fact]
+    public void Commands_are_asked_again_only_after_a_while_and_never_waited_for_twice()
+    {
+        var count = 0;
+        using var slow = new ManualResetEventSlim();
+        var it = new SystemInfo.Remembered((command, words) =>
+        {
+            Interlocked.Increment(ref count);
+            if (command == "slow")
+            {
+                slow.Wait(TimeSpan.FromSeconds(20));
+            }
+
+            return command + string.Concat(words);
+        });
+        Assert.Equal(("ab", "ab", "ac"), (it.Ask("a", ["b"]), it.Ask("a", ["b"]), it.Ask("a", ["c"])));
+        Assert.Equal(2, count);
+        Assert.Equal("", it.Ask("slow", []));
+        slow.Set();
+        Assert.Equal("slow", it.Ask("slow", []));
+        Assert.Equal(3, count);
     }
 
     [Theory]
@@ -416,6 +441,8 @@ public sealed class PluginTests : IDisposable
     [InlineData("winamp", "12. Ann - Song - Winamp", "Winamp", "Ann", "Song", "music", true)]
     [InlineData("winamp", "12. Ann - Song - Winamp [Paused]", "Winamp", "Ann", "Song", "music", false)]
     [InlineData("winamp", "12. Ann - Song - Winamp [Stopped]", null, null, null, null, true)]
+    [InlineData("winamp", "g - Winamp *** 12. Ann - Son", "Winamp", "Ann", "Song", "music", true)]
+    [InlineData("winamp", "** 12. Ann - Song - Winamp *", "Winamp", "Ann", "Song", "music", true)]
     [InlineData("mpv", "clip.webm - mpv", "mpv", "", "clip", "video", true)]
     [InlineData("mpv", "No file - mpv", null, null, null, null, true)]
     [InlineData("notepad", "vlc - VLC media player", null, null, null, null, true)]
@@ -432,6 +459,9 @@ public sealed class PluginTests : IDisposable
     [InlineData("Brave", "Brave")]
     [InlineData("Brave.ABCDEF", "Brave")]
     [InlineData("MSEdge", "Edge")]
+    [InlineData("Microsoft.ZuneMusic_8wekyb3d8bbwe!App", "Media Player")]
+    [InlineData("Someone.GoodPlayer_abc!App", "GoodPlayer")]
+    [InlineData("com.squirrel.TIDAL.TIDAL", "TIDAL")]
     [InlineData("308046B0AF4A39CB", "Firefox")]
     [InlineData(@"{6D809377}\foobar2000\foobar2000.exe", "foobar2000")]
     [InlineData("vlc.exe", "VLC")]

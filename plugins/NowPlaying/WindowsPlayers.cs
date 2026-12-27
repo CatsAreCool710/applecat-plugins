@@ -31,9 +31,16 @@ internal static class Players
     {
         ArgumentNullException.ThrowIfNull(id);
 
-        // An app from the store is Publisher.App_letters!Name, and a program may be Name.exe or Name.more.
+        // An app from the store is Publisher.App_letters!Name, and a program may be Name.exe, Name.more or com.maker.Name.
         var name = id[(id.LastIndexOf('!') + 1)..];
-        name = name[(name.LastIndexOf('\\') + 1)..].Split('.')[0];
+        if (id.Contains('!', StringComparison.Ordinal) && name.Equals("App", StringComparison.OrdinalIgnoreCase))
+        {
+            // Many are only called App there.
+            name = id.Split('_')[0].Split('.')[^1];
+        }
+
+        name = name[(name.LastIndexOf('\\') + 1)..];
+        name = name.StartsWith("com.", StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name.Split('.')[^1] : name.Split('.')[0];
         return name switch
         {
             _ when WindowTitles.Players.TryGetValue(name, out var known) => known,
@@ -41,6 +48,8 @@ internal static class Players
             // Firefox goes by a number that it makes from its folder. This is the usual one.
             "308046B0AF4A39CB" => "Firefox",
             "MSEdge" or "msedge" => "Edge",
+            "ZuneMusic" => "Media Player",
+            "ZuneVideo" => "Movies & TV",
             { Length: > 0 } => char.ToUpperInvariant(name[0]) + name[1..],
             _ => "",
         };
@@ -53,20 +62,8 @@ internal static class Players
 
         // The one that Windows would control comes first, but it can be paused while another plays.
         var current = sessions.GetCurrentSession();
-        foreach (var session in sessions.GetSessions().OrderByDescending(s => s.SourceAppUserModelId == current?.SourceAppUserModelId))
-        {
-            try
-            {
-                if (await ReadAsync(session) is { } playing)
-                {
-                    all.Add(playing);
-                }
-            }
-            catch (COMException)
-            {
-                // It was closed just now. The others still play.
-            }
-        }
+        var each = sessions.GetSessions().OrderByDescending(s => s.SourceAppUserModelId == current?.SourceAppUserModelId).Select(TryAsync).ToList();
+        all.AddRange((await Task.WhenAll(each)).OfType<Playing>());
 
         all.AddRange(WindowsTitles.Ask([.. all.Select(p => p.Player)]));
         if (all.Count == 0)
@@ -76,6 +73,20 @@ internal static class Players
 
         var volume = WindowsSound.Volume();
         return [.. (await Task.WhenAll(all.Select(AudioFiles.CompleteAsync))).Select(p => p with { Volume = volume })];
+    }
+
+    /// <summary>One that is stuck gets a moment, so that the others are still heard of.</summary>
+    private static async Task<Playing?> TryAsync(GlobalSystemMediaTransportControlsSession session)
+    {
+        try
+        {
+            return await ReadAsync(session).WaitAsync(TimeSpan.FromMilliseconds(300));
+        }
+        catch (Exception e) when (e is COMException or TimeoutException)
+        {
+            // It was closed just now, or doesn't answer.
+            return null;
+        }
     }
 
     private static async Task<Playing?> ReadAsync(GlobalSystemMediaTransportControlsSession session)
