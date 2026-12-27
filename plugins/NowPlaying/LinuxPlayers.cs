@@ -29,6 +29,9 @@ internal static class Players
     private const string Prefix = "org.mpris.MediaPlayer2.";
     private static readonly TimeSpan _patience = TimeSpan.FromMilliseconds(400);
 
+    /// <summary>The players tell it themselves here.</summary>
+    public static string AddressOf(Playing playing) => playing.Address;
+
     public static Task<IReadOnlyList<Playing>> AskAsync() => AskAsync(DBusAddress.Session);
 
     /// <summary>What every player has open, on the bus with this address.</summary>
@@ -110,7 +113,7 @@ internal static class Players
             Number = (int)Number(about, "xesam:trackNumber"),
             Disc = (int)Number(about, "xesam:discNumber"),
             Year = Text(about, "xesam:contentCreated") is { Length: >= 4 } made && int.TryParse(made.AsSpan(0, 4), CultureInfo.InvariantCulture, out var year) ? year : 0,
-            Address = where?.Scheme is "http" or "https" ? address : "",
+            Address = WebAddresses.Clean(address),
             File = where is { IsFile: true } ? where.LocalPath : "",
             Volume = its.ContainsKey("Volume") ? (int)Math.Round(Number(its, "Volume") * 100) : null,
             Type = ofFile.Item2,

@@ -66,6 +66,25 @@ internal static partial class WindowsTitles
         return [.. found.Select(f => f.Value with { IsPlaying = f.Value.IsPlaying && isHeard.GetValueOrDefault(f.Key, true) }).OrderByDescending(p => p.IsPlaying)];
     }
 
+    /// <summary>The windows of these programs that have a text in their title, with the program of each.</summary>
+    public static IReadOnlyList<(nint Window, uint Program)> Titled(IReadOnlyCollection<uint> programs, string text)
+    {
+        var found = new List<(nint, uint)>();
+        EnumWindows(
+            (window, data) =>
+            {
+                _ = GetWindowThreadProcessId(window, out var id);
+                if (programs.Contains(id) && Title(window).Contains(text, StringComparison.CurrentCultureIgnoreCase))
+                {
+                    found.Add((window, id));
+                }
+
+                return true;
+            },
+            0);
+        return found;
+    }
+
     private static unsafe string Title(nint window)
     {
         // This never waits for a program that hangs, since Windows keeps the titles itself.

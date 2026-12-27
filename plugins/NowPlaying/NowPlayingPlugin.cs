@@ -101,7 +101,7 @@ public sealed class NowPlayingPlugin : IPlugin
             ? (DateTime.Now + ((p.Length - p.Position) / p.Speed)).ToString("t", CultureInfo.CurrentCulture) : "");
         Add("shuffle", "shuffle, when the player plays in any order", p => p.IsShuffled ? "shuffle" : "");
         Add("repeat", "repeat track or repeat all, when the player does that", p => p.Repeat);
-        Add("trackurl", "its address on the web, on Linux", p => p.Address);
+        Add("trackurl", "its address on the web, when a browser plays it in the tab that it shows, or when the player tells it on Linux", Address);
         Add("player", "the app that plays it, such as Spotify or Brave", p => p.Player);
         applecat.AddVariable("players", "every app that has something open", () => string.Join(", ", All().Select(p => p.Player).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)));
         foreach (var name in new[] { "np", "nowplaying" })
@@ -122,6 +122,7 @@ public sealed class NowPlayingPlugin : IPlugin
         ("Track and app", "/me is listening to $track[ on $player]"),
         ("Only the track", "/me is listening to $track"),
         ("Track, album and app", "/me is listening to $track[ from $album][ on $player]"),
+        ("Track, app and link", "/me is listening to $track[ on $player][ $trackurl]"),
         ("Track, time and app", "/me is listening to $track[ ($progress)][ on $player]"),
         ("Everything", "/me is listening to $track[ from $album][, $trackyear][, disc $disc][, track $tracknumber][ of $tracks][, by $composer][, $genre][ ($progress)][, $audioformat][, $bitrate][, $samplerate][, $audiochannels][ at $speed][, $shuffle][, $repeat][ on $player]"),
     ];
@@ -130,6 +131,7 @@ public sealed class NowPlayingPlugin : IPlugin
     [
         ("Video and app", "/me is watching $track[ on $player]"),
         ("Only the video", "/me is watching $track"),
+        ("Video and link", "/me is watching $track[ $trackurl]"),
         ("Video, time and app", "/me is watching $track[ ($progress)][ on $player]"),
     ];
 
@@ -290,6 +292,25 @@ public sealed class NowPlayingPlugin : IPlugin
 
     internal static string Length(TimeSpan time) => time <= TimeSpan.Zero ? ""
         : time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time:mm\\:ss}" : time.ToString(@"m\:ss", CultureInfo.InvariantCulture);
+
+    /// <summary>Its address. A browser is only asked for it when a text has it, because that makes the browser work for screen readers.</summary>
+    private static string Address(Playing playing)
+    {
+        if (playing.Address.Length > 0)
+        {
+            return playing.Address;
+        }
+
+        var asking = Task.Run(() => Players.AddressOf(playing));
+        try
+        {
+            return asking.Wait(_patience) ? asking.Result : "";
+        }
+        catch (AggregateException)
+        {
+            return "";
+        }
+    }
 
     private Playing? Now() => _announced.Value ?? Choose(All(), _ignored(), _paused() == "on", _ignoredTitles(), _preferred());
 

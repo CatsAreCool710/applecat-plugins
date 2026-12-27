@@ -55,6 +55,8 @@ internal static class Players
         };
     }
 
+    public static string AddressOf(Playing playing) => WindowsBrowsers.AddressOf(playing);
+
     public static async Task<IReadOnlyList<Playing>> AskAsync()
     {
         var sessions = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();

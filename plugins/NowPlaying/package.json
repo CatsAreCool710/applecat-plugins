@@ -15,6 +15,8 @@
       "version": "1.4.0",
       "what": [
         "Players to prefer when several play at once, in your order, on its page in the settings",
+        "$trackurl works on Windows: the link of what plays in the tab that Firefox, Chrome, Brave, Edge and the like show. There are formats with it to choose from",
+        "Links are without what a site adds to them about you",
         "An announcement is about the track that it is for, also when the next one has just begun",
         "Doesn't tell what played a while ago when the players don't answer, and one that is stuck no longer hides the others",
         "Tells the name of more apps from the Microsoft Store, instead of App",

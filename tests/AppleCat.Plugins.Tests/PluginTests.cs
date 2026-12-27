@@ -474,4 +474,30 @@ public sealed class PluginTests : IDisposable
     [InlineData(65, "1:05")]
     [InlineData(3725, "1:02:05")]
     public void Lengths_are_written_as_players_do(int seconds, string text) => Assert.Equal(text, NowPlayingPlugin.Length(TimeSpan.FromSeconds(seconds)));
+
+    [Theory]
+    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1&t=42s&pp=me", "https://youtu.be/dQw4w9WgXcQ")]
+    [InlineData("https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=me", "https://music.youtube.com/watch?v=dQw4w9WgXcQ")]
+    [InlineData("https://www.youtube.com/feed/subscriptions", "")]
+    [InlineData("https://www.youtube.com/live/abc?si=me", "https://youtube.com/live/abc")]
+    [InlineData("https://open.spotify.com/playlist/abc", "")]
+    [InlineData("https://open.spotify.com/intl-de/track/abc?si=me", "https://open.spotify.com/intl-de/track/abc")]
+    [InlineData("https://soundcloud.com/ann/song?utm_source=me#t=1", "https://soundcloud.com/ann/song")]
+    [InlineData("https://example.org/", "")]
+    [InlineData("https://ann:secret@example.org/song", "")]
+    [InlineData("http://192.168.1.5/song", "")]
+    [InlineData("http://media.lan/song", "")]
+    [InlineData("https://example.org:32400/song", "")]
+    [InlineData("file:///C:/Music/song.mp3", "")]
+    public void Links_are_fit_to_tell_others(string address, string told) => Assert.Equal(told, WebAddresses.Clean(address));
+
+#if WINDOWS
+    [Theory]
+    [InlineData("Firefox", "firefox", true)]
+    [InlineData("F0DC299D809B9700", "zen", true)]
+    [InlineData("Edge", "msedge", true)]
+    [InlineData("Brave", "chrome", false)]
+    [InlineData("Spotify", "firefox", false)]
+    public void Only_the_browser_that_plays_is_asked(string player, string program, bool isIt) => Assert.Equal(isIt, WindowsBrowsers.IsPlayer(player, program));
+#endif
 }
