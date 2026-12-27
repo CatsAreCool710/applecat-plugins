@@ -60,7 +60,8 @@ public sealed class PluginTests : IDisposable
         var it = Install(t, typeof(SystemInfoPlugin));
         Assert.True(await Type(t, "/sysinfo -me"));
         var said = t.Listener.Said[^1];
-        Assert.Contains(OperatingSystem.IsWindows() ? "Windows" : "Linux", said, StringComparison.Ordinal);
+        Assert.Contains(OperatingSystem.IsWindows() ? "Windows" : Variables.Fill("$sysname", t.App.Networks[0]), said, StringComparison.Ordinal);
+        Assert.DoesNotContain("(,", said, StringComparison.Ordinal);
         Assert.Contains($"{Environment.ProcessorCount} threads", said, StringComparison.Ordinal);
         Assert.DoesNotContain("$", said, StringComparison.Ordinal);
         Assert.DoesNotContain(", ,", said, StringComparison.Ordinal);
