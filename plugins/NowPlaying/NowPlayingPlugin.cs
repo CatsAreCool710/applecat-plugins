@@ -16,6 +16,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
+using System.Runtime.InteropServices;
+using AppleCat.Core;
 using AppleCat.Core.Extensions;
 using Windows.Media.Control;
 
@@ -34,6 +36,7 @@ public sealed class NowPlayingPlugin : IPlugin
     private Func<string> _paused = static () => "off";
     private IReadOnlyList<Playing> _last = [];
     private long _askedAt;
+    private bool _isLate;
 
     public void Start(Extension applecat)
     {
@@ -41,10 +44,15 @@ public sealed class NowPlayingPlugin : IPlugin
         applecat.Title = "Now playing";
         var format = applecat.AddSetting(new ExtensionSetting("format", "What /np says", "/me is listening to $track")
         {
+            HasVariables = true,
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as /me is listening to $track" : null,
         });
         _ignored = applecat.AddSetting(new ExtensionSetting("ignored_players", "Players to ignore, such as Brave, Edge"));
         _paused = applecat.AddSetting(new ExtensionSetting("paused", "Include what is paused", "off") { Kind = ExtensionSettingKind.Switch });
+
+        _places = applecat.AddSetting(new ExtensionSetting("announce_in", "Announce new tracks in, one per line, such as Libera/#music") { Kind = ExtensionSettingKind.Lines, Tab = Announcing });
+        _after = applecat.AddSetting(new ExtensionSetting("announce_after", "Announce once it has played (seconds)", "30") { Kind = ExtensionSettingKind.Number, Most = 600, Tab = Announcing });
+        _every = applecat.AddSetting(new ExtensionSetting("announce_every", "At most once every (minutes, 0 for every track)", "3") { Kind = ExtensionSettingKind.Number, Most = 120, Tab = Announcing });
 
         void Add(string name, string about, Func<Playing, string> read) => applecat.AddVariable(name, about, () => Now() is { } playing ? read(playing) : "");
         Add("track", "what is playing, such as Artist - Title", p => p.Track);
@@ -56,20 +64,159 @@ public sealed class NowPlayingPlugin : IPlugin
         Add("tracknumber", "its number on the album", p => p.Number > 0 ? p.Number.ToString(CultureInfo.InvariantCulture) : "");
         Add("length", "how long it is, such as 3:45", p => Length(p.Length));
         Add("position", "how far it has played, such as 1:23", p => p.Length > TimeSpan.Zero ? Length(p.Position) : "");
+        Add("remaining", "how much is left of it, such as 2:22", p => Length(p.Length - p.Position));
+        Add("progress", "how far it is, such as 1:23/3:45", p => p.Length > TimeSpan.Zero ? $"{(p.Position > TimeSpan.Zero ? Length(p.Position) : "0:00")}/{Length(p.Length)}" : "");
+        Add("tracks", "how many tracks the album has", p => p.Count > 0 ? p.Count.ToString(CultureInfo.InvariantCulture) : "");
+        Add("subtitle", "its subtitle", p => p.Subtitle);
+        Add("speed", "how fast it plays, such as 1.5x, when that isn't the usual speed", p => p.Speed is > 0 and not 1 ? p.Speed.ToString("0.##", CultureInfo.InvariantCulture) + "x" : "");
+        Add("mediatype", "music, video or image, when the player tells", p => p.Type);
         Add("playstate", "playing or paused", p => p.IsPlaying ? "playing" : "paused");
         Add("player", "the program that plays it", p => p.Player);
         foreach (var name in new[] { "np", "nowplaying" })
         {
-            applecat.AddCommand(name, "[-me]", "Tells this conversation what is playing. With -me, only you hear it", async c =>
-            {
+            applecat.AddCommand(
+                name, "[auto on, auto off, list, play, pause, next, previous or settings] [-me]",
+                "Tells this conversation what is playing. With -me, only you hear it. auto tells it each new track, list shows what every player has open, "
+                    + "play, pause, next and previous are for the player",
+                c => RunAsync(c, applecat, format),
+                (_, words) => words.Count == 1 ? ["auto", "list", "play", "pause", "next", "previous", "settings", "-me"] : words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? ["on", "off"] : null);
+        }
+
+        applecat.AddTimer(_step, () => Watch(applecat, format), isRepeated: true);
+    }
+
+    private const string Announcing = "Announcing";
+    private static readonly TimeSpan _step = TimeSpan.FromSeconds(5);
+    private Func<string> _places = static () => "";
+    private Func<string> _after = static () => "30";
+    private Func<string> _every = static () => "3";
+
+    private async Task<bool> RunAsync(CommandCall c, Extension applecat, Func<string> format)
+    {
+        var words = c.Rest.ToUpperInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        switch (words.FirstOrDefault())
+        {
+            case null or "-ME":
                 if (Now() is not null)
                 {
                     return await c.TellAsync(format());
                 }
 
-                c.App.Announcer.Answer("Nothing is playing");
-                return false;
-            });
+                return Answer(c, _isLate ? "Windows didn't answer in time. Try again" : "Nothing is playing", false);
+            case "SETTINGS":
+                applecat.OpenSettings();
+                return true;
+            case "LIST":
+                var all = All();
+                foreach (var one in all)
+                {
+                    c.Show($"{one.Player}, {(one.IsPlaying ? "playing" : "paused")}: {one.Track}");
+                }
+
+                return Answer(c, all.Count switch { 0 => "No player is open", 1 => "1 player listed", var count => $"{count} players listed" }, all.Count > 0);
+            case "AUTO":
+                return Auto(c, applecat, words.ElementAtOrDefault(1));
+            case "PLAY" or "PAUSE" or "NEXT" or "PREVIOUS" or "PREV":
+                return await ControlAsync(words[0], _ignored()) is { } done ? Answer(c, done, true) : Answer(c, "No player did that", false);
+            default:
+                return Answer(c, $"/np doesn't know {c.Rest}. Usage: /np [auto on, auto off, list, play, pause, next, previous or settings] [-me]", false);
+        }
+    }
+
+    private static bool Answer(CommandCall c, string text, bool isDone)
+    {
+        c.App.Announcer.Answer(text);
+        return isDone;
+    }
+
+    // ---- Announcing each new track, where the user wants that.
+
+    private static List<string> Lines(string text) => [.. text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+
+    private bool Auto(CommandCall c, Extension applecat, string? how)
+    {
+        var where = c.Conversation;
+        if (where.Kind is not (ConversationKind.Channel or ConversationKind.Chat))
+        {
+            return Answer(c, "New tracks can be announced in a channel or private chat", false);
+        }
+
+        var place = $"{where.Network.Title}/{where.Name}";
+        var places = Lines(_places());
+        var isOn = places.Contains(place, StringComparer.OrdinalIgnoreCase);
+        var wanted = how switch { "ON" => true, "OFF" => false, _ => !isOn };
+        if (wanted != isOn)
+        {
+            places.RemoveAll(p => p.Equals(place, StringComparison.OrdinalIgnoreCase));
+            applecat.Change(applecat.OwnSettings.First(s => s.Name == "announce_in"), string.Join('\n', wanted ? places.Append(place) : places));
+        }
+
+        return Answer(c, wanted ? $"New tracks are announced in {where.Title}" : $"New tracks are not announced in {where.Title}", true);
+    }
+
+    private readonly TrackWatch _watch = new();
+    private Task<IReadOnlyList<Playing>>? _asked;
+
+    /// <summary>Looks what plays now, and tells it where it is time to. Windows is asked on another thread, and its answer taken the next time.</summary>
+    private void Watch(Extension applecat, Func<string> format)
+    {
+        var places = Lines(_places());
+        if (places.Count == 0)
+        {
+            _asked = null;
+            _watch.Forget();
+            return;
+        }
+
+        if (_asked is { IsCompleted: false })
+        {
+            return;
+        }
+
+        var playing = _asked is { IsCompletedSuccessfully: true } ? Choose(_asked.Result, _ignored(), takesPaused: false) : null;
+        var hasAnswer = _asked is { IsCompletedSuccessfully: true };
+        _asked = Task.Run(AskAsync);
+        if (!hasAnswer)
+        {
+            return;
+        }
+
+        var due = _watch.See(playing?.Track, applecat.App.Clock.GetUtcNow(), places, TimeSpan.FromSeconds(int.Parse(_after(), CultureInfo.InvariantCulture)),
+            TimeSpan.FromMinutes(int.Parse(_every(), CultureInfo.InvariantCulture)));
+        foreach (var place in due)
+        {
+            var slash = place.IndexOf('/', StringComparison.Ordinal);
+            if (slash > 0 && applecat.App.Networks.FirstOrDefault(n => n.Title.Equals(place[..slash], StringComparison.OrdinalIgnoreCase)) is { IsConnected: true } network
+                && network.Find(place[(slash + 1)..]) is { IsIn: true } where)
+            {
+                _ = applecat.App.TellAsync(where, format());
+            }
+        }
+    }
+
+    // ---- The player's keys.
+
+    /// <summary>Does it with the player that /np is about, and gives what was done, or null.</summary>
+    private static async Task<string?> ControlAsync(string what, string ignored)
+    {
+        try
+        {
+            var names = ignored.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            var sessions = manager.GetSessions().Where(s => !names.Contains(PlayerName(s.SourceAppUserModelId ?? ""), StringComparer.OrdinalIgnoreCase)).ToList();
+            var session = sessions.Find(s => s.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) ?? sessions.FirstOrDefault();
+            return session is null ? null : what switch
+            {
+                "PLAY" => await session.TryPlayAsync() ? "Playing" : null,
+                "PAUSE" => await session.TryPauseAsync() ? "Paused" : null,
+                "NEXT" => await session.TrySkipNextAsync() ? "Next track" : null,
+                _ => await session.TrySkipPreviousAsync() ? "Previous track" : null,
+            };
+        }
+        catch (COMException)
+        {
+            // It was closed just now.
+            return null;
         }
     }
 
@@ -118,7 +265,9 @@ public sealed class NowPlayingPlugin : IPlugin
             var asking = Task.Run(AskAsync);
             try
             {
-                _last = asking.Wait(_patience) ? asking.Result : [];
+                // What there was a moment ago is likelier right than nothing at all.
+                _isLate = !asking.Wait(_patience);
+                _last = _isLate ? _last : asking.Result;
             }
             catch (AggregateException)
             {
@@ -137,39 +286,60 @@ public sealed class NowPlayingPlugin : IPlugin
         var all = new List<Playing>();
 
         // The one that Windows would control comes first, but it can be paused while another plays.
-        foreach (var session in sessions.GetSessions().Prepend(sessions.GetCurrentSession()))
+        var current = sessions.GetCurrentSession();
+        foreach (var session in sessions.GetSessions().OrderByDescending(s => s.SourceAppUserModelId == current?.SourceAppUserModelId))
         {
-            if (session?.GetPlaybackInfo()?.PlaybackStatus is not { } status || await session.TryGetMediaPropertiesAsync() is not { } media)
+            try
             {
-                continue;
+                if (await ReadAsync(session) is { } playing)
+                {
+                    all.Add(playing);
+                }
             }
-
-            var isPlaying = status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            if (!isPlaying && status != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused)
+            catch (COMException)
             {
-                continue;
+                // It was closed just now. The others still play.
             }
-
-            static string Clean(string? text) => (text ?? "").Trim();
-            var time = session.GetTimelineProperties();
-            var length = time.EndTime - time.StartTime;
-
-            // Players tell the place only now and then, and it has moved on since.
-            var position = time.Position - time.StartTime + (isPlaying && time.LastUpdatedTime.Year > 2000 ? DateTimeOffset.Now - time.LastUpdatedTime : TimeSpan.Zero);
-            all.Add(new(Clean(media.Title), PlayerName(session.SourceAppUserModelId ?? ""))
-            {
-                Artist = Clean(media.Artist) is { Length: > 0 } artist ? artist : Clean(media.AlbumArtist),
-                Album = Clean(media.AlbumTitle),
-                AlbumArtist = Clean(media.AlbumArtist),
-                Genre = string.Join(", ", media.Genres ?? []),
-                Number = media.TrackNumber,
-                Length = length,
-                Position = position < TimeSpan.Zero ? TimeSpan.Zero : position > length ? length : position,
-                IsPlaying = isPlaying,
-            });
         }
 
         return all;
+    }
+
+    private static async Task<Playing?> ReadAsync(GlobalSystemMediaTransportControlsSession session)
+    {
+        if (session.GetPlaybackInfo() is not { } info || await session.TryGetMediaPropertiesAsync() is not { } media)
+        {
+            return null;
+        }
+
+        var isPlaying = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+        if (!isPlaying && info.PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused)
+        {
+            return null;
+        }
+
+        static string Clean(string? text) => (text ?? "").Trim();
+        var time = session.GetTimelineProperties();
+        var length = time.EndTime - time.StartTime;
+        var speed = info.PlaybackRate ?? 1;
+
+        // Players tell the place only now and then, and it has moved on since.
+        var position = time.Position - time.StartTime + (isPlaying && time.LastUpdatedTime.Year > 2000 ? (DateTimeOffset.Now - time.LastUpdatedTime) * speed : TimeSpan.Zero);
+        return new(Clean(media.Title), PlayerName(session.SourceAppUserModelId ?? ""))
+        {
+            Artist = Clean(media.Artist) is { Length: > 0 } artist ? artist : Clean(media.AlbumArtist),
+            Album = Clean(media.AlbumTitle),
+            AlbumArtist = Clean(media.AlbumArtist),
+            Subtitle = Clean(media.Subtitle),
+            Genre = string.Join(", ", media.Genres ?? []),
+            Number = media.TrackNumber,
+            Count = media.AlbumTrackCount,
+            Speed = speed,
+            Type = media.PlaybackType is { } type && type != Windows.Media.MediaPlaybackType.Unknown ? type.ToString().ToLowerInvariant() : "",
+            Length = length,
+            Position = position < TimeSpan.Zero ? TimeSpan.Zero : position > length ? length : position,
+            IsPlaying = isPlaying,
+        };
     }
 
     /// <summary>What one player has open.</summary>
@@ -183,7 +353,15 @@ public sealed class NowPlayingPlugin : IPlugin
 
         public string Genre { get; init; } = "";
 
+        public string Subtitle { get; init; } = "";
+
+        public string Type { get; init; } = "";
+
         public int Number { get; init; }
+
+        public int Count { get; init; }
+
+        public double Speed { get; init; } = 1;
 
         public TimeSpan Length { get; init; }
 

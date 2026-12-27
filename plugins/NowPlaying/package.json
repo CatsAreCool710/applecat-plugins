@@ -1,8 +1,8 @@
 {
   "kind": "plugin",
   "name": "NowPlaying",
-  "version": "1.0.0",
-  "about": "Adds /np, which tells others what is playing in Spotify, Brave or any other player or browser that works with the media keys of Windows. Its variables, such as $track, work in aliases, messages and scripts.",
+  "version": "1.1.0",
+  "about": "Adds /np, which tells others what is playing in Spotify, Brave or any other player or browser that works with the media keys of Windows. It can announce each new track by itself, and /np next, /np pause and others control the player. Its variables, such as $track, work in aliases, messages and scripts.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
   "needs": "0.1.0"

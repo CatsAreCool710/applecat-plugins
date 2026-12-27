@@ -69,6 +69,18 @@ public sealed class PluginTests : IDisposable
         Assert.False(await Type(t, "/set SystemInfo.decimals 3"));
         Assert.NotNull(it.WhyNot(it.OwnSettings[0], " "));
         Assert.All(it.OwnSettings, s => Assert.Null(it.WhyNot(s, s.Usual)));
+
+        // One part by its name, all of them only for the user, and none that isn't there.
+        Assert.True(await Type(t, "/sysinfo cores memoryload -me"));
+        Assert.Matches($@"Threads: {Environment.ProcessorCount}, Memory in use: \d+%$", t.Listener.Said[^1]);
+        Assert.True(await Type(t, "/sysinfo list"));
+        Assert.EndsWith("parts listed", t.Listener.Said[^1], StringComparison.Ordinal);
+        var listed = t.Network.Server.Lines.Where(l => l.Text.StartsWith("computername, ", StringComparison.Ordinal)).ToList();
+        Assert.EndsWith("(says something about you)", Assert.Single(listed).Text, StringComparison.Ordinal);
+        Assert.False(await Type(t, "/sysinfo nothing"));
+        Assert.Contains("cpuload", Completion.Start(t.Network.Server, "/sysinfo cpu", 12)!.Choices);
+        Assert.True(it.OwnSettings[0].HasVariables);
+        Assert.DoesNotContain("$", Variables.Fill("$sysedition $sysversion $sysbuild $cpuspeed $cpuload $gpumemory $screens $scale $theme $audio $connection $traffic $started $processes", t.Network), StringComparison.Ordinal);
         foreach (var name in new[] { "memoryused", "memoryfree", "storage", "uptime", "screen" })
         {
             Assert.NotEqual("$" + name, Variables.Fill("$" + name, t.Network));
@@ -108,6 +120,53 @@ public sealed class PluginTests : IDisposable
         Assert.DoesNotContain("$", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.NotEqual("$albumartist $playstate", Variables.Fill("$albumartist $playstate", t.Network));
     });
+
+    [Fact]
+    public void New_tracks_are_announced_where_the_user_wants_it() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var it = Install(t, typeof(NowPlayingPlugin));
+        Assert.False(await Type(t, "/np auto on"));
+        var ann = t.Network.OpenChat("ann");
+        Assert.True(await Commands.TypedAsync(t.App, ann, "/np auto"));
+        Assert.Equal("Net/ann", it.Read(it.OwnSettings.First(s => s.Name == "announce_in")));
+        Assert.True(await Commands.TypedAsync(t.App, ann, "/np auto off"));
+        Assert.Equal("", it.Read(it.OwnSettings.First(s => s.Name == "announce_in")));
+        Assert.False(await Type(t, "/np dance"));
+        Assert.Contains("dance", t.Listener.Said[^1], StringComparison.OrdinalIgnoreCase);
+    });
+
+    [Fact]
+    public void A_track_is_announced_once_it_has_played_for_a_while()
+    {
+        var watch = new TrackWatch();
+        var now = new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
+        IReadOnlyList<string> See(string? track, int seconds)
+        {
+            now = now.AddSeconds(seconds);
+            return watch.See(track, now, ["Net/#a"], TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(3));
+        }
+
+        // What played already is no news, and one that is skipped isn't told.
+        Assert.Empty(See("One", 0));
+        Assert.Empty(See("One", 60));
+        Assert.Empty(See("Two", 5));
+        Assert.Empty(See("Three", 5));
+        Assert.Empty(See("Three", 20));
+
+        // Pausing doesn't count as playing.
+        Assert.Empty(See(null, 5));
+        Assert.Empty(See(null, 300));
+        Assert.Empty(See("Three", 5));
+        Assert.Equal(["Net/#a"], See("Three", 5));
+        Assert.Empty(See("Three", 200));
+
+        // The next only after three minutes in the same place, and never the same twice.
+        Assert.Empty(See("Four", 0).Concat(See("Three", 5)));
+        Assert.Equal(["Net/#a"], See("Five", 0).Concat(See("Five", 30)));
+        Assert.Empty(See("Six", 5).Concat(See("Six", 60)));
+        Assert.Equal(["Net/#a"], See("Six", 120));
+    }
 
     [Fact]
     public void What_plays_is_chosen_among_the_players()

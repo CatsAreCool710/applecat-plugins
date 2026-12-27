@@ -8,6 +8,10 @@ Once a plugin is loaded, its settings have a page of their own in AppleCat's set
 
 `/np` tells the conversation what is playing in Spotify, Brave or any other player or browser that works with the media keys of Windows. `/np -me` tells only you.
 
+- `/np auto` announces each new track in this channel or private chat, until you type it again. The Announcing tab in its settings has all the places, how long a track plays first, and how often at most.
+- `/np play`, `/np pause`, `/np next` and `/np previous` are for the player, and `/np list` shows what every player has open.
+- `/np settings` opens its settings.
+
 - **What /np says** is yours to write, and starts as `/me is listening to $track`. With `/me` in front it is an action.
 - **Players to ignore** keeps a browser out of it, for example.
 - **Include what is paused** also takes what you just paused.
@@ -16,6 +20,10 @@ Once a plugin is loaded, its settings have a page of their own in AppleCat's set
 ## SystemInfo
 
 `/sysinfo` tells the conversation about your computer. `/sysinfo -me` tells only you.
+
+- `/sysinfo cpu memory` tells only those parts, and `/sysinfo list` shows you every part with its name.
+- Some parts say something about you, such as your screen reader or the name of the computer. The list marks them, and none of them is in what it says at first.
+- `/sysinfo settings` opens its settings.
 
 - **What /sysinfo says** decides which details are in it, and in what order.
 - **Sizes**, **Decimal places of sizes**, **Time since restart** and **Storage** decide how they are written.
