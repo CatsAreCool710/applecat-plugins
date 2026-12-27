@@ -106,6 +106,10 @@ A player doesn't always know the album, and not every computer has a battery. Pu
 
 The variables of both work in aliases, messages, CTCP replies and scripts too, while the plugin is loaded.
 
+## Adding yours
+
+[CONTRIBUTING.md](CONTRIBUTING.md) tells how to send a plugin, with one in each pull request. To begin one of your own, use the [plugin template](https://github.com/CatsAreCool710/applecat-plugin-template): it has an example that works and makes packages by itself.
+
 ## Building
 
 ```sh

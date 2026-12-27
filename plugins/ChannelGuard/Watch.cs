@@ -49,11 +49,12 @@ internal sealed class Watch(TimeProvider clock)
         var record = Of(who, now);
         var longest = limits.FloodTime > limits.RepeatTime ? limits.FloodTime : limits.RepeatTime;
         record.Lines.RemoveAll(l => now - l.At > longest);
-        record.Lines.Add((now, text.Trim()));
         if (now - record.Offended < Grace)
         {
             return null;
         }
+
+        record.Lines.Add((now, text.Trim()));
 
         var reason = limits.FloodLines > 0 && record.Lines.Count(l => now - l.At <= limits.FloodTime) >= limits.FloodLines ? "Too many messages at once"
             : limits.RepeatTimes > 0 && record.Lines.Count(l => now - l.At <= limits.RepeatTime && l.Text.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase)) >= limits.RepeatTimes

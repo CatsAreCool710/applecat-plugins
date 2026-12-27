@@ -48,7 +48,8 @@ public sealed class PluginTests : IDisposable
         ExtensionPackage.OfPlugin(from).Save(file);
         var package = ExtensionPackage.Open(packages is null ? file : Path.Combine(packages, name + ExtensionPackage.Ending));
         Assert.Null(t.App.Extensions.Install(package, loads: true));
-        Assert.True(package.Info is { Version.Length: > 0, About.Length: > 0, Author.Length: > 0, License: "GPL-3.0-or-later" });
+        Assert.True(package.Info is { Version.Length: > 0, About.Length: > 0, Author.Length: > 0 });
+        Assert.Contains(package.Info.License, new[] { "GPL-3.0-or-later", "GPL-3.0-only", "GPL-2.0-or-later", "LGPL-3.0-or-later", "LGPL-2.1-or-later", "AGPL-3.0-or-later", "MIT", "ISC", "0BSD", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "MPL-2.0", "Unlicense", "CC0-1.0" });
 
         // People read what is new before they update.
         Assert.Equal(package.Info.Version, package.Info.Changes[0].Version);

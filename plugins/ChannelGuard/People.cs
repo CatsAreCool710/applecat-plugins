@@ -28,6 +28,16 @@ internal static class People
 {
     public static IReadOnlyList<string> Read(string list) => list.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
+    /// <summary>Alone in the list of those with voice: whoever joins.</summary>
+    public const string Everyone = "*";
+
+    public static bool HasEveryone(string list) => Read(list).Contains(Everyone);
+
+    /// <summary>The entries that are names of accounts.</summary>
+    public static HashSet<string> Accounts(string list) => Read(list).Where(e => !e.AsSpan().ContainsAny("!@*?")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    public static string? WhyNotVoice(string list) => Read(list).Where(e => e != Everyone).Select(WhyNotOne).FirstOrDefault(w => w is not null);
+
     public static string? WhyNot(string list) => Read(list).Select(WhyNotOne).FirstOrDefault(w => w is not null);
 
     private static string? WhyNotOne(string entry)

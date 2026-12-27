@@ -1,13 +1,77 @@
-# Working on the plugins
+# Adding a plugin
 
-You need the .NET 11 SDK. After cloning, run `scripts/setup-dev.sh` once (on Windows, in Git Bash). It turns on the hooks, switches to `dev` and gets AppleCat's core, which is a submodule.
+Thank you for sharing one. Plugins that are taken in show up under **Get more** in AppleCat and on [the website](https://dev.terrible.fail/applecat/), for everyone to install.
 
-- **A plugin** is a folder in `plugins` with a project, a class that is an `IPlugin`, and a `package.json` with its version, what it does, its author and its license. Add the project to `applecat-plugins.slnx`.
+A plugin can do anything that a program can. If a script can do the same, [write a script](https://github.com/CatsAreCool710/applecat-scripts/blob/dev/CONTRIBUTING.md): it is smaller, safer and works on every system.
+
+You don't have to send a plugin here to share it. The [plugin template](https://github.com/CatsAreCool710/applecat-plugin-template) makes a package that you can put wherever you like.
+
+## One plugin per pull request
+
+A pull request adds, changes or removes **one** plugin, so that every change can be read in full. For a new one, open an issue first and say what it is for. That saves you work if it doesn't fit.
+
+1. Fork this repository, make a branch from `dev`, and run `scripts/setup-dev.sh` once (on Windows, in Git Bash). You need the .NET 11 SDK.
+2. Put your plugin in `plugins/MyPlugin`: a project `MyPlugin.csproj`, a public class that is an `IPlugin`, and a `package.json`. Add the project to `applecat-plugins.slnx`.
+3. Try it: `scripts/pack.sh` makes `artifacts/packages/MyPlugin.applecat`, and `/plugin install FILE` installs it in AppleCat.
+4. Write a test for what it does, in `tests/AppleCat.Plugins.Tests`.
+5. Add a part about it to `README.md`, and a line to `CHANGELOG.md`.
+6. Run `scripts/check.sh`, and open the pull request against `dev`. The form asks for what is needed.
+
+Send the source, not a built library. The packages are always built here.
+
+## package.json
+
+```json
+{
+  "kind": "plugin",
+  "name": "MyPlugin",
+  "version": "1.0.0",
+  "about": "What it does, in one sentence.",
+  "author": "Ann Example",
+  "license": "GPL-3.0-or-later",
+  "needs": "0.1.0",
+  "systems": ["windows"],
+  "changes": [
+    { "version": "1.0.0", "what": ["The first version"] }
+  ]
+}
+```
+
+- `version` goes up with every change, and `changes` says what is new in it, the newest first. People see it before they update.
+- `author` is your name or nick. Whoever changes someone else's plugin keeps the name that is there and adds theirs, with a comma between.
+- `license` is the GNU General Public License, version 3 or later, or one that goes with it, such as MIT, BSD-3-Clause, Apache-2.0 or MPL-2.0, by its [SPDX name](https://spdx.org/licenses/).
+- `systems` is only for a plugin that doesn't work on all of them.
+
+How plugins are written is in [AppleCat's guide](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/scripting.md#plugins).
+
+## What a good plugin does
+
+- It says nothing to others unless the user asks, and nothing private goes into what a command says unless the user puts it in the format.
+- Its settings are AppleCat's own, made with `AddSetting`. What it shows is a list, a page or a question from AppleCat, which work with a screen reader on every system. It has no windows of its own.
+- What it does has a command, so that it can have a key.
+- Variables can be asked for by any thread, and have to be quick.
+- Long work happens on other threads, and everything ends when the plugin is unloaded.
+- It uses few libraries, and says why it needs each.
+
+## What isn't taken in
+
+- Nothing that hides what it does, or gets more code to run.
+- Nothing that sends what people read or type to a site that they didn't choose or weren't told about. Say in the first lines, and in the README's list, what is sent and where.
+- Nothing that bothers a channel by itself: answers that nobody asked for, floods, colors on everything.
+- No copy of another plugin with small changes. Make that one better instead.
+- Only code that you wrote or may pass on. Other people's code keeps their name and license.
+- Text in English, with no other IRC client named in it.
+
+## Changing someone else's plugin
+
+Ask whoever wrote it first, in an issue, unless it is broken and you fix that.
+
+# Working on this repository
+
+- **`scripts/check.sh`** runs every check and test. Tests that need Windows only run there.
 - **`dev`** is where work happens. **`main`** is stable and only takes merges from `dev`, when `scripts/check.sh` passes.
 - **Commits:** the first line is a plain sentence of 72 characters at most that says what changes for someone, such as `Tell the genre of what is playing`. After an empty line, say why and how it was tried.
-- **What people would notice** gets a line in `CHANGELOG.md` and a new version in `package.json`, with a line for people who use it in `changes`.
-- **Variables** can be asked for by any thread, and have to be quick.
-- **Nothing private** goes into what a command says unless the user puts it in the format.
-- **The license** is the GNU General Public License, version 3 or later. `scripts/headers.sh --add` writes its notice into new files.
+- **What people would notice** gets a line in `CHANGELOG.md` and a new version in `package.json`.
+- **The license** of the repository is the GNU General Public License, version 3 or later. `scripts/headers.sh --add` writes its notice into new files.
 
 To keep builds from taking the whole processor, `git config applecat.jobs 4` lets the scripts use four at a time.
