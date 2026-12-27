@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net11.0-windows10.0.17763.0</TargetFramework>
+    <TargetFrameworks>net11.0;net11.0-windows10.0.17763.0</TargetFrameworks>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Another one when the tests run on another computer than they were built on. -->
+    <PluginsFolder Condition="'$(PluginsFolder)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../plugins'))</PluginsFolder>
     <IsPackable>false</IsPackable>
     <!-- The core lets tests of this name use what it has for its own. -->
     <AssemblyName>AppleCat.Tests</AssemblyName>
@@ -16,7 +19,13 @@
     <Compile Include="../../applecat.core/tests/AppleCat.Core.Tests/Helpers.cs" Link="Helpers.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <PackageReference Include="Tmds.DBus.Protocol" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
+    <Compile Remove="Linux*.cs" />
+  </ItemGroup>
   <ItemGroup>
-    <AssemblyMetadata Include="Plugins" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../plugins'))" />
+    <AssemblyMetadata Include="Plugins" Value="$(PluginsFolder)" />
   </ItemGroup>
 </Project>

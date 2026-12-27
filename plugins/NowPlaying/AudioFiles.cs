@@ -1,0 +1,125 @@
+// Plugins for AppleCat
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using ATL;
+
+namespace NowPlaying;
+
+/// <summary>Reads from the file itself what its player doesn't tell.</summary>
+internal static class AudioFiles
+{
+    private static readonly TimeSpan _patience = TimeSpan.FromMilliseconds(250);
+    // Its console is the user's own when AppleCat runs in a terminal.
+    static AudioFiles() => Settings.OutputStacktracesToConsole = false;
+
+    private static (string File, Task<Playing?> Facts) _last = ("", Task.FromResult<Playing?>(null));
+
+    public static async Task<Playing> CompleteAsync(Playing its)
+    {
+        if (its.File.Length == 0)
+        {
+            return its;
+        }
+
+        // Only one is kept, since the same track is asked about again and again.
+        var last = _last;
+        if (last.File != its.File)
+        {
+            _last = last = (its.File, Task.Run(() => Read(its.File)));
+        }
+
+        try
+        {
+            // It can be on a drive that has to wake up first. Next time it is there.
+            return await last.Facts.WaitAsync(_patience).ConfigureAwait(false) is { } facts ? Join(its, facts) : its;
+        }
+        catch (TimeoutException)
+        {
+            return its;
+        }
+    }
+
+    /// <summary>What the player says goes first.</summary>
+    internal static Playing Join(Playing its, Playing facts)
+    {
+        static string Or(string first, string second) => first.Length > 0 ? first : second;
+        static int Either(int first, int second) => first > 0 ? first : second;
+        return its with
+        {
+            Album = Or(its.Album, facts.Album),
+            AlbumArtist = Or(its.AlbumArtist, facts.AlbumArtist),
+            Composer = Or(its.Composer, facts.Composer),
+            Genre = Or(its.Genre, facts.Genre),
+            Number = Either(its.Number, facts.Number),
+            Count = Either(its.Count, facts.Count),
+            Disc = Either(its.Disc, facts.Disc),
+            Year = Either(its.Year, facts.Year),
+            Length = its.Length > TimeSpan.Zero ? its.Length : facts.Length,
+            Bitrate = Either(facts.Bitrate, its.Bitrate),
+            SampleRate = Either(facts.SampleRate, its.SampleRate),
+            Channels = Either(facts.Channels, its.Channels),
+            Format = facts.Format,
+            Beats = facts.Beats,
+            Publisher = facts.Publisher,
+            Comment = facts.Comment,
+        };
+    }
+
+    internal static Playing? Read(string file)
+    {
+        try
+        {
+            if (!System.IO.File.Exists(file))
+            {
+                return null;
+            }
+
+            var track = new Track(file);
+            if (track.AudioFormat is not { Readable: true } format)
+            {
+                return null;
+            }
+
+            static string Clean(string? text) => (text ?? "").Trim();
+            return new("", "")
+            {
+                Album = Clean(track.Album),
+                AlbumArtist = Clean(track.AlbumArtist),
+                Composer = Clean(track.Composer),
+                Genre = Clean(track.Genre),
+                Number = track.TrackNumber ?? 0,
+                Count = track.TrackTotal ?? 0,
+                Disc = track.DiscNumber ?? 0,
+                Year = track.Year ?? 0,
+                Length = TimeSpan.FromMilliseconds(track.DurationMs),
+                Bitrate = track.Bitrate,
+                SampleRate = (int)track.SampleRate,
+                Channels = track.ChannelsArrangement?.NbChannels ?? 0,
+                Format = Clean(format.ShortName.Split('/')[0]),
+                Beats = (int)Math.Round(track.BPM ?? 0),
+                Publisher = Clean(track.Publisher),
+                Comment = Clean(track.Comment),
+            };
+        }
+#pragma warning disable CA1031 // A file that is broken in any way at all is one that tells nothing.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
+    }
+}

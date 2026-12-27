@@ -1,0 +1,144 @@
+// Plugins for AppleCat
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+namespace SystemInfo;
+
+/// <summary>What a system tells about the computer. Whatever it can't tell is empty, null or 0.</summary>
+internal abstract class Computer
+{
+    /// <summary>The system, such as Windows or Fedora Linux.</summary>
+    public abstract string System { get; }
+
+    public virtual string Release => "";
+
+    public virtual string Edition => "";
+
+    public virtual string Version => "";
+
+    /// <summary>The build of Windows, or the kernel of Linux.</summary>
+    public virtual string Build => "";
+
+    public virtual string Model => "";
+
+    public virtual string Board => "";
+
+    public virtual string Firmware => "";
+
+    /// <summary>On, off or empty.</summary>
+    public virtual string SecureBoot => "";
+
+    public virtual DateTime? Installed => null;
+
+    public virtual string Processor => "";
+
+    /// <summary>How many cores the processor has, of which each can run several threads.</summary>
+    public virtual int Cores => 0;
+
+    /// <summary>The processor's usual speed in GHz.</summary>
+    public virtual double Speed => 0;
+
+    public virtual double SpeedNow() => 0;
+
+    /// <summary>How busy the processor has been until now: the time that it worked and all of the time, in any unit.</summary>
+    public virtual (long Busy, long All)? Work() => null;
+
+    /// <summary>In degrees Celsius.</summary>
+    public virtual double? Temperature() => null;
+
+    /// <summary>How many programs wanted the processor over the last 1, 5 and 15 minutes.</summary>
+    public virtual string LoadAverage() => "";
+
+    public virtual IReadOnlyList<string> Graphics => [];
+
+    public virtual long GraphicsMemory => 0;
+
+    public virtual long GraphicsMemoryUsed() => 0;
+
+    public virtual string GraphicsDriver => "";
+
+    public virtual int? GraphicsLoad() => null;
+
+    public virtual (long Total, long Free) Memory() => default;
+
+    /// <summary>What the drive lends when memory runs out: the page file, or swap.</summary>
+    public virtual (long Total, long Used) Swap() => default;
+
+    /// <summary>The kind and speed of its memory, such as DDR5, 4800 MT/s.</summary>
+    public virtual string MemoryKind => "";
+
+    /// <summary>How many modules it has and how many it can have.</summary>
+    public virtual (int Used, int Slots) MemoryModules => default;
+
+    /// <summary>Its drives by maker and model.</summary>
+    public virtual IReadOnlyList<Disk> Disks() => [];
+
+    /// <summary>Where files are: the drives in this computer, each once, that of the system first.</summary>
+    public virtual IReadOnlyList<string> Places() => [];
+
+    /// <summary>The screens in use with their size in pixels, the main one first where the system tells which it is.</summary>
+    public virtual IReadOnlyList<string> Screens() => [];
+
+    /// <summary>The same screens by name.</summary>
+    public virtual IReadOnlyList<string> Monitors() => [];
+
+    public virtual string Scale() => "";
+
+    public virtual string Theme() => "";
+
+    /// <summary>On when colors are changed for more contrast.</summary>
+    public virtual string Contrast() => "";
+
+    public virtual string Desktop => "";
+
+    public virtual string Audio() => "";
+
+    public virtual string Microphone() => "";
+
+    public virtual Battery? Battery() => null;
+
+    public virtual string PowerPlan() => "";
+
+    /// <summary>How many packages are installed, and with what.</summary>
+    public virtual string Packages() => "";
+
+    public virtual bool IsWireless(string network) => false;
+
+    /// <summary>A maker and a name, without what makers forgot to fill in, and without the maker twice.</summary>
+    internal static string Named(string maker, string name)
+    {
+        static string Known(string text) => text.Trim() is var it && (it.StartsWith("To be filled", StringComparison.OrdinalIgnoreCase)
+            || it is "System manufacturer" or "System Product Name" or "Default string" or "Not Applicable" or "None") ? "" : it;
+        (maker, name) = (Known(maker), Known(name));
+        return name.StartsWith(maker, StringComparison.OrdinalIgnoreCase) ? name : $"{maker} {name}".Trim();
+    }
+}
+
+/// <param name="Name">Its maker and model.</param>
+/// <param name="Kind">Such as NVMe SSD or hard drive.</param>
+internal sealed record Disk(string Name, long Size, string Kind);
+
+/// <param name="Left">How long it will last, when it isn't plugged in.</param>
+/// <param name="Health">How much of what it could hold when it was new, in percent.</param>
+/// <param name="Cycles">How often it was charged.</param>
+internal sealed record Battery(int Percent, bool IsCharging, bool IsPluggedIn)
+{
+    public TimeSpan? Left { get; init; }
+
+    public int? Health { get; init; }
+
+    public int? Cycles { get; init; }
+}

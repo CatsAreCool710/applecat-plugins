@@ -31,6 +31,39 @@ internal sealed class TrackWatch
     /// <summary>What was playing as this began is no news.</summary>
     private string? _first;
 
+    /// <summary>Whether it was on in each place when last seen, and where the user has turned it on since.</summary>
+    private readonly Dictionary<string, bool> _seen = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _wanted = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Takes every place and whether it is on there, and gives those where it is. Where the user just
+    /// turned it on, what plays already is told too. One that was on when it opened waits for a new track.
+    /// </summary>
+    public IReadOnlyList<string> Look(IEnumerable<(string Place, bool IsOn)> all)
+    {
+        var on = new List<string>();
+        foreach (var (place, isOn) in all)
+        {
+            if (isOn)
+            {
+                on.Add(place);
+                if (_seen.TryGetValue(place, out var wasOn) && !wasOn)
+                {
+                    _wanted.Add(place);
+                    _told.Remove(place);
+                }
+            }
+            else
+            {
+                _wanted.Remove(place);
+            }
+
+            _seen[place] = isOn;
+        }
+
+        return on;
+    }
+
     /// <summary>Nothing is to be announced now, and later it starts anew.</summary>
     public void Forget()
     {
@@ -64,19 +97,20 @@ internal sealed class TrackWatch
             _played += passed;
         }
 
-        if (track == _first)
+        var isFirst = track == _first;
+        if (!isFirst)
         {
-            return [];
+            _first = null;
         }
 
-        _first = null;
         if (_played < after)
         {
             return [];
         }
 
-        var due = places.Where(p => !_told.TryGetValue(p, out var told) || (told.Track != track && now - told.At >= every)).ToList();
+        var due = places.Where(p => (!isFirst || _wanted.Contains(p)) && (!_told.TryGetValue(p, out var told) || (told.Track != track && now - told.At >= every))).ToList();
         due.ForEach(p => _told[p] = (track, now));
+        _wanted.ExceptWith(due);
         return due;
     }
 }

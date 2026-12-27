@@ -20,18 +20,19 @@ using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using AppleCat.Core;
 using AppleCat.Core.Extensions;
-using Microsoft.Win32;
 
 namespace SystemInfo;
 
 /// <summary>Tells about the computer, when the user asks for it.</summary>
 public sealed partial class SystemInfoPlugin : IPlugin
 {
-    private const string Usual = "$sysname $sysrelease[ $sysedition][ $sysversion] ($sysbuild, $sysarch)[, $cpu], $cores threads[, $gpu][, $memory memory][, $storage][, up $uptime]";
-    private const string Everything = "$sysname $sysrelease[ $sysedition][ $sysversion] ($sysbuild, $sysarch)[, computer $model][, main board $board][, firmware $bios]"
-        + "[, $cpu], $cores threads[, $cpuspeed][, $cpuload busy][, $gpu][, $gpumemory graphics memory][, graphics driver $gpudriver]"
-        + "[, $memory memory][, $memoryused in use][, $memoryload][, $memoryfree free][, storage $storage][, screens $screens][, scale $scale][, $theme theme][, sound $audio]"
-        + "[, battery $battery][, $batterytime left][, up $uptime][, on since $started][, $processes processes][, .NET $dotnet][, AppleCat uses $appmemory]";
+    private const string Usual = "$sysname[ $sysrelease][ $sysedition][ $sysversion] ([$sysbuild, ]$sysarch)[, $cpu], $cores threads[, $gpu][, $memory memory][, $storage][, up $uptime]";
+    private const string Everything = "$sysname[ $sysrelease][ $sysedition][ $sysversion] ([$sysbuild, ]$sysarch)[, installed $installed][, $packages packages][, computer $model][, main board $board][, firmware $bios][, Secure Boot $secureboot]"
+        + "[, $cpu][, $physicalcores cores], $cores threads[, $cpuspeed][, now $cpuspeednow][, $cpuload busy][, $cputemp][, load average $loadaverage]"
+        + "[, $gpu][, $gpumemory graphics memory][, $gpumemoryused of it in use][, graphics $gpuload busy][, graphics driver $gpudriver]"
+        + "[, $memory memory][, $memorytype][, $memorymodules modules][, $memoryused in use][, $memoryload][, $memoryfree free][, page file $swap][, $swapused of it in use]"
+        + "[, storage $storage][, drives $disks][, screens $screens][, monitors $monitors][, scale $scale][, $theme theme][, desktop $desktop][, sound $audio][, microphone $microphone]"
+        + "[, battery $battery][, $batterytime left][, battery health $batteryhealth][, charged $batterycycles times][, power plan $powerplan][, up $uptime][, on since $started][, $processes processes][, .NET $dotnet][, AppleCat uses $appmemory]";
     private Func<string> _sizes = static () => "GB";
     private Func<string> _units = static () => "auto";
     private Func<string> _decimals = static () => "0";
@@ -52,8 +53,8 @@ public sealed partial class SystemInfoPlugin : IPlugin
                 ("Memory and storage", "[$memoryused of $memory memory in use][, storage $storage]"),
                 ("Everything", Everything),
                 ("Everything, with what says something about you, such as your screen reader and private address", Everything
-                    + "[, screen reader $screenreader][, contrast theme $contrast][, online by $connection][, traffic $traffic][, computer name $computername][, private address $privateaddress]"),
-                ("Only Windows and the time since restart", "[$sysname $sysrelease][, up $uptime]"),
+                    + "[, screen reader $screenreader][, contrast theme $contrast][, language $language][, online by $connection][, traffic $traffic][, computer name $computername][, user $username][, private address $privateaddress]"),
+                ("Only the system and the time since restart", "$sysname[ $sysrelease][, up $uptime]"),
             ],
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $cpu, $memory memory" : null,
         });
@@ -83,6 +84,7 @@ public sealed partial class SystemInfoPlugin : IPlugin
             ChoiceLabels = ["The system drive", "All drives in this computer"],
         });
 
+        _computer = Ask() ?? _computer;
         foreach (var part in Parts())
         {
             applecat.AddVariable(part.Name, part.About, part.Read);
@@ -165,57 +167,89 @@ public sealed partial class SystemInfoPlugin : IPlugin
 
     private readonly List<Part> _parts = [];
 
+    /// <summary>This computer, or null on a system that can't be asked much.</summary>
+    internal static Computer? Ask() => OperatingSystem.IsWindows() ? new WindowsComputer() : OperatingSystem.IsLinux() ? new LinuxComputer("/", LinuxComputer.Run) : null;
+
+    private Computer _computer = new Unknown();
+
+    /// <summary>A system without a part of its own here. What .NET knows is told there too.</summary>
+    private sealed class Unknown : Computer
+    {
+        public override string System => OperatingSystem.IsMacOS() ? "macOS" : RuntimeInformation.OSDescription;
+
+        public override string Release => OperatingSystem.IsMacOS() ? Environment.OSVersion.Version.ToString() : "";
+    }
+
     private List<Part> Parts()
     {
-        // These never change while the computer is on.
-        var version = Environment.OSVersion.Version;
-        var processor = Processor();
-        var board = Named("BaseBoardManufacturer", "BaseBoardProduct");
-        var model = Named("SystemManufacturer", "SystemProductName");
-        var graphics = new Lazy<string>(() => string.Join(" and ", Graphics()));
-        static string Number(int number) => number.ToString(CultureInfo.InvariantCulture);
+        // What never changes while the computer is on is asked once, and only when it is wanted.
+        var c = _computer;
+        static Func<string> Once(Func<string> read) => new Lazy<string>(read) is var value ? () => value.Value : read;
+        static string Number(int number) => number > 0 ? number.ToString(CultureInfo.InvariantCulture) : "";
+        static string Percent(long part, long all) => all > 0 ? $"{part * 100 / all}%" : "";
+        static string Gigahertz(double speed) => speed <= 0 ? "" : speed.ToString("0.0", CultureInfo.InvariantCulture) + " GHz";
         return
         [
-            new("sysname", "System", "the system, such as Windows", () => OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : "Linux"),
-
-            // Windows still counts 11 as 10, with a higher last number.
-            new("sysrelease", "Release", "its version, such as 11", () => OperatingSystem.IsWindows() ? version.Build >= 22000 ? "11" : Number(version.Major) : version.ToString()),
-            new("sysedition", "Edition", "its edition, such as Pro", () => OfWindows("EditionID") switch { "Core" => "Home", "Professional" => "Pro", var other => other }),
-            new("sysversion", "Version", "its yearly version, such as 25H2", () => OfWindows("DisplayVersion")),
-            new("sysbuild", "Build", "its build, such as 26100.2314", () => OfWindows("UBR") is { Length: > 0 } update ? $"{version.Build}.{update}" : Number(version.Build)),
+            new("sysname", "System", "the system, such as Windows or Fedora Linux", Once(() => c.System)),
+            new("sysrelease", "Release", "its version, such as 11", Once(() => c.Release)),
+            new("sysedition", "Edition", "its edition, such as Pro", Once(() => c.Edition)),
+            new("sysversion", "Version", "the name of its version, such as 25H2", Once(() => c.Version)),
+            new("sysbuild", "Build", "its build, such as 26100.2314, or the kernel of Linux", Once(() => c.Build)),
             new("sysarch", "Processor type", "the kind of processor, such as X64", () => RuntimeInformation.OSArchitecture.ToString()),
-            new("model", "Computer", "the maker and model of the computer", () => model),
-            new("board", "Main board", "its main board", () => board),
-            new("bios", "Firmware", "the version and date of its firmware", () => Named("BIOSVersion", "BIOSReleaseDate")),
-            new("cpu", "Processor", "the computer's processor", () => processor),
+            new("installed", "Installed", "when Windows was installed, which a large update counts as", Once(() => c.Installed?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "")),
+            new("packages", "Packages", "how many packages Linux has, such as 1204 (dpkg)", c.Packages),
+            new("model", "Computer", "the maker and model of the computer", Once(() => c.Model)),
+            new("board", "Main board", "its main board", Once(() => c.Board)),
+            new("bios", "Firmware", "the version and date of its firmware", Once(() => c.Firmware)),
+            new("secureboot", "Secure Boot", "on or off", Once(() => c.SecureBoot)),
+            new("cpu", "Processor", "the computer's processor", Once(() => c.Processor)),
+            new("physicalcores", "Cores", "how many cores the processor has", Once(() => Number(c.Cores))),
             new("cores", "Threads", "how many threads the processor runs at once", () => Number(Environment.ProcessorCount)),
-            new("cpuspeed", "Processor speed", "its usual speed, such as 3.8 GHz", Speed),
+            new("cpuspeed", "Processor speed", "its usual speed, such as 3.8 GHz", Once(() => Gigahertz(c.Speed))),
+            new("cpuspeednow", "Processor speed now", "how fast it works now, such as 4.6 GHz", () => Gigahertz(c.SpeedNow())),
             new("cpuload", "Processor in use", "how busy the processor is now, such as 12%", Load),
-            new("gpu", "Graphics", "its graphics", () => graphics.Value),
-            new("gpumemory", "Graphics memory", "how much memory the graphics have", () => Size(Adapter("HardwareInformation.qwMemorySize") as long? ?? 0)),
-            new("gpudriver", "Graphics driver", "the version of the graphics driver", () => Adapter("DriverVersion") as string ?? ""),
-            new("memory", "Memory", "how much memory it has", () => Size(Memory().Total)),
-            new("memoryused", "Memory in use", "how much of its memory is in use", () => Memory() is var (total, free) && total > 0 ? Size(total - free) : ""),
-            new("memoryfree", "Free memory", "how much of its memory is free", () => Size(Memory().Free)),
-            new("memoryload", "Memory in use", "how much of its memory is in use, such as 45%", () => Memory() is var (total, free) && total > 0 ? $"{(total - free) * 100 / total}%" : ""),
+            new("cputemp", "Processor temperature", "how warm the processor is, on Linux, such as 45 °C", () => c.Temperature() is { } heat ? Math.Round(heat).ToString(CultureInfo.InvariantCulture) + " °C" : ""),
+            new("loadaverage", "Load average", "how many programs wanted the processor over 1, 5 and 15 minutes, on Linux", c.LoadAverage),
+            new("gpu", "Graphics", "its graphics", Once(() => string.Join(" and ", c.Graphics))),
+            new("gpumemory", "Graphics memory", "how much memory the graphics have", () => Size(c.GraphicsMemory)),
+            new("gpumemoryused", "Graphics memory in use", "how much of it is in use", () => Size(c.GraphicsMemoryUsed())),
+            new("gpuload", "Graphics in use", "how busy the graphics are now, such as 30%", () => c.GraphicsLoad() is { } load ? $"{load}%" : ""),
+            new("gpudriver", "Graphics driver", "the version of the graphics driver", Once(() => c.GraphicsDriver)),
+            new("memory", "Memory", "how much memory it has", () => Size(c.Memory().Total)),
+            new("memoryused", "Memory in use", "how much of its memory is in use", () => c.Memory() is var (total, free) ? Size(total - free) : ""),
+            new("memoryfree", "Free memory", "how much of its memory is free", () => Size(c.Memory().Free)),
+            new("memoryload", "Memory in use", "how much of its memory is in use, such as 45%", () => c.Memory() is var (total, free) ? Percent(total - free, total) : ""),
+            new("memorytype", "Memory type", "the kind and speed of its memory, such as DDR5, 4800 MT/s", Once(() => c.MemoryKind)),
+            new("memorymodules", "Memory modules", "how many memory modules it has, such as 2 of 4", Once(() => c.MemoryModules is var (used, slots) && used > 0 ? $"{used} of {slots}" : "")),
+            new("swap", "Page file", "how much of a drive is there for when memory runs out", () => Size(c.Swap().Total)),
+            new("swapused", "Page file in use", "how much of that is in use", () => Size(c.Swap().Used)),
             new("storage", "Storage", "free and total space on its drives", Storage),
-            new("screen", "Screen", "its main screen, such as 1920x1080 at 60 Hz", () => Screens().FirstOrDefault() ?? ""),
-            new("screens", "Screens", "all its screens", () => string.Join(", ", Screens())),
-            new("scale", "Scale", "how large Windows shows things, such as 150%", () => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) ? $"{GetDpiForSystem() * 100 / 96}%" : ""),
-            new("theme", "Theme", "dark or light", Theme),
-            new("audio", "Sound", "what sound comes out of", Audio),
-            new("battery", "Battery", "its battery, such as 80%, charging", Battery),
-            new("batterytime", "Battery time left", "how long the battery will last, such as 2h 5m", () => Power() is { SecondsLeft: > 0 } power ? Length(TimeSpan.FromSeconds(power.SecondsLeft), _times()) : ""),
+            new("disks", "Drives", "its drives by name, such as Samsung SSD 990 PRO (1.8 TB, NVMe SSD)", () => string.Join(", ", c.Disks().Select(d => $"{d.Name} ({Size(d.Size)}, {d.Kind})"))),
+            new("screen", "Screen", "its main screen, such as 1920x1080 at 60 Hz", () => c.Screens() is [var main, ..] ? main : ""),
+            new("screens", "Screens", "all its screens", () => string.Join(", ", c.Screens())),
+            new("monitors", "Monitors", "its screens by name and size, such as DELL U2723QE, 27 inch", () => string.Join(" and ", c.Monitors())),
+            new("scale", "Scale", "how large the system shows things, such as 150%", c.Scale),
+            new("theme", "Theme", "dark or light", c.Theme),
+            new("desktop", "Desktop", "the desktop of Linux, such as GNOME on Wayland", Once(() => c.Desktop)),
+            new("audio", "Sound", "what sound comes out of", c.Audio),
+            new("microphone", "Microphone", "what records sound", c.Microphone),
+            new("battery", "Battery", "its battery, such as 80%, charging", () => c.Battery() is { } battery ? $"{battery.Percent}%{(battery.IsCharging ? ", charging" : battery.IsPluggedIn ? ", plugged in" : "")}" : ""),
+            new("batterytime", "Battery time left", "how long the battery will last, such as 2h 5m", () => c.Battery()?.Left is { } left ? Length(left, _times()) : ""),
+            new("batteryhealth", "Battery health", "how much the battery holds of what it did when it was new, such as 92%", () => c.Battery()?.Health is { } health ? $"{health}%" : ""),
+            new("batterycycles", "Battery cycles", "how often the battery was charged", () => Number(c.Battery()?.Cycles ?? 0)),
+            new("powerplan", "Power plan", "how it saves power, such as Balanced", c.PowerPlan),
             new("uptime", "Up", "how long the computer has been on", () => Length(TimeSpan.FromMilliseconds(Environment.TickCount64), _times())),
             new("started", "On since", "when the computer was started", () => DateTime.Now.AddMilliseconds(-Environment.TickCount64).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
             new("processes", "Processes", "how many programs and services are running", () => Number(System.Diagnostics.Process.GetProcesses().Length)),
             new("dotnet", ".NET", "the version of .NET that AppleCat runs on", () => Environment.Version.ToString()),
             new("appmemory", "AppleCat's memory", "how much memory AppleCat uses", () => $"{Environment.WorkingSet >> 20} MB"),
-            new("screenreader", "Screen reader", "the screen reader that is running, such as NVDA", ScreenReader, IsPrivate: true),
-            new("contrast", "Contrast theme", "on, when Windows has a contrast theme", Contrast, IsPrivate: true),
+            new("screenreader", "Screen reader", "the screen reader that is running, such as NVDA or Orca", ScreenReader, IsPrivate: true),
+            new("contrast", "Contrast theme", "on, when a contrast theme is", c.Contrast, IsPrivate: true),
+            new("language", "Language", "the language of the system, such as English (United States)", () => CultureInfo.InstalledUICulture.EnglishName, IsPrivate: true),
             new("connection", "Connection", "how it is online, such as Wi-Fi, 866 Mbps", Connection, IsPrivate: true),
             new("traffic", "Traffic", "what was received and sent since the computer was started", Traffic, IsPrivate: true),
             new("computername", "Computer name", "the name that the computer was given", () => Environment.MachineName, IsPrivate: true),
+            new("username", "User name", "the name of your account on the computer", () => Environment.UserName, IsPrivate: true),
             new("privateaddress", "Private address", "its address in your own network", () => string.Join(", ", Addresses()), IsPrivate: true),
         ];
     }
@@ -257,73 +291,42 @@ public sealed partial class SystemInfoPlugin : IPlugin
 
     // ---- What there is.
 
-    private static string Processor() => OperatingSystem.IsWindows()
-        ? (Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", null) as string)?.Trim() ?? ""
-        : AfterColon("/proc/cpuinfo", "model name");
-
-    /// <summary>A maker and a name, without what makers forgot to fill in, and without the maker twice.</summary>
-    private static string Named(string first, string second)
+    private string Load()
     {
-        static string Known(string text) => text.StartsWith("To be filled", StringComparison.OrdinalIgnoreCase) || text is "System manufacturer" or "System Product Name" or "Default string" ? "" : text;
-        var (maker, name) = (Known(Bios(first)), Known(Bios(second)));
-        return name.StartsWith(maker, StringComparison.OrdinalIgnoreCase) ? name : $"{maker} {name}".Trim();
-    }
-
-    private static string OfWindows(string name) => OperatingSystem.IsWindows()
-        ? Convert.ToString(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", name, null), CultureInfo.InvariantCulture) ?? "" : "";
-
-    /// <summary>What Windows keeps of the first graphics adapter that has it.</summary>
-    private static object? Adapter(string name)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return null;
-        }
-
-        using var all = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
-        foreach (var number in all?.GetSubKeyNames().Where(n => n.All(char.IsAsciiDigit)) ?? [])
-        {
-            using var adapter = all!.OpenSubKey(number);
-            if (adapter?.GetValue("HardwareInformation.qwMemorySize") is not null && adapter.GetValue(name) is { } value)
-            {
-                return value;
-            }
-        }
-
-        return null;
-    }
-
-    private static string Speed()
-    {
-        var speed = OperatingSystem.IsWindows() ? Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "~MHz", null) as int? ?? 0
-            : double.TryParse(AfterColon("/proc/cpuinfo", "cpu MHz"), CultureInfo.InvariantCulture, out var found) ? found : 0;
-        return speed <= 0 ? "" : (speed / 1000).ToString("0.0", CultureInfo.InvariantCulture) + " GHz";
-    }
-
-    private static string Load()
-    {
-        if (!OperatingSystem.IsWindows() || !GetSystemTimes(out var idle, out var system, out var user))
+        if (_computer.Work() is not { } before)
         {
             return "";
         }
 
         // A moment is needed to see how much of it the processor works.
         Thread.Sleep(150);
-        if (!GetSystemTimes(out var idleNow, out var systemNow, out var userNow))
-        {
-            return "";
-        }
-
-        // The time of the system has the idle time in it.
-        var all = systemNow - system + (userNow - user);
-        return all <= 0 ? "" : $"{Math.Clamp((all - (idleNow - idle)) * 100 / all, 0, 100)}%";
+        return _computer.Work() is { } now && now.All > before.All ? $"{Math.Clamp((now.Busy - before.Busy) * 100 / (now.All - before.All), 0, 100)}%" : "";
     }
 
-    private static string Theme() => OperatingSystem.IsWindows()
-        ? Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", null) is 0 ? "dark" : "light" : "";
+    private string Storage()
+    {
+        var places = _computer.Places();
+        if (_drives() != "all" || places.Count < 2)
+        {
+            return places.Count > 0 ? Space(places[0]) : "";
+        }
 
-    private static string Contrast() => OperatingSystem.IsWindows()
-        && int.TryParse(Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Accessibility\HighContrast", "Flags", null) as string, CultureInfo.InvariantCulture, out var flags) && (flags & 1) != 0 ? "on" : "";
+        return string.Join(", ", places.Select(p => (Name: p, Space: Space(p))).Where(p => p.Space.Length > 0).Select(p => $"{p.Name.TrimEnd('\\')} {p.Space}"));
+    }
+
+    private string Space(string place)
+    {
+        try
+        {
+            var drive = new DriveInfo(place);
+            return $"{Size(drive.AvailableFreeSpace)} free of {Size(drive.TotalSize)}";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // It is locked, or there is nothing in it.
+            return "";
+        }
+    }
 
     private static string ScreenReader()
     {
@@ -334,6 +337,9 @@ public sealed partial class SystemInfoPlugin : IPlugin
             ["Narrator"] = "Narrator",
             ["ZoomText"] = "ZoomText",
             ["orca"] = "Orca",
+            ["cthulhu"] = "Cthulhu",
+            ["fenrir"] = "Fenrir",
+            ["brltty"] = "BRLTTY",
         };
         var running = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var process in System.Diagnostics.Process.GetProcesses())
@@ -355,9 +361,9 @@ public sealed partial class SystemInfoPlugin : IPlugin
     private static IEnumerable<NetworkInterface> Online() => NetworkInterface.GetAllNetworkInterfaces().Where(n =>
         n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback && n.GetIPProperties().GatewayAddresses.Count > 0);
 
-    private static string Connection() => string.Join(" and ", Online().Select(n =>
+    private string Connection() => string.Join(" and ", Online().Select(n =>
     {
-        var kind = n.NetworkInterfaceType switch
+        var kind = _computer.IsWireless(n.Name) ? "Wi-Fi" : n.NetworkInterfaceType switch
         {
             NetworkInterfaceType.Wireless80211 => "Wi-Fi",
             NetworkInterfaceType.Wwanpp or NetworkInterfaceType.Wwanpp2 => "mobile network",
@@ -377,251 +383,4 @@ public sealed partial class SystemInfoPlugin : IPlugin
 
     private static IEnumerable<string> Addresses() => Online().SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address)
         .Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).Select(a => a.ToString()).Distinct();
-
-    private static string Audio()
-    {
-        // Which one the user chose, and then its name.
-        const int GetPreferred = 0x2015;
-        if (!OperatingSystem.IsWindows() || waveOutMessage(-1, GetPreferred, out var number, out _) != 0 || number < 0)
-        {
-            return "";
-        }
-
-        var output = new WaveOutput();
-        return waveOutGetDevCaps(number, ref output, (uint)Marshal.SizeOf<WaveOutput>()) == 0 ? output.Name : "";
-    }
-
-    private static string Bios(string name) =>
-        OperatingSystem.IsWindows() ? (Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS", name, null) as string)?.Trim() ?? "" : "";
-
-    /// <summary>What Linux tells in a file of names and values.</summary>
-    private static string AfterColon(string file, string name)
-    {
-        try
-        {
-            return OperatingSystem.IsLinux() && File.ReadLines(file).FirstOrDefault(l => l.StartsWith(name, StringComparison.Ordinal)) is { } line
-                ? line[(line.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim() : "";
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return "";
-        }
-    }
-
-    private static (long Total, long Free) Memory()
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
-            return GlobalMemoryStatusEx(ref status) ? ((long)status.Total, (long)status.Free) : (0, 0);
-        }
-
-        static long Bytes(string name) => long.TryParse(AfterColon("/proc/meminfo", name).Split(' ')[0], CultureInfo.InvariantCulture, out var kilobytes) ? kilobytes * 1024 : 0;
-        return OperatingSystem.IsLinux() ? (Bytes("MemTotal"), Bytes("MemAvailable")) : (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, 0);
-    }
-
-    private string Storage()
-    {
-        // Not those elsewhere on the network, which can take long to answer.
-        var system = Path.GetPathRoot(Environment.SystemDirectory) is { Length: > 0 } root ? root : "/";
-        if (_drives() != "all")
-        {
-            return Space(new DriveInfo(system));
-        }
-
-        var drives = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed).Select(d => (d.Name, Space: Space(d))).Where(d => d.Space.Length > 0);
-        return string.Join(", ", drives.Select(d => $"{d.Name.TrimEnd('\\')} {d.Space}"));
-    }
-
-    private string Space(DriveInfo drive)
-    {
-        try
-        {
-            return $"{Size(drive.AvailableFreeSpace)} free of {Size(drive.TotalSize)}";
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // It is locked, or there is nothing in it.
-            return "";
-        }
-    }
-
-    private static List<string> Graphics()
-    {
-        var found = new List<string>();
-        for (var i = 0u; OperatingSystem.IsWindows(); i++)
-        {
-            var device = new DisplayDevice { Size = (uint)Marshal.SizeOf<DisplayDevice>() };
-            if (!EnumDisplayDevices(null, i, ref device, 0))
-            {
-                break;
-            }
-
-            // Each output is listed, so one card comes several times.
-            if ((device.State & IsAttached) != 0 && !found.Contains(device.Name))
-            {
-                found.Add(device.Name);
-            }
-        }
-
-        return found;
-    }
-
-    /// <summary>The screens in use, the main one first.</summary>
-    private static List<string> Screens()
-    {
-        var found = new List<string>();
-        for (var i = 0u; OperatingSystem.IsWindows(); i++)
-        {
-            var device = new DisplayDevice { Size = (uint)Marshal.SizeOf<DisplayDevice>() };
-            if (!EnumDisplayDevices(null, i, ref device, 0))
-            {
-                break;
-            }
-
-            var mode = new DisplayMode { Size = (ushort)Marshal.SizeOf<DisplayMode>() };
-            if ((device.State & IsAttached) != 0 && EnumDisplaySettings(device.Output, CurrentMode, ref mode))
-            {
-                found.Insert((device.State & IsMain) != 0 ? 0 : found.Count, $"{mode.Width}x{mode.Height}{(mode.Rate > 1 ? $" at {mode.Rate} Hz" : "")}");
-            }
-        }
-
-        return found;
-    }
-
-    private static string Battery() => Power() is { } power
-        ? $"{power.Percent}%{((power.Battery & 8) != 0 ? ", charging" : power.IsPluggedIn == 1 ? ", plugged in" : "")}" : "";
-
-    /// <summary>How the battery is, or null without one. 128 is for no battery, and 255 for a computer that can't tell.</summary>
-    private static PowerStatus? Power() =>
-        OperatingSystem.IsWindows() && GetSystemPowerStatus(out var power) && (power.Battery & 128) == 0 && power.Percent <= 100 ? power : null;
-
-    // ---- Asking Windows.
-
-    private const uint IsAttached = 1;
-    private const uint IsMain = 4;
-    private const int CurrentMode = -1;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MemoryStatus
-    {
-        public uint Length;
-        public uint Load;
-        public ulong Total;
-        public ulong Free;
-        public ulong TotalPaged;
-        public ulong FreePaged;
-        public ulong TotalVirtual;
-        public ulong FreeVirtual;
-        public ulong Extended;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct PowerStatus
-    {
-        public byte IsPluggedIn;
-        public byte Battery;
-        public byte Percent;
-        public byte Saver;
-        public int SecondsLeft;
-        public int SecondsWhenFull;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct WaveOutput
-    {
-        public ushort Maker;
-        public ushort Product;
-        public uint Version;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-        public string Name;
-        public uint Formats;
-        public ushort Channels;
-        public ushort Reserved;
-        public uint Support;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct DisplayDevice
-    {
-        public uint Size;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-        public string Output;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-        public string Name;
-        public uint State;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-        public string Id;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-        public string Key;
-    }
-
-    /// <summary>DEVMODEW, of which only the screen's part matters here.</summary>
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct DisplayMode
-    {
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-        public string Name;
-        public ushort Version;
-        public ushort DriverVersion;
-        public ushort Size;
-        public ushort Extra;
-        public uint Fields;
-        public int X;
-        public int Y;
-        public uint Orientation;
-        public uint FixedOutput;
-        public short Color;
-        public short Duplex;
-        public short VerticalResolution;
-        public short TrueType;
-        public short Collate;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-        public string Form;
-        public ushort PixelsPerInch;
-        public uint BitsPerPixel;
-        public uint Width;
-        public uint Height;
-        public uint Flags;
-        public uint Rate;
-        public uint ColorMethod;
-        public uint ColorIntent;
-        public uint Media;
-        public uint Dither;
-        public uint Reserved1;
-        public uint Reserved2;
-        public uint PanningWidth;
-        public uint PanningHeight;
-    }
-
-    [LibraryImport("kernel32")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GlobalMemoryStatusEx(ref MemoryStatus status);
-
-    [LibraryImport("kernel32")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetSystemTimes(out long idle, out long system, out long user);
-
-    [LibraryImport("user32")]
-    private static partial uint GetDpiForSystem();
-
-    [LibraryImport("winmm")]
-    private static partial uint waveOutMessage(nint device, uint message, out int number, out uint flags);
-
-    [LibraryImport("kernel32")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetSystemPowerStatus(out PowerStatus status);
-
-#pragma warning disable SYSLIB1054 // Texts of a fixed length inside these are what LibraryImport can't do.
-    [DllImport("user32", CharSet = CharSet.Unicode, EntryPoint = "EnumDisplayDevicesW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EnumDisplayDevices(string? output, uint number, ref DisplayDevice device, uint flags);
-
-    [DllImport("user32", CharSet = CharSet.Unicode, EntryPoint = "EnumDisplaySettingsW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EnumDisplaySettings(string? output, int number, ref DisplayMode mode);
-
-    [DllImport("winmm", CharSet = CharSet.Unicode, EntryPoint = "waveOutGetDevCapsW")]
-    private static extern uint waveOutGetDevCaps(nint device, ref WaveOutput output, uint size);
-#pragma warning restore SYSLIB1054
 }

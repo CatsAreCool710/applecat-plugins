@@ -15,8 +15,12 @@ permissions:
 
 jobs:
   test:
-    name: Build, test and pack
-    runs-on: windows-latest
+    name: Build, test and pack (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.system }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,9 +34,20 @@ jobs:
       - run: dotnet format --verify-no-changes --no-restore --exclude applecat.core
       - run: dotnet build --no-restore --configuration Release
       - shell: bash
-        run: '"$(find tests/AppleCat.Plugins.Tests/bin/Release -name AppleCat.Tests.exe | head -n 1)"'
+        run: |
+          tests=tests/AppleCat.Plugins.Tests/bin/Release
+          dotnet $tests/net11.0/AppleCat.Tests.dll
+          if [ "$RUNNER_OS" = Windows ]; then dotnet $tests/net11.0-windows10.0.17763.0/AppleCat.Tests.dll; fi
       - shell: bash
         run: scripts/pack.sh
+      - name: Try the packages
+        shell: bash
+        env:
+          APPLECAT_PACKAGES: ${{ github.workspace }}/artifacts/packages
+        run: |
+          kind=net11.0
+          if [ "$RUNNER_OS" = Windows ]; then kind=net11.0-windows10.0.17763.0; fi
+          dotnet tests/AppleCat.Plugins.Tests/bin/Release/$kind/AppleCat.Tests.dll
 
   repository:
     name: Secrets, scripts and commit messages

@@ -6,16 +6,21 @@ Once a plugin is loaded, its settings have a page of their own in AppleCat's set
 
 ## NowPlaying
 
-`/np` tells the conversation what is playing in Spotify, Brave or any other player or browser that works with the media keys of Windows. `/np -me` tells only you.
+`/np` tells the conversation what is playing in Spotify, Brave, VLC or nearly any other player or browser. `/np -me` tells only you.
 
-- `/np auto` announces each new track in this channel or private chat, until you type it again. The Announcing tab in its settings has all the places, how long a track plays first, and how often at most.
-- `/np play`, `/np pause`, `/np next` and `/np previous` are for the player, and `/np list` shows what every player has open.
+- `/np auto` announces each new track in this channel or private chat, until you type it again. **Announce new tracks here**, in Conversation settings, does the same. `/np auto list` shows where it is on.
+- `/np all` tells every place where announcing is on.
+- A track is only announced once it has played for 30 seconds, so none that you skip is, and in each place at most every 3 minutes. The Announcing tab in its settings changes both.
+- `/np list` shows what every player has open.
 - `/np settings` opens its settings.
 
 - **What /np says** starts as `/me is listening to $track[ on $player]`. Choose one of the presets, with the album, the time or everything, or write your own. With `/me` in front it is an action. Videos have a format of their own, for players that tell which it is.
 - **Players to ignore** keeps a browser out of it, for example.
+- **Titles to ignore** leaves out advertisements, for example.
 - **Include what is paused** also takes what you just paused.
-- Variables: `$track` (artist and title), `$artist`, `$title`, `$subtitle`, `$album`, `$albumartist`, `$genre`, `$tracknumber`, `$tracks`, `$length`, `$position`, `$remaining`, `$progress`, `$percent`, `$endsat`, `$speed`, `$shuffle`, `$repeat`, `$mediatype`, `$playstate`, `$player` (the app) and `$players` (every app that has something open).
+- Variables: `$track` (artist and title), `$artist`, `$title`, `$subtitle`, `$album`, `$albumartist`, `$composer`, `$genre`, `$trackyear`, `$disc`, `$tracknumber`, `$tracks`, `$length`, `$position`, `$remaining`, `$progress`, `$percent`, `$endsat`, `$speed`, `$shuffle`, `$repeat`, `$mediatype`, `$playstate`, `$volume`, `$bitrate`, `$samplerate`, `$audiochannels`, `$audioformat`, `$bpm`, `$publisher`, `$trackcomment`, `$listposition`, `$trackurl`, `$player` (the app) and `$players` (every app that has something open). What the player doesn't tell is read from the file, such as the bitrate, year and composer. Which file it is can only be known from Winamp, WACUP, and players on Linux. The name of the file is never told to anyone. `$trackurl` is for Linux.
+
+On Windows it knows every player that works with the media keys. VLC, foobar2000, Winamp, WACUP, mpv, SMPlayer, MPC-HC, MPC-BE and PotPlayer are read from the title of their window when they don't, which has no times. Winamp and WACUP answer more, so they have everything. On Linux it asks the players over D-Bus, as nearly all of them can be.
 
 ## SystemInfo
 
@@ -28,7 +33,18 @@ Once a plugin is loaded, its settings have a page of their own in AppleCat's set
 - **What /sysinfo says** decides which details are in it, and in what order.
 - **Units** writes sizes in MB, GB or TB, whichever fits, or always in the one you choose.
 - **Sizes**, **Decimal places of sizes**, **Time since restart** and **Storage** decide how they are written.
-- Variables: `$sysname`, `$sysrelease`, `$sysbuild`, `$sysarch`, `$cpu`, `$cores`, `$gpu`, `$board`, `$memory`, `$memoryused`, `$memoryfree`, `$storage`, `$screen`, `$battery` and `$uptime`.
+- Variables:
+  - The system: `$sysname`, `$sysrelease`, `$sysedition`, `$sysversion`, `$sysbuild`, `$sysarch`, `$installed`, `$packages`, `$desktop`, `$theme`, `$scale`, `$secureboot`, `$uptime`, `$started` and `$processes`.
+  - The computer: `$model`, `$board` and `$bios`.
+  - The processor: `$cpu`, `$physicalcores`, `$cores` (threads), `$cpuspeed`, `$cpuspeednow`, `$cpuload`, `$cputemp` and `$loadaverage`.
+  - The graphics: `$gpu`, `$gpumemory`, `$gpumemoryused`, `$gpuload`, `$gpudriver`, `$screen`, `$screens` and `$monitors`.
+  - The memory: `$memory`, `$memoryused`, `$memoryfree`, `$memoryload`, `$memorytype`, `$memorymodules`, `$swap` and `$swapused`.
+  - Drives and sound: `$storage`, `$disks`, `$audio` and `$microphone`.
+  - The battery: `$battery`, `$batterytime`, `$batteryhealth`, `$batterycycles` and `$powerplan`.
+  - AppleCat: `$dotnet` and `$appmemory`.
+  - What says something about you: `$screenreader`, `$contrast`, `$language`, `$connection`, `$traffic`, `$computername`, `$username` and `$privateaddress`.
+
+It works on Windows and Linux. What a computer doesn't tell is blank, such as the temperature of the processor on Windows, which only an administrator can read.
 
 ## Writing a format
 

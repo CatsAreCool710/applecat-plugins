@@ -30,10 +30,11 @@ public sealed class PluginTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
-    /// <summary>Packs a plugin as it is given out, installs it and loads it.</summary>
+    /// <summary>Packs a plugin, installs it and loads it. Those that are given out can be tried by naming their folder.</summary>
     private Extension Install(TestApp t, Type plugin)
     {
         var name = plugin.Assembly.GetName().Name!;
+        var packages = Environment.GetEnvironmentVariable("APPLECAT_PACKAGES");
         var source = typeof(PluginTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(m => m.Key == "Plugins").Value!;
         var from = Path.Combine(_folder, "from", name);
         Directory.CreateDirectory(from);
@@ -41,7 +42,7 @@ public sealed class PluginTests : IDisposable
         File.Copy(Path.Combine(source, name, ExtensionInfo.FileName), Path.Combine(from, ExtensionInfo.FileName));
         var file = Path.Combine(_folder, name + ExtensionPackage.Ending);
         ExtensionPackage.OfPlugin(from).Save(file);
-        var package = ExtensionPackage.Open(file);
+        var package = ExtensionPackage.Open(packages is null ? file : Path.Combine(packages, name + ExtensionPackage.Ending));
         Assert.Null(t.App.Extensions.Install(package, loads: true));
         Assert.True(package.Info is { Version.Length: > 0, About.Length: > 0, Author.Length: > 0, License: "GPL-3.0-or-later" });
 
@@ -59,7 +60,7 @@ public sealed class PluginTests : IDisposable
         var it = Install(t, typeof(SystemInfoPlugin));
         Assert.True(await Type(t, "/sysinfo -me"));
         var said = t.Listener.Said[^1];
-        Assert.Contains("Windows", said, StringComparison.Ordinal);
+        Assert.Contains(OperatingSystem.IsWindows() ? "Windows" : "Linux", said, StringComparison.Ordinal);
         Assert.Contains($"{Environment.ProcessorCount} threads", said, StringComparison.Ordinal);
         Assert.DoesNotContain("$", said, StringComparison.Ordinal);
         Assert.DoesNotContain(", ,", said, StringComparison.Ordinal);
@@ -114,6 +115,123 @@ public sealed class PluginTests : IDisposable
         Assert.Equal(("1.8 TB", "2.0 TB", "1.82 TiB", "1863 GB", "512 MB", "0.5 GB", "0.03 TB"),
             (SystemInfoPlugin.Size(Drive, "GB", 0), SystemInfoPlugin.Size(Drive, "GB1000", 0), SystemInfoPlugin.Size(Drive, "GiB", 2), SystemInfoPlugin.Size(Drive, "GB", 0, "G"),
                 SystemInfoPlugin.Size(512L << 20, "GB", 0), SystemInfoPlugin.Size(512L << 20, "GB", 1, "G"), SystemInfoPlugin.Size(Bytes, "GB", 2, "T")));
+    }
+
+    /// <summary>Puts files in a folder that stands for the whole of a Linux computer.</summary>
+    private LinuxComputer Linux(params (string File, string Text)[] files)
+    {
+        foreach (var (file, text) in files)
+        {
+            var path = Path.Combine(_folder, "root", file);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, text);
+        }
+
+        return new(Path.Combine(_folder, "root"), (command, words) => $"{command} {string.Join(' ', words)}" switch
+        {
+            "gsettings get org.gnome.desktop.interface color-scheme" => "'prefer-dark'\n",
+            "gsettings get org.gnome.desktop.a11y.interface high-contrast" => "true\n",
+            "pactl get-default-sink" => "two\n",
+            "pactl list sinks" => "Sink #1\n\tName: one\n\tDescription: Speakers\nSink #2\n\tName: two\n\tDescription: Headphones\n",
+            _ => "",
+        });
+    }
+
+    [Fact]
+    public void Linux_tells_as_much_as_it_can()
+    {
+        var c = Linux(
+            ("etc/os-release", "NAME=\"Ubuntu\"\nVERSION_ID=\"26.04\"\nVERSION_CODENAME=resolute\n"), ("proc/sys/kernel/osrelease", "7.0.1-generic\n"),
+            ("proc/cpuinfo", "processor\t: 0\nmodel name\t: Fast 9\ncpu MHz\t\t: 4000.0\nphysical id\t: 0\ncore id\t\t: 0\n\nprocessor\t: 1\nmodel name\t: Fast 9\ncpu MHz\t\t: 5000.0\nphysical id\t: 0\ncore id\t\t: 0\n\nprocessor\t: 2\ncpu MHz\t\t: 3000.0\nphysical id\t: 0\ncore id\t\t: 1\n"),
+            ("proc/stat", "cpu  100 10 50 800 40 0 0 0 5 0\ncpu0 1 1 1 1\n"), ("proc/loadavg", "0.52 0.58 0.59 1/389 1234\n"),
+            ("proc/meminfo", "MemTotal:       16384000 kB\nMemFree: 1 kB\nMemAvailable:    8192000 kB\nSwapTotal:       2048000 kB\nSwapFree:        1024000 kB\n"),
+            ("sys/class/hwmon/hwmon0/name", "nvme\n"), ("sys/class/hwmon/hwmon0/temp1_input", "30000\n"), ("sys/class/hwmon/hwmon1/name", "k10temp\n"), ("sys/class/hwmon/hwmon1/temp1_input", "45500\n"),
+            ("sys/class/dmi/id/sys_vendor", "LENOVO\n"), ("sys/class/dmi/id/product_name", "21CB\n"), ("sys/class/dmi/id/product_version", "ThinkPad X1\n"),
+            ("sys/class/dmi/id/board_vendor", "LENOVO\n"), ("sys/class/dmi/id/board_name", "To be filled by O.E.M.\n"),
+            ("sys/class/drm/card1/device/uevent", "DRIVER=amdgpu\nPCI_ID=1002:73BF\n"), ("sys/class/drm/card1/device/mem_info_vram_total", "17163091968\n"), ("sys/class/drm/card1/device/mem_info_vram_used", "1073741824\n"),
+            ("sys/class/drm/card1/device/gpu_busy_percent", "7\n"), ("sys/class/drm/card1-DP-1/status", "connected\n"), ("sys/class/drm/card1-DP-1/modes", "2560x1440\n1920x1080\n"), ("sys/class/drm/card1-HDMI-1/status", "disconnected\n"),
+            ("usr/share/hwdata/pci.ids", "# All\n1001  Other\n\t73bf  Wrong\n1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t73be  Not this\n\t73bf  Navi 21 [Radeon RX 6800]\n10de  NVIDIA Corporation\n"),
+            ("sys/block/nvme0n1/device/model", "Fast SSD   \n"), ("sys/block/nvme0n1/size", "3907029168\n"), ("sys/block/nvme0n1/queue/rotational", "0\n"), ("sys/block/loop0/size", "8\n"),
+            ("sys/block/sda/device/model", "Old Disk\n"), ("sys/block/sda/size", "1953525168\n"), ("sys/block/sda/queue/rotational", "1\n"),
+            ("proc/mounts", "/dev/nvme0n1p2 / ext4 rw 0 0\n/dev/nvme0n1p2 /var/lib/x ext4 rw 0 0\n/dev/loop0 /snap/core squashfs ro 0 0\nproc /proc proc rw 0 0\n/dev/sda1 /mnt/My\\040Files ext4 rw 0 0\n"),
+            ("sys/class/power_supply/AC/type", "Mains\n"), ("sys/class/power_supply/AC/online", "0\n"), ("sys/class/power_supply/BAT0/type", "Battery\n"), ("sys/class/power_supply/BAT0/capacity", "50\n"),
+            ("sys/class/power_supply/BAT0/status", "Discharging\n"), ("sys/class/power_supply/BAT0/energy_now", "20000000\n"), ("sys/class/power_supply/BAT0/energy_full", "40000000\n"),
+            ("sys/class/power_supply/BAT0/energy_full_design", "50000000\n"), ("sys/class/power_supply/BAT0/power_now", "8000000\n"), ("sys/class/power_supply/BAT0/cycle_count", "123\n"),
+            ("sys/firmware/acpi/platform_profile", "low-power\n"), ("var/lib/dpkg/status", "Package: a\nStatus: install ok installed\n\nPackage: b\nStatus: deinstall ok config-files\n\nPackage: c\nStatus: install ok installed\n"));
+        Assert.Equal(("Ubuntu", "26.04", "Resolute", "7.0.1-generic"), (c.System, c.Release, c.Version, c.Build));
+        Assert.Equal(("Fast 9", 2, 4.0, "0.52, 0.58, 0.59", 45.5), (c.Processor, c.Cores, c.SpeedNow(), c.LoadAverage(), c.Temperature()));
+        Assert.Equal((160L, 1000L), c.Work());
+        Assert.Equal(((16384000L * 1024, 8192000L * 1024), (2048000L * 1024, 1024000L * 1024)), (c.Memory(), c.Swap()));
+        Assert.Equal(("LENOVO ThinkPad X1", "LENOVO", "low power", "2 (dpkg)"), (c.Model, c.Board, c.PowerPlan(), c.Packages()));
+        Assert.Equal(["AMD Radeon RX 6800"], c.Graphics);
+        Assert.Equal((17163091968L, 1073741824L, 7, "amdgpu"), (c.GraphicsMemory, c.GraphicsMemoryUsed(), c.GraphicsLoad(), c.GraphicsDriver));
+        Assert.Equal([new("Fast SSD", 3907029168L * 512, "NVMe SSD"), new("Old Disk", 1953525168L * 512, "hard drive")], c.Disks());
+        Assert.Equal(["/", "/mnt/My Files"], c.Places());
+        Assert.Equal(["2560x1440"], c.Screens());
+        Assert.Equal(("dark", "on", "Headphones", ""), (c.Theme(), c.Contrast(), c.Audio(), c.Microphone()));
+        Assert.Equal(new Battery(50, false, false) { Left = TimeSpan.FromHours(2.5), Health = 80, Cycles = 123 }, c.Battery());
+    }
+
+    [Fact]
+    public void A_computer_that_tells_nothing_breaks_nothing()
+    {
+        var c = Linux();
+        Assert.Equal(("Linux", "", "", 0, 0.0), (c.System, c.Release, c.Processor, c.Cores, c.Speed));
+        Assert.Null(c.Work());
+        Assert.Null(c.Battery());
+        Assert.Null(c.Temperature());
+        Assert.Null(c.GraphicsLoad());
+        Assert.Empty(c.Graphics);
+        Assert.Empty(c.Disks());
+        Assert.Equal(["/"], c.Places());
+        Assert.Equal(("", 0, ""), (c.MemoryKind, c.MemoryModules.Used, c.Packages()));
+        Assert.Equal(("", ""), (LinuxComputer.Run("applecat-there-is-no-such-command", []), Computer.Named("Default string", "To be filled by O.E.M.")));
+    }
+
+    [Fact]
+    public void Firmware_tells_the_processor_and_the_memory()
+    {
+        static byte[] One(byte kind, int length, params (int At, int Value)[] words)
+        {
+            var one = new byte[length];
+            (one[0], one[1]) = (kind, (byte)length);
+            foreach (var (at, value) in words)
+            {
+                (one[at], one[at + 1]) = ((byte)value, (byte)(value >> 8));
+            }
+
+            return [.. one, .. "Maker\0\0"u8];
+        }
+
+        byte[] table =
+        [
+            .. One(4, 0x30, (0x18, 0x41), (0x23, 14)), .. One(4, 0x30, (0x18, 0x00), (0x23, 99)), .. One(17, 0x28, (0x0C, 16384), (0x12, 0x22), (0x15, 5600), (0x20, 5200)),
+            .. One(17, 0x28, (0x0C, 16384), (0x12, 0x22), (0x15, 5600), (0x20, 5200)), .. One(17, 0x28), .. One(127, 4),
+        ];
+        Assert.Equal(new Firmware(14, "DDR5, 5200 MT/s", 2, 3), Firmware.Read(table));
+
+        // Cut off anywhere, it says less and never fails.
+        for (var i = 0; i < table.Length; i++)
+        {
+            Assert.InRange(Firmware.Read(table.AsSpan(0, i)).Slots, 0, 3);
+        }
+    }
+
+    [Fact]
+    public void Screens_say_their_name_and_size()
+    {
+        var edid = new byte[128];
+        new byte[] { 0, 255, 255, 255, 255, 255, 255, 0 }.CopyTo(edid, 0);
+
+        // 2560x1440 at 60 Hz with 241.5 MHz, 597 by 336 mm.
+        new byte[] { 0x56, 0x5E, 0x00, 0xA0, 0xA0, 0xA0, 0x29, 0x50, 0x30, 0x20, 0x35, 0x00, 0x55, 0x50, 0x21, 0, 0, 0x1A }.CopyTo(edid, 54);
+        new byte[] { 0, 0, 0, 0xFC, 0 }.CopyTo(edid, 72);
+        "Cat View\n    "u8.CopyTo(edid.AsSpan(77));
+        var screen = ScreenFacts.Read(edid)!;
+        Assert.Equal(("Cat View, 27 inch", 2560, 1440, 60), (screen.ToString(), screen.Width, screen.Height, screen.Rate));
+        Assert.Equal("27 inch screen", (screen with { Name = "" }).ToString());
+        Assert.Null(ScreenFacts.Read(edid.AsSpan(0, 100)));
+        Assert.Null(ScreenFacts.Read(new byte[128]));
     }
 
     [Fact]
@@ -174,9 +292,14 @@ public sealed class PluginTests : IDisposable
         Assert.False(await Type(t, "/np auto on"));
         var ann = t.Network.OpenChat("ann");
         Assert.True(await Commands.TypedAsync(t.App, ann, "/np auto"));
-        Assert.Equal("Net/ann", it.Read(it.OwnSettings.First(s => s.Name == "announce_in")));
+        var here = Assert.Single(it.SettingsOf(ann));
+        Assert.Equal("on", it.Read(here, ann));
+        Assert.Equal("off", it.Read(here, t.Network.OpenChat("bob")));
+        Assert.True(await Commands.TypedAsync(t.App, ann, "/np auto list"));
+        Assert.EndsWith("in 1 place", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.True(await Commands.TypedAsync(t.App, ann, "/np auto off"));
-        Assert.Equal("", it.Read(it.OwnSettings.First(s => s.Name == "announce_in")));
+        Assert.Equal("off", it.Read(here, ann));
+        Assert.False(await Commands.TypedAsync(t.App, ann, "/np all"));
         Assert.False(await Type(t, "/np dance"));
         Assert.Contains("dance", t.Listener.Said[^1], StringComparison.OrdinalIgnoreCase);
     });
@@ -214,15 +337,94 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public void Turning_it_on_announces_what_plays_already()
+    {
+        var watch = new TrackWatch();
+        var now = new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
+        IReadOnlyList<string> See(bool a, bool b)
+        {
+            now = now.AddSeconds(20);
+            return watch.See("One", now, watch.Look([("Net/#a", a), ("Net/#b", b)]), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(3));
+        }
+
+        // It was on in the first when AppleCat started, and the user turns it on in the second.
+        Assert.Empty(See(true, false));
+        Assert.Empty(See(true, false));
+        Assert.Empty(See(true, false));
+        Assert.Equal(["Net/#b"], See(true, true));
+        Assert.Empty(See(true, true));
+        Assert.Empty(See(true, false));
+        Assert.Equal(["Net/#b"], See(true, true));
+    }
+
+    [Fact]
+    public void Files_tell_what_their_player_does_not()
+    {
+        // A second of silence, as a WAV file.
+        var file = Path.Combine(_folder, "a_quiet_song.wav");
+        using (var to = new BinaryWriter(File.Create(file)))
+        {
+            to.Write("RIFF"u8);
+            to.Write(36 + 176400);
+            to.Write("WAVEfmt "u8);
+            to.Write(16);
+            to.Write((short)1);
+            to.Write((short)2);
+            to.Write(44100);
+            to.Write(176400);
+            to.Write((short)4);
+            to.Write((short)16);
+            to.Write("data"u8);
+            to.Write(176400);
+            to.Write(new byte[176400]);
+        }
+
+        var facts = AudioFiles.Read(file)!;
+        Assert.Equal((44100, 2, 1.0, "WAV"), (facts.SampleRate, facts.Channels, Math.Round(facts.Length.TotalSeconds, 2), facts.Format));
+        Assert.True(facts.Bitrate > 1000 && facts.Format.Length > 0);
+        var its = AudioFiles.Join(new("Song", "Winamp") { Album = "Mine", Length = TimeSpan.FromSeconds(9) }, facts);
+        Assert.Equal(("Song", "Mine", 9, 44100), (its.Title, its.Album, its.Length.TotalSeconds, its.SampleRate));
+        File.WriteAllText(file + ".mp3", "not music");
+        Assert.True(AudioFiles.Read(file + ".mp3") is null or { Bitrate: 0 } or { Length.TotalSeconds: < 1 });
+        Assert.Null(AudioFiles.Read(Path.Combine(_folder, "gone.mp3")));
+        Assert.Equal(("a quiet song", "music"), FileNames.Read("a_quiet_song.wav"));
+    }
+
+    [Fact]
     public void What_plays_is_chosen_among_the_players()
     {
-        NowPlayingPlugin.Playing[] all = [new("Paused", "Spotify") { IsPlaying = false }, new("", "Steam"), new("Video", "Brave"), new("Song", "Foobar2000") { Artist = "Ann" }];
+        Playing[] all = [new("Paused", "Spotify") { IsPlaying = false }, new("", "Steam"), new("Video", "Brave"), new("Song", "Foobar2000") { Artist = "Ann" }];
         Assert.Equal("Video", NowPlayingPlugin.Choose(all, "", takesPaused: false)?.Track);
         Assert.Equal("Ann - Song", NowPlayingPlugin.Choose(all, "edge, brave", takesPaused: true)?.Track);
         Assert.Null(NowPlayingPlugin.Choose(all, "Brave,Foobar2000", takesPaused: false));
         Assert.Equal("Paused", NowPlayingPlugin.Choose(all, "Brave,Foobar2000", takesPaused: true)?.Track);
+        Assert.Equal("Ann - Song", NowPlayingPlugin.Choose(all, "", takesPaused: true, "Advert*\nvideo")?.Track);
+        Assert.Equal("Paused", NowPlayingPlugin.Choose(all, "", takesPaused: true, "ann - *\nvideo")?.Track);
     }
 
+    [Theory]
+    [InlineData("vlc", "Ann - Song - VLC media player", "VLC", "Ann", "Song", "", true)]
+    [InlineData("vlc", "Ann - Song - Lecteur multimédia VLC", "VLC", "Ann", "Song", "", true)]
+    [InlineData("vlc", "A Film - Part 2.mkv - VLC media player", "VLC", "", "A Film - Part 2", "video", true)]
+    [InlineData("vlc", "song.with.dots.mp3 - VLC media player", "VLC", "", "song.with.dots", "music", true)]
+    [InlineData("vlc", "VLC media player", null, null, null, null, true)]
+    [InlineData("vlc", "Current Media Information", null, null, null, null, true)]
+    [InlineData("foobar2000", "Ann - [Album #03] Song  [foobar2000]", "foobar2000", "Ann", "Song", "music", true)]
+    [InlineData("foobar2000", "Song [foobar2000 v2.1]", "foobar2000", "", "Song", "music", true)]
+    [InlineData("foobar2000", "foobar2000 v2.1", null, null, null, null, true)]
+    [InlineData("winamp", "12. Ann - Song - Winamp", "Winamp", "Ann", "Song", "music", true)]
+    [InlineData("winamp", "12. Ann - Song - Winamp [Paused]", "Winamp", "Ann", "Song", "music", false)]
+    [InlineData("winamp", "12. Ann - Song - Winamp [Stopped]", null, null, null, null, true)]
+    [InlineData("mpv", "clip.webm - mpv", "mpv", "", "clip", "video", true)]
+    [InlineData("mpv", "No file - mpv", null, null, null, null, true)]
+    [InlineData("notepad", "vlc - VLC media player", null, null, null, null, true)]
+    public void Titles_of_windows_tell_what_plays(string program, string title, string? player, string? artist, string? track, string? type, bool isPlaying)
+    {
+        var its = WindowTitles.Read(program, title);
+        Assert.Equal((player, artist, track, type, isPlaying), (its?.Player, its?.Artist, its?.Title, its?.Type, its?.IsPlaying ?? true));
+    }
+
+#if WINDOWS
     [Theory]
     [InlineData("Spotify.exe", "Spotify")]
     [InlineData("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify")]
@@ -230,9 +432,11 @@ public sealed class PluginTests : IDisposable
     [InlineData("Brave.ABCDEF", "Brave")]
     [InlineData("MSEdge", "Edge")]
     [InlineData("308046B0AF4A39CB", "Firefox")]
-    [InlineData(@"{6D809377}\foobar2000\foobar2000.exe", "Foobar2000")]
+    [InlineData(@"{6D809377}\foobar2000\foobar2000.exe", "foobar2000")]
+    [InlineData("vlc.exe", "VLC")]
     [InlineData("", "")]
-    public void Players_have_readable_names(string id, string name) => Assert.Equal(name, NowPlayingPlugin.PlayerName(id));
+    public void Players_have_readable_names(string id, string name) => Assert.Equal(name, Players.Name(id));
+#endif
 
     [Theory]
     [InlineData(0, "")]

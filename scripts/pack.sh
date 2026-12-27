@@ -30,13 +30,22 @@ tool=applecat.core/tools/AppleCat.Pack
 dotnet build $tool --configuration Release $quiet
 for plugin in plugins/*/*.csproj; do
     name=$(basename "$plugin" .csproj)
-    # shellcheck disable=SC2086
-    dotnet publish "$plugin" --configuration Release --output "artifacts/plugins/$name" -p:DebugType=none $quiet
-    # What AppleCat has already, which is what the tool has too.
-    find "artifacts/plugins/$name" -type f -name '*.dll' | while read -r file; do
-        [ ! -e "$tool/bin/Release/net11.0/$(basename "$file")" ] || rm "$file"
+    # One that is built for each system has its libraries in a folder for each.
+    if grep -q '<TargetFrameworks>' "$plugin"; then kinds='net11.0:linux net11.0-windows10.0.17763.0:windows'; else kinds='net11.0:.'; fi
+    for kind in $kinds; do
+        # shellcheck disable=SC2086
+        dotnet publish "$plugin" --configuration Release --framework "${kind%%:*}" --output "artifacts/plugins/$name/${kind#*:}" -p:DebugType=none $quiet
     done
-    rm -f "artifacts/plugins/$name/Microsoft.Windows.SDK.NET.dll" "artifacts/plugins/$name/WinRT.Runtime.dll"
+    rm -f "artifacts/plugins/$name"/*/package.json
+    cp "plugins/$name/package.json" "artifacts/plugins/$name/"
+    # The licenses of the libraries it carries.
+    [ ! -f "plugins/$name/LICENSES.txt" ] || cp "plugins/$name/LICENSES.txt" "artifacts/plugins/$name/"
+    # What AppleCat has already, which is what the tool has too.
+    find "artifacts/plugins/$name" -type f ! -name package.json ! -name LICENSES.txt | while read -r file; do
+        [ -z "$(find "$tool/bin/Release/net11.0" -name "$(basename "$file")" -print -quit)" ] || rm "$file"
+    done
+    find "artifacts/plugins/$name" -type f '(' -name Microsoft.Windows.SDK.NET.dll -o -name WinRT.Runtime.dll -o -name 'AppleCat.*.xml' ')' -delete
+    find "artifacts/plugins/$name" -type d -empty -delete
 done
 dotnet run --project $tool --configuration Release --no-build -- artifacts/packages artifacts/plugins/*
 rm -r artifacts/plugins

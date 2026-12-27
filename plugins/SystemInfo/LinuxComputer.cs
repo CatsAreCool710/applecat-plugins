@@ -1,0 +1,432 @@
+// Plugins for AppleCat
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Globalization;
+
+namespace SystemInfo;
+
+/// <summary>
+/// Reads what Linux has in files about the computer. The few things that only the desktop knows are
+/// asked of its own commands.
+/// </summary>
+/// <param name="root">Where the files are, which is / but for tests.</param>
+/// <param name="ask">Runs a command and gives what it writes, or nothing.</param>
+internal sealed class LinuxComputer(string root, Func<string, string[], string> ask) : Computer
+{
+    /// <summary>Where systems keep the names of all cards.</summary>
+    private static readonly string[] _cardLists = ["usr/share/hwdata/pci.ids", "usr/share/misc/pci.ids"];
+
+    private readonly Dictionary<string, string> _release = Pairs(Lines(root, "etc/os-release"), '=');
+    private Firmware? _table;
+
+    public override string System => Of(_release, "NAME") is { Length: > 0 } name ? name : "Linux";
+
+    public override string Release => Of(_release, "VERSION_ID") is { Length: > 0 } version ? version : Of(_release, "BUILD_ID") == "rolling" ? "rolling" : "";
+
+    public override string Edition => Of(_release, "VARIANT");
+
+    public override string Version => Of(_release, "VERSION_CODENAME") is { Length: > 0 } name ? char.ToUpperInvariant(name[0]) + name[1..] : "";
+
+    public override string Build => Text("proc/sys/kernel/osrelease");
+
+    public override string Model => Text("sys/class/dmi/id/product_name") is { Length: > 0 } name
+
+        // Lenovo has a number as the name, and the name as the version.
+        ? Named(Text("sys/class/dmi/id/sys_vendor"), Text("sys/class/dmi/id/sys_vendor") == "LENOVO" && Text("sys/class/dmi/id/product_version") is { Length: > 0 } better ? better : name)
+        : Text("sys/firmware/devicetree/base/model");
+
+    public override string Board => Named(Text("sys/class/dmi/id/board_vendor"), Text("sys/class/dmi/id/board_name"));
+
+    public override string Firmware => Named(Text("sys/class/dmi/id/bios_version"), Text("sys/class/dmi/id/bios_date"));
+
+    public override string SecureBoot => Bytes("sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c") is [_, _, _, _, var state] ? state == 1 ? "on" : "off" : "";
+
+    // ---- The processor.
+
+    public override string Processor => Of(Pairs(Lines("proc/cpuinfo"), ':'), "model name");
+
+    public override int Cores
+    {
+        get
+        {
+            var cores = new HashSet<(string, string)>();
+            var chip = "";
+            foreach (var line in Lines("proc/cpuinfo"))
+            {
+                if (line.StartsWith("physical id", StringComparison.Ordinal))
+                {
+                    chip = After(line, ':');
+                }
+                else if (line.StartsWith("core id", StringComparison.Ordinal))
+                {
+                    cores.Add((chip, After(line, ':')));
+                }
+            }
+
+            return cores.Count;
+        }
+    }
+
+    public override double Speed => Number("sys/devices/system/cpu/cpu0/cpufreq/base_frequency") is > 0 and var usual ? usual / 1e6
+        : Number("sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq") is > 0 and var most ? most / 1e6 : SpeedNow();
+
+    public override double SpeedNow() => Lines("proc/cpuinfo").Where(l => l.StartsWith("cpu MHz", StringComparison.Ordinal))
+        .Select(l => double.TryParse(After(l, ':'), CultureInfo.InvariantCulture, out var speed) ? speed / 1000 : 0).DefaultIfEmpty().Average();
+
+    public override (long Busy, long All)? Work()
+    {
+        // The times of user, nice, system, idle, waiting for a drive, and others. Those of guests are in the first.
+        var times = (Lines("proc/stat").FirstOrDefault() ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1).Take(8)
+            .Select(t => long.TryParse(t, CultureInfo.InvariantCulture, out var time) ? time : 0).ToList();
+        return times.Count < 5 ? null : (times.Sum() - times[3] - times[4], times.Sum());
+    }
+
+    public override double? Temperature()
+    {
+        foreach (var sensor in Folders("sys/class/hwmon"))
+        {
+            if (Text(sensor + "/name") is "coretemp" or "k10temp" or "zenpower" or "cpu_thermal" && Number(sensor + "/temp1_input") is > 0 and var heat)
+            {
+                return heat / 1000.0;
+            }
+        }
+
+        return null;
+    }
+
+    public override string LoadAverage() => string.Join(", ", Text("proc/loadavg").Split(' ').Take(3));
+
+    // ---- Graphics.
+
+    private IEnumerable<string> Cards => Folders("sys/class/drm").Where(c => c[(c.LastIndexOf('/') + 1)..] is ['c', 'a', 'r', 'd', .. var number] && number.All(char.IsAsciiDigit)).Select(c => c + "/device");
+
+    public override IReadOnlyList<string> Graphics
+    {
+        get
+        {
+            var ids = Cards.Select(c => Of(Pairs(Lines(c + "/uevent"), '='), "PCI_ID").ToLowerInvariant().Split(':')).Where(i => i.Length == 2).ToList();
+            var names = new List<string>();
+            var known = _cardLists.FirstOrDefault(f => File.Exists(Path.Combine(root, f)));
+            foreach (var id in ids)
+            {
+                names.Add(known is null ? Maker(id[0], "") : NameOf(Lines(known), id[0], id[1]));
+            }
+
+            // NVIDIA's own driver knows the name that is on the box.
+            var own = Folders("proc/driver/nvidia/gpus").Select(g => Of(Pairs(Lines(g + "/information"), ':'), "Model")).Where(m => m.Length > 0).ToList();
+            if (own.Count > 0)
+            {
+                names.RemoveAll(n => n.StartsWith("NVIDIA", StringComparison.Ordinal));
+                names.AddRange(own);
+            }
+
+            return [.. names.Where(n => n.Length > 0).Distinct()];
+        }
+    }
+
+    /// <summary>Finds a card in the list of all, where a maker's cards come after it, each with a tab in front.</summary>
+    private static string NameOf(IEnumerable<string> list, string maker, string card)
+    {
+        var name = "";
+        foreach (var line in list)
+        {
+            if (name.Length == 0)
+            {
+                name = line.StartsWith(maker + "  ", StringComparison.OrdinalIgnoreCase) ? Maker(maker, line[6..]) : "";
+            }
+            else if (line.Length > 0 && line[0] is not ('\t' or '#'))
+            {
+                break;
+            }
+            else if (line.StartsWith($"\t{card}  ", StringComparison.OrdinalIgnoreCase))
+            {
+                // What people call it is in brackets, after the name of the chip.
+                var (from, to) = (line.IndexOf('[', StringComparison.Ordinal), line.LastIndexOf(']'));
+                return $"{name} {(from > 0 && to > from ? line[(from + 1)..to] : line[7..])}";
+            }
+        }
+
+        return name;
+    }
+
+    private static string Maker(string id, string name) => id switch { "10de" => "NVIDIA", "1002" => "AMD", "8086" => "Intel", _ => name.Trim() };
+
+    public override long GraphicsMemory => Cards.Select(c => Number(c + "/mem_info_vram_total")).DefaultIfEmpty().Max();
+
+    public override long GraphicsMemoryUsed() => Cards.OrderByDescending(c => Number(c + "/mem_info_vram_total")).Select(c => Number(c + "/mem_info_vram_used")).FirstOrDefault();
+
+    public override int? GraphicsLoad() => Cards.Select(c => Text(c + "/gpu_busy_percent")).Where(t => t.Length > 0).Select(t => (int?)int.Parse(t, CultureInfo.InvariantCulture)).Max();
+
+    public override string GraphicsDriver => Text("sys/module/nvidia/version") is { Length: > 0 } version ? "nvidia " + version
+        : string.Join(" and ", Cards.Select(c => Of(Pairs(Lines(c + "/uevent"), '='), "DRIVER")).Where(d => d.Length > 0 && !d.StartsWith("faux", StringComparison.Ordinal)).Distinct());
+
+    // ---- Memory and drives.
+
+    public override (long Total, long Free) Memory()
+    {
+        var known = Pairs(Lines("proc/meminfo"), ':');
+        return (Kilobytes(known, "MemTotal"), Kilobytes(known, "MemAvailable"));
+    }
+
+    public override (long Total, long Used) Swap()
+    {
+        var known = Pairs(Lines("proc/meminfo"), ':');
+        return (Kilobytes(known, "SwapTotal"), Kilobytes(known, "SwapTotal") - Kilobytes(known, "SwapFree"));
+    }
+
+    private static long Kilobytes(Dictionary<string, string> known, string name) =>
+        long.TryParse(Of(known, name).Split(' ')[0], CultureInfo.InvariantCulture, out var size) ? size * 1024 : 0;
+
+    /// <summary>Only root may read this, on most computers.</summary>
+    private Firmware Table => _table ??= SystemInfo.Firmware.Read(Bytes("sys/firmware/dmi/tables/DMI"));
+
+    public override string MemoryKind => Table.MemoryKind;
+
+    public override (int Used, int Slots) MemoryModules => (Table.Modules, Table.Slots);
+
+    public override IReadOnlyList<Disk> Disks()
+    {
+        var found = new List<Disk>();
+        foreach (var disk in Folders("sys/block"))
+        {
+            // Those without a model aren't things: files used as drives, parts of others, and the like.
+            var name = disk[(disk.LastIndexOf('/') + 1)..];
+            if (Text(disk + "/device/model") is { Length: > 0 } model && !name.StartsWith("sr", StringComparison.Ordinal) && Number(disk + "/size") is > 0 and var size)
+            {
+                var kind = name.StartsWith("nvme", StringComparison.Ordinal) ? "NVMe SSD" : Text(disk + "/queue/rotational") == "1" ? "hard drive" : name.StartsWith("mmc", StringComparison.Ordinal) ? "memory card" : "SSD";
+
+                // The size is in blocks of 512 bytes, whatever those of the drive are.
+                found.Add(new(model, size * 512, kind));
+            }
+        }
+
+        return found;
+    }
+
+    public override IReadOnlyList<string> Places()
+    {
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var mount in Lines("proc/mounts").Select(l => l.Split(' ')).Where(m => m.Length > 2))
+        {
+            // One drive can be in several places. The shortest is the one that people know.
+            var (device, place) = (mount[0], mount[1].Replace("\\040", " ", StringComparison.Ordinal));
+            if (device.StartsWith("/dev/", StringComparison.Ordinal) && !device.StartsWith("/dev/loop", StringComparison.Ordinal) && mount[2] is not ("squashfs" or "iso9660")
+                && (!found.TryGetValue(device, out var before) || place.Length < before.Length))
+            {
+                found[device] = place;
+            }
+        }
+
+        return found.Count == 0 ? ["/"] : [.. found.Values.Order(StringComparer.Ordinal)];
+    }
+
+    // ---- Screens and the desktop.
+
+    private IEnumerable<(string Folder, ScreenFacts? Facts)> Connected() => Folders("sys/class/drm").Where(o => Text(o + "/status") == "connected" && Text(o + "/enabled") != "disabled")
+        .Select(o => (o, ScreenFacts.Read(Bytes(o + "/edid"))));
+
+    public override IReadOnlyList<string> Screens() => [.. Connected().Select(s => s.Facts is { Width: > 0 } facts
+        ? $"{facts.Width}x{facts.Height}{(facts.Rate > 1 ? $" at {facts.Rate} Hz" : "")}" : Text(s.Folder + "/modes").Split('\n')[0]).Where(s => s.Length > 0)];
+
+    public override IReadOnlyList<string> Monitors() => [.. Connected().Select(s => s.Facts?.ToString() ?? "").Where(s => s.Length > 0)];
+
+    private string Setting(string where, string name) => ask("gsettings", ["get", where, name]).Trim().Trim('\'');
+
+    public override string Theme() => Setting("org.gnome.desktop.interface", "color-scheme") switch
+    {
+        "prefer-dark" => "dark",
+        "prefer-light" => "light",
+        "default" => Setting("org.gnome.desktop.interface", "gtk-theme").Contains("dark", StringComparison.OrdinalIgnoreCase) ? "dark" : "light",
+        _ => "",
+    };
+
+    public override string Contrast() => Setting("org.gnome.desktop.a11y.interface", "high-contrast") == "true" ? "on" : "";
+
+    public override string Scale() => double.TryParse(Setting("org.gnome.desktop.interface", "text-scaling-factor"), CultureInfo.InvariantCulture, out var scale) && scale > 0 ? $"{Math.Round(scale * 100)}%" : "";
+
+    public override string Desktop
+    {
+        get
+        {
+            var name = (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").Split(':')[^1];
+            var kind = Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") switch { "wayland" => "Wayland", "x11" => "X11", _ => "" };
+            return name.Length > 0 && kind.Length > 0 ? $"{name} on {kind}" : name + kind;
+        }
+    }
+
+    public override string Audio() => Sound("sink");
+
+    public override string Microphone() => Sound("source");
+
+    /// <summary>The name that people know of the one that is used, from the list of all.</summary>
+    private string Sound(string kind)
+    {
+        var used = ask("pactl", ["get-default-" + kind]).Trim();
+        if (used.Length == 0 || used.EndsWith(".monitor", StringComparison.Ordinal))
+        {
+            return "";
+        }
+
+        var isIt = false;
+        foreach (var line in ask("pactl", ["list", kind + "s"]).Split('\n').Select(l => l.Trim()))
+        {
+            if (line.StartsWith("Name: ", StringComparison.Ordinal))
+            {
+                isIt = line[6..] == used;
+            }
+            else if (isIt && line.StartsWith("Description: ", StringComparison.Ordinal))
+            {
+                return line[13..];
+            }
+        }
+
+        return "";
+    }
+
+    // ---- Power.
+
+    public override Battery? Battery()
+    {
+        var all = Folders("sys/class/power_supply").ToList();
+
+        // That of a mouse or headset has the scope Device.
+        if (all.Find(b => Text(b + "/type") == "Battery" && Text(b + "/scope") != "Device" && Text(b + "/capacity").Length > 0) is not { } battery)
+        {
+            return null;
+        }
+
+        var status = Text(battery + "/status");
+
+        // Some count in energy, and some in charge.
+        var (now, full, whole, flow) = Number(battery + "/energy_full") > 0
+            ? (Number(battery + "/energy_now"), Number(battery + "/energy_full"), Number(battery + "/energy_full_design"), Number(battery + "/power_now"))
+            : (Number(battery + "/charge_now"), Number(battery + "/charge_full"), Number(battery + "/charge_full_design"), Number(battery + "/current_now"));
+        return new((int)Number(battery + "/capacity"), status == "Charging", all.Any(m => Text(m + "/type") != "Battery" && Text(m + "/online") == "1"))
+        {
+            Left = status == "Discharging" && now > 0 && flow > 0 ? TimeSpan.FromHours((double)now / flow) : null,
+            Health = full > 0 && whole > 0 ? (int)Math.Min(100, full * 100 / whole) : null,
+            Cycles = Number(battery + "/cycle_count") is > 0 and var cycles ? (int)cycles : null,
+        };
+    }
+
+    public override string PowerPlan() => Text("sys/firmware/acpi/platform_profile") is { Length: > 0 } plan ? plan.Replace('-', ' ') : "";
+
+    // ---- What is installed.
+
+    public override string Packages()
+    {
+        (int Count, string With)[] all =
+        [
+            (Folders("var/lib/pacman/local").Count(), "pacman"),
+            (Lines("var/lib/dpkg/status").Count(l => l == "Status: install ok installed"), "dpkg"),
+            (Directory.Exists(Path.Combine(root, "usr/lib/sysimage/rpm")) ? ask("rpm", ["-qa"]).Split('\n', StringSplitOptions.RemoveEmptyEntries).Length : 0, "rpm"),
+            (Folders("var/lib/flatpak/app").Count(), "Flatpak"),
+        ];
+        return string.Join(", ", all.Where(a => a.Count > 0).Select(a => $"{a.Count} ({a.With})"));
+    }
+
+    public override bool IsWireless(string network) => Directory.Exists(Path.Combine(root, "sys/class/net", network, "wireless"));
+
+    // ---- Reading.
+
+    /// <summary>Runs one of the desktop's commands, which gets a moment and no more.</summary>
+    internal static string Run(string command, string[] words)
+    {
+        try
+        {
+            var start = new global::System.Diagnostics.ProcessStartInfo(command, words) { RedirectStandardOutput = true, RedirectStandardError = true };
+
+            // In words that can be looked for.
+            start.Environment["LC_ALL"] = "C.UTF-8";
+            using var process = global::System.Diagnostics.Process.Start(start)!;
+            process.ErrorDataReceived += static (_, _) => { };
+            process.BeginErrorReadLine();
+            var text = process.StandardOutput.ReadToEndAsync();
+            if (text.Wait(TimeSpan.FromSeconds(2)))
+            {
+                return process.WaitForExit(500) && process.ExitCode == 0 ? text.Result : "";
+            }
+
+            process.Kill();
+            return "";
+        }
+        catch (Exception e) when (e is global::System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            // Not every computer has it.
+            return "";
+        }
+    }
+
+    private static string Of(Dictionary<string, string> known, string name) => known.GetValueOrDefault(name, "");
+
+    private static string After(string line, char mark) => line[(line.IndexOf(mark, StringComparison.Ordinal) + 1)..].Trim().Trim('"');
+
+    /// <summary>The first of each name, since a processor's part comes once for every thread.</summary>
+    private static Dictionary<string, string> Pairs(IEnumerable<string> lines, char mark)
+    {
+        var known = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in lines.Where(l => l.Contains(mark, StringComparison.Ordinal)))
+        {
+            known.TryAdd(line[..line.IndexOf(mark, StringComparison.Ordinal)].Trim(), After(line, mark));
+        }
+
+        return known;
+    }
+
+    private static string[] Lines(string root, string file)
+    {
+        try
+        {
+            return File.ReadAllLines(Path.Combine(root, file));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private string[] Lines(string file) => Lines(root, file);
+
+    private string Text(string file) => string.Join('\n', Lines(file)).Trim(' ', '\n', '\0');
+
+    private long Number(string file) => long.TryParse(Text(file), CultureInfo.InvariantCulture, out var number) ? number : 0;
+
+    private byte[] Bytes(string file)
+    {
+        try
+        {
+            return File.ReadAllBytes(Path.Combine(root, file));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>What is in a folder, in order, as paths to go on with.</summary>
+    private IEnumerable<string> Folders(string folder)
+    {
+        try
+        {
+            return [.. Directory.EnumerateDirectories(Path.Combine(root, folder)).Select(d => $"{folder}/{Path.GetFileName(d)}").Order(StringComparer.Ordinal)];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+}
