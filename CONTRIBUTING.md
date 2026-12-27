@@ -5,7 +5,7 @@ You need the .NET 11 SDK. After cloning, run `scripts/setup-dev.sh` once (on Win
 - **A plugin** is a folder in `plugins` with a project, a class that is an `IPlugin`, and a `package.json` with its version, what it does, its author and its license. Add the project to `applecat-plugins.slnx`.
 - **`dev`** is where work happens. **`main`** is stable and only takes merges from `dev`, when `scripts/check.sh` passes.
 - **Commits** are [Conventional Commits](https://www.conventionalcommits.org), with a first line of 72 characters at most, such as `feat(NowPlaying): tell the genre`.
-- **What people would notice** gets a line in `CHANGELOG.md` and a new version in `package.json`.
+- **What people would notice** gets a line in `CHANGELOG.md` and a new version in `package.json`, with a line for people who use it in `changes`.
 - **Variables** can be asked for by any thread, and have to be quick.
 - **Nothing private** goes into what a command says unless the user puts it in the format.
 - **The license** is the GNU General Public License, version 3 or later. `scripts/headers.sh --add` writes its notice into new files.

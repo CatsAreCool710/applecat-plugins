@@ -28,6 +28,10 @@ namespace SystemInfo;
 public sealed partial class SystemInfoPlugin : IPlugin
 {
     private const string Usual = "$sysname $sysrelease[ $sysedition][ $sysversion] ($sysbuild, $sysarch)[, $cpu], $cores threads[, $gpu][, $memory memory][, $storage][, up $uptime]";
+    private const string Everything = "$sysname $sysrelease[ $sysedition][ $sysversion] ($sysbuild, $sysarch)[, computer $model][, main board $board][, firmware $bios]"
+        + "[, $cpu], $cores threads[, $cpuspeed][, $cpuload busy][, $gpu][, $gpumemory graphics memory][, graphics driver $gpudriver]"
+        + "[, $memory memory][, $memoryused in use][, $memoryload][, $memoryfree free][, storage $storage][, screens $screens][, scale $scale][, $theme theme][, sound $audio]"
+        + "[, battery $battery][, $batterytime left][, up $uptime][, on since $started][, $processes processes][, .NET $dotnet][, AppleCat uses $appmemory]";
     private Func<string> _sizes = static () => "GB";
     private Func<string> _units = static () => "auto";
     private Func<string> _decimals = static () => "0";
@@ -46,6 +50,9 @@ public sealed partial class SystemInfoPlugin : IPlugin
                 ("Usual", Usual),
                 ("Short", "[$cpu][, $memory memory][, $gpu]"),
                 ("Memory and storage", "[$memoryused of $memory memory in use][, storage $storage]"),
+                ("Everything", Everything),
+                ("Everything, with what says something about you, such as your screen reader and private address", Everything
+                    + "[, screen reader $screenreader][, contrast theme $contrast][, online by $connection][, traffic $traffic][, computer name $computername][, private address $privateaddress]"),
                 ("Only Windows and the time since restart", "[$sysname $sysrelease][, up $uptime]"),
             ],
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $cpu, $memory memory" : null,

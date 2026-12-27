@@ -44,6 +44,9 @@ public sealed class PluginTests : IDisposable
         var package = ExtensionPackage.Open(file);
         Assert.Null(t.App.Extensions.Install(package, loads: true));
         Assert.True(package.Info is { Version.Length: > 0, About.Length: > 0, Author.Length: > 0, License: "GPL-3.0-or-later" });
+
+        // People read what is new before they update.
+        Assert.Equal(package.Info.Version, package.Info.Changes[0].Version);
         return t.App.Extensions.Find(name)!;
     }
 
@@ -112,6 +115,22 @@ public sealed class PluginTests : IDisposable
             (SystemInfoPlugin.Size(Drive, "GB", 0), SystemInfoPlugin.Size(Drive, "GB1000", 0), SystemInfoPlugin.Size(Drive, "GiB", 2), SystemInfoPlugin.Size(Drive, "GB", 0, "G"),
                 SystemInfoPlugin.Size(512L << 20, "GB", 0), SystemInfoPlugin.Size(512L << 20, "GB", 1, "G"), SystemInfoPlugin.Size(Bytes, "GB", 2, "T")));
     }
+
+    [Fact]
+    public void Everything_is_in_the_presets_for_everything() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var it = Install(t, typeof(SystemInfoPlugin));
+        Assert.True(await Type(t, "/sysinfo list"));
+        var personal = t.Network.Server.Lines.Where(l => l.Text.EndsWith("(says something about you)", StringComparison.Ordinal)).Select(l => l.Text.Split(',')[0]).ToHashSet();
+        Assert.NotEmpty(personal);
+        HashSet<string> Used(int preset) => [.. System.Text.RegularExpressions.Regex.Matches(it.OwnSettings[0].Presets.Where(p => p.Name.StartsWith("Everything", StringComparison.Ordinal)).ElementAt(preset).Value, @"\$(\w+)").Select(m => m.Groups[1].Value)];
+
+        // The main screen is among all of them.
+        var all = it.Variables.Select(v => v.Name).Where(n => n != "screen").ToHashSet();
+        Assert.True(all.SetEquals(Used(1)), string.Join(' ', all.Except(Used(1))));
+        Assert.True(all.Except(personal).ToHashSet().SetEquals(Used(0)));
+    });
 
     [Fact]
     public void Presets_only_use_variables_that_there_are() => OneThread.Run(async () =>
