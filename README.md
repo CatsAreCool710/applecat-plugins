@@ -1,6 +1,6 @@
 # Plugins for AppleCat
 
-Plugins for [AppleCat](../applecat.windows), an IRC client. Each comes as one file that ends in `.applecat`. Press Enter on it in File Explorer: AppleCat shows what it is, who made it and its license, and asks before installing it. `/plugin install FILE` does the same without asking.
+Plugins for [AppleCat](https://github.com/CatsAreCool710/applecat.windows), an IRC client. Each comes as one file that ends in `.applecat`. Press Enter on it in File Explorer: AppleCat shows what it is, who made it and its license, and asks before installing it. `/plugin install FILE` does the same without asking.
 
 Once a plugin is loaded, its settings have a page of their own in AppleCat's settings.
 
@@ -43,6 +43,12 @@ scripts/pack.sh
 ```
 
 The packages are then in `artifacts/packages`. `scripts/check.sh` runs every check and test. How plugins are written is in [AppleCat's guide](applecat.core/docs/scripting.md).
+
+## How these plugins are made
+
+Much of the code and text of these plugins is written with AI coding tools, mainly Claude, directed by their maintainer, a programmer who uses a screen reader every day and decides what goes in and how they work. Changes are built and tested automatically before they are committed.
+
+Even so, AI can get things wrong in ways that aren't obvious. If something is off, please [report it](https://github.com/CatsAreCool710/applecat-plugins/issues). If software made with AI isn't for you, that's completely fine, and no hard feelings: there are plenty of other good IRC clients.
 
 ## License
 

@@ -9,3 +9,5 @@ You need the .NET 11 SDK. After cloning, run `scripts/setup-dev.sh` once (on Win
 - **Variables** can be asked for by any thread, and have to be quick.
 - **Nothing private** goes into what a command says unless the user puts it in the format.
 - **The license** is the GNU General Public License, version 3 or later. `scripts/headers.sh --add` writes its notice into new files.
+
+To keep builds from taking the whole processor, `git config applecat.jobs 4` lets the scripts use four at a time.

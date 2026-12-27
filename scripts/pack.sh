@@ -21,23 +21,22 @@
 set -eu
 cd "$(dirname "$0")/.."
 export MSBUILDDISABLENODEREUSE=1
-quiet="-maxcpucount:4 -p:UseSharedCompilation=false -verbosity:quiet -nologo"
+jobs=${APPLECAT_JOBS:-$(git config --get applecat.jobs || true)}
+quiet="${jobs:+-maxcpucount:$jobs} -p:UseSharedCompilation=false -verbosity:quiet -nologo"
 
-rm -rf artifacts/plugins artifacts/packages artifacts/pack
+rm -rf artifacts
+tool=applecat.core/tools/AppleCat.Pack
 # shellcheck disable=SC2086 # Several options.
-dotnet publish applecat.core/tools/AppleCat.Pack --configuration Release --output artifacts/pack $quiet
+dotnet build $tool --configuration Release $quiet
 for plugin in plugins/*/*.csproj; do
     name=$(basename "$plugin" .csproj)
     # shellcheck disable=SC2086
-    dotnet publish "$plugin" --configuration Release --output "artifacts/plugins/$name" $quiet
-    (
-        cd "artifacts/plugins/$name"
-        # What AppleCat has already, and what only helps while writing a plugin.
-        find . -type f | while read -r file; do
-            [ ! -e "../../pack/$file" ] || rm "$file"
-        done
-        rm -f Microsoft.Windows.SDK.NET.dll WinRT.Runtime.dll ./*.pdb ./*.xml
-        find . -type d -empty -delete
-    )
+    dotnet publish "$plugin" --configuration Release --output "artifacts/plugins/$name" -p:DebugType=none $quiet
+    # What AppleCat has already, which is what the tool has too.
+    find "artifacts/plugins/$name" -type f -name '*.dll' | while read -r file; do
+        [ ! -e "$tool/bin/Release/net11.0/$(basename "$file")" ] || rm "$file"
+    done
+    rm -f "artifacts/plugins/$name/Microsoft.Windows.SDK.NET.dll" "artifacts/plugins/$name/WinRT.Runtime.dll"
 done
-dotnet artifacts/pack/AppleCat.Pack.dll artifacts/packages artifacts/plugins/*
+dotnet run --project $tool --configuration Release --no-build -- artifacts/packages artifacts/plugins/*
+rm -r artifacts/plugins

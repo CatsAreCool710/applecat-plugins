@@ -1,0 +1,4 @@
+<Project>
+  <!-- Leaves out what is for other systems, as the core does. -->
+  <Import Project="applecat.core/Directory.Build.targets" />
+</Project>
