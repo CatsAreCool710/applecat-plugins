@@ -1,0 +1,109 @@
+// Plugins for AppleCat
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+namespace AiUsage;
+
+/// <summary>
+/// Reads what was added to the files of a folder since the last time. They can be hundreds of
+/// megabytes, and grow while the tool works. Only whole lines are handed on, and none that is longer
+/// than any with numbers in it can be.
+/// </summary>
+internal sealed class NewLines(string folder)
+{
+    private const int Longest = 64 << 20;
+    private readonly Dictionary<string, long> _read = new(StringComparer.OrdinalIgnoreCase);
+
+    public delegate void Reader(string file, ReadOnlyMemory<byte> line);
+
+    /// <summary>Reads the files that changed since a time, oldest first, and always the newest one.</summary>
+    /// <param name="restarted">Called for a file that is read from its beginning again, since it got shorter.</param>
+    public void Read(DateTimeOffset since, DateTimeOffset oldest, Reader reader, Action<string> restarted)
+    {
+        List<FileInfo> files;
+        try
+        {
+            files = [.. new DirectoryInfo(folder).EnumerateFiles("*.jsonl", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })];
+
+            // What a folder says of a file that a program still has open can be old.
+            files.ForEach(f => f.Refresh());
+            files = [.. files.Where(f => f.LastWriteTimeUtc >= oldest.UtcDateTime).OrderBy(f => f.LastWriteTimeUtc)];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The tool isn't on this computer, or keeps them for itself.
+            return;
+        }
+
+        foreach (var file in files.Where((f, at) => f.LastWriteTimeUtc >= since.UtcDateTime || at == files.Count - 1))
+        {
+            try
+            {
+                var from = _read.GetValueOrDefault(file.FullName);
+                using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (stream.Length < from)
+                {
+                    from = 0;
+                    restarted(file.FullName);
+                }
+
+                _read[file.FullName] = from + Read(stream, from, line => reader(file.FullName, line));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // It is there the next time, or gone.
+            }
+        }
+    }
+
+    /// <summary>Returns how much was read, up to the end of the last whole line.</summary>
+    private static long Read(FileStream stream, long from, Action<ReadOnlyMemory<byte>> reader)
+    {
+        stream.Position = from;
+        var buffer = new byte[1 << 20];
+        var (held, done) = (0, 0L);
+        var isTooLong = false;
+        while (stream.Read(buffer, held, buffer.Length - held) is > 0 and var count)
+        {
+            // What was held has no end of a line in it.
+            var (start, end) = (0, held + count);
+            for (var at = held; Array.IndexOf(buffer, (byte)'\n', at, end - at) is >= 0 and var stop; at = start)
+            {
+                if (!isTooLong)
+                {
+                    reader(buffer.AsMemory(start, stop - start));
+                }
+
+                (start, isTooLong) = (stop + 1, false);
+            }
+
+            done += start;
+            held = end - start;
+            Buffer.BlockCopy(buffer, start, buffer, 0, held);
+            if (held >= Longest)
+            {
+                // The rest of it is passed over as well.
+                (done, held, isTooLong) = (done + held, 0, true);
+            }
+            else if (held == buffer.Length)
+            {
+                Array.Resize(ref buffer, buffer.Length * 2);
+            }
+        }
+
+        return done;
+    }
+}

@@ -6,6 +6,7 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Added
 
+- AiUsage 1.0.0: `/aiusage` tells others how much you have used Claude Code or Codex, and can announce it while you work.
 - BrowserExtras 1.0.0: `/www` tells others the page that is open in your browser, and `/pages` lists the open tabs to tell about or copy one.
 - NowPlaying 1.5.0: names the site that plays, such as YouTube or Netflix, and sites that are installed as an app. It is in the Extras menu too.
 - MediaControl 1.1.0: Stop, Louder and Quieter in its menu.
