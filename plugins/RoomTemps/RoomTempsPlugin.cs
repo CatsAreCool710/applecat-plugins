@@ -168,9 +168,24 @@ public sealed partial class RoomTempsPlugin : IPlugin
         Among("coldest", "the coldest of several rooms, such as 19°C in Kitchen", rooms => rooms.Count > 1 && rooms.MinBy(r => r.Temperature) is { } room ? $"{Degrees(room, room.Temperature)} in {room.Name}" : "");
         Among("warmest", "the warmest of several rooms", rooms => rooms.Count > 1 && rooms.MaxBy(r => r.Temperature) is { } room ? $"{Degrees(room, room.Temperature)} in {room.Name}" : "");
 
+        applecat.OfferStatus("Room temperatures", "$temps", TimeSpan.FromMinutes(1), async fill =>
+        {
+            // Sensibo is asked no more often than the variables need it.
+            if (_key.IsThere)
+            {
+                await ReadAsync(applecat, _readEvery);
+            }
+
+            return _known.Count == 0 ? null : fill();
+        },
+        [
+            ("Temperatures", "$temps"),
+            ("Temperatures and humidity", "$climates"),
+            ("The average", "$average[ in $count rooms]"),
+        ]);
         applecat.AddCommand(
             "roomtemp", "[room, list, auto on, auto off, auto list, signin, signout, or settings] [-me]",
-            "Tells this conversation how warm your rooms are, from your Sensibo controllers. With -me, only you hear it. auto announces it here, list shows all that is known about every room, and signin opens the page of Sensibo where you get the key that it needs, and signout deletes that key here",
+            "Tells this conversation how warm your rooms are, from your Sensibo controllers. With -me, only you get it. auto announces it here, list shows all that is known about every room, and signin opens the page of Sensibo where you get the key that it needs, and signout deletes that key here",
             c => RunAsync(c, applecat, format),
             (_, words) => words.Count == 1 ? [.. _known.Where(r => !IsHidden(r)).Select(r => r.Name), "list", "auto", "settings", "-me"]
                 : words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? ["on", "off", "list"] : ["-me"]);

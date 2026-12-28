@@ -281,6 +281,25 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public void The_status_bar_shows_what_the_user_turned_on() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        Install(t, typeof(SystemInfoPlugin));
+        t.App.Tick();
+        Assert.Empty(t.App.Extensions.StatusTexts);
+
+        Assert.True(await Type(t, "/set SystemInfo.statusbar_format [$cores threads][, $nothing]"));
+        Assert.True(await Type(t, "/set SystemInfo.statusbar on"));
+        for (var i = 0; i < 100 && t.App.Extensions.StatusTexts.Count == 0; i++)
+        {
+            t.App.Tick();
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        Assert.StartsWith($"{Environment.ProcessorCount} threads", Assert.Single(t.App.Extensions.StatusTexts), StringComparison.Ordinal);
+    });
+
+    [Fact]
     public void Short_commands_tell_what_is_asked_for_most() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));

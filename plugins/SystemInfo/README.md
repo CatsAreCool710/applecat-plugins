@@ -6,7 +6,7 @@
 - Some parts say something about you, such as your screen reader or the name of the computer. The list marks them, and none of them is in what it says at first.
 - `/sysinfo settings` opens its settings.
 
-For what is asked for most there are short commands. With `-me` after them, only you hear the answer:
+For what is asked for most there are short commands. With `-me` after them, only you get the answer:
 
 - `/netstats`: how much the network received and sent since the computer was started, for each of Ethernet, Wi-Fi and the like, and how fast it does now. `/netstats applecat` tells how much of it was IRC, and shows only you how much each network took.
 - `/appstats`: how long AppleCat has been open, how often it was opened, and what it used.
@@ -29,6 +29,10 @@ For what is asked for most there are short commands. With `-me` after them, only
   - What says something about you: `$sysinfo.screenreader`, `$sysinfo.contrast`, `$sysinfo.language`, `$sysinfo.connection`, `$sysinfo.networkadapter`, `$sysinfo.traffic`, `$sysinfo.adaptertraffic`, `$sysinfo.apptraffic`, `$sysinfo.applines`, `$sysinfo.appruns`, `$sysinfo.appruntime`, `$sysinfo.received`, `$sysinfo.sent`, `$sysinfo.bandwidth`, `$sysinfo.download`, `$sysinfo.upload`, `$sysinfo.computername`, `$sysinfo.username` and `$sysinfo.privateaddress`.
 
 It works on Windows, Linux and the Mac. What a computer doesn't tell is blank, such as the temperature of the processor on Windows, which only an administrator can read. A Mac of Apple's own processors doesn't tell the speed or temperature of the processor, and its graphics use the memory of the computer. On the Mac, `$sysinfo.packages` counts those of Homebrew, and nothing needs a permission.
+
+## In the status bar
+
+Turn on **How busy this computer is in the status bar** on the tab Status bar of the settings, or under Status bar in the Extras menu. **What the status bar shows** is its format. Say status reads it.
 
 ## Writing a format
 

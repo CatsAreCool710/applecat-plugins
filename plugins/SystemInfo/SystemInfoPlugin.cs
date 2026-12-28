@@ -100,9 +100,18 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             _usage.Keep();
         }, isRepeated: true);
         AddFigures(applecat);
+
+        // Some parts take a moment to measure, and the window shouldn't wait for them.
+        applecat.OfferStatus("How busy this computer is", "[Processor $cpuload][, memory $memoryload]", TimeSpan.FromSeconds(10), static async fill => await Task.Run(fill),
+        [
+            ("Processor and memory", "[Processor $cpuload][, memory $memoryload]"),
+            ("Processor", "[Processor $cpuload]"),
+            ("Memory", "[Memory $memory]"),
+            ("Time since restart", "[Up $uptime]"),
+        ]);
         applecat.AddCommand(
             "sysinfo", "[PART…, list or settings] [-me]",
-            "Tells this conversation about your computer, or only one part, such as cpu. list shows you every part. With -me, only you hear it",
+            "Tells this conversation about your computer, or only one part, such as cpu. list shows you every part. With -me, only you get it",
             c => RunAsync(c, applecat, format),
             (_, words) => _parts.Select(p => p.Name).Concat(words.Count == 1 ? ["list", "settings", "-me"] : ["-me"]));
     }

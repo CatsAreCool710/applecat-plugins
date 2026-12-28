@@ -112,7 +112,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         {
             applecat.AddCommand(
                 name, "[all, auto on, auto off, auto list, list or settings] [-me]",
-                "Tells this conversation what is playing. With -me, only you hear it. auto tells it each new track, auto list says where that is on, all tells every place where it is on, and list shows what every player has open",
+                "Tells this conversation what is playing. With -me, only you get it. auto tells it each new track, auto list says where that is on, all tells every place where it is on, and list shows what every player has open",
                 c => RunAsync(c, applecat, Format),
                 (_, words) => words.Count == 1 ? ["all", "auto", "list", "settings", "-me"] : words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? ["on", "off", "list"] : null);
         }
@@ -122,6 +122,13 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         Offer("hear_playing", "Hear what is playing", "/np -me");
         Offer("tell_playing", "Tell what is playing", "/np");
         applecat.AddTimer(_step, () => Watch(applecat, Format), isRepeated: true);
+        applecat.OfferStatus("What is playing", "$track[ on $player]", _step, StatusAsync,
+        [
+            ("Track and app", "$track[ on $player]"),
+            ("Only the track", "$track"),
+            ("Track and time", "$track[, $progress]"),
+            ("Title and artist", "$title[ by $artist]"),
+        ]);
     }
 
     public void Dispose() => Players.Stop();
@@ -206,6 +213,13 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     }
 
     private static async Task<string> NothingAsync(string text = "Nothing is playing") => await Task.Run(Players.WhyNot) is { Length: > 0 } why ? why : text;
+
+    /// <summary>For the status bar. The players are asked on another thread, so that the window never waits for them.</summary>
+    private async Task<string?> StatusAsync(Func<string> fill)
+    {
+        _announced.Value = Choose(await Task.Run(Players.AskAsync), _ignored(), _paused() == "on", _ignoredTitles(), _preferred());
+        return _announced.Value is null ? null : fill();
+    }
 
     private static bool Answer(CommandCall c, string text, bool isDone)
     {

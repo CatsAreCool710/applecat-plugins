@@ -48,5 +48,6 @@ Where a file is on your computer is never told. Some players only show the name 
 - **Players to ignore, such as Brave, Edge**, and **Titles to ignore, one per line**.
 - **Announce a track once it has played** for some seconds, so that skipping through songs tells nothing.
 - **Announce at most once every** some minutes.
+- **What is playing in the status bar**, on the tab Status bar: off at first. **What the status bar shows** is its format, and Say status reads it.
 
 In its own format, `$track` is enough. In aliases, messages and scripts it is `$np.track`.

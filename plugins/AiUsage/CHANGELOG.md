@@ -1,5 +1,10 @@
 # Changes in AiUsage
 
+## 1.2.0
+
+- Your AI usage can be in the status bar, in a format of your own. Turn it on under Status bar in the Extras menu, or with /set AiUsage.statusbar on
+- With -me, the answer is a line in the message list too, and no longer only spoken
+
 ## 1.1.0
 
 - Its variables are $aiusage.agent, $aiusage.tokens and so on now, and only $tokens in its own format

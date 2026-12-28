@@ -5,6 +5,8 @@
 - Works on the Mac: it asks Apple Music, Spotify, Apple TV, VLC and QuickTime Player, and macOS asks you once for each of them whether AppleCat may. That only happens when you use /np
 - New songs of Apple Music and Spotify are known without that permission
 - On the Mac it knows what Chrome, Brave, Edge and their relatives play when only one of their tabs has a song or video
+- What is playing can be in the status bar, in a format of your own. Turn it on under Status bar in the Extras menu, or with /set NowPlaying.statusbar on
+- With -me, the answer is a line in the message list too, and no longer only spoken
 
 ## 1.6.0
 

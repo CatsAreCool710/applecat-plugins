@@ -29,7 +29,7 @@ Send the source, not a built library. The packages are always built here.
   "about": "What it does, in one sentence.",
   "author": "Ann Example",
   "license": "GPL-3.0-or-later",
-  "needs": "0.1.0, API 2",
+  "needs": "0.1.0, API 4",
   "systems": ["windows"],
   "changes": [
     { "version": "1.0.0", "what": ["The first version"] }

@@ -132,9 +132,20 @@ public sealed class AiUsagePlugin : IPlugin
             applecat.AddVariable(part.Name, part.About, () => Now() is { } usage ? part.Read(usage) : "");
         }
 
+        applecat.OfferStatus("Your AI usage", "$agent[: $usage]", TimeSpan.FromMinutes(1), async fill =>
+        {
+            await ReadAsync(applecat);
+            return Now() is null ? null : fill();
+        },
+        [
+            ("Tool and limits", "$agent[: $usage]"),
+            ("Tool and what is left", "$agent[: $left left]"),
+            ("Tool and context", "$agent[: context $context]"),
+            ("Tool and tokens", "$agent[: $tokens tokens today]"),
+        ]);
         applecat.AddCommand(
             "aiusage", "[codex or claude] [PART…, parts, list, auto on, auto off, auto list, or settings] [-me]",
-            "Tells this conversation how much you have used the AI tool that you work with, or only some parts of it, such as context. With -me, only you hear it. parts shows every part, list shows every tool that you use, and auto announces it here while you work",
+            "Tells this conversation how much you have used the AI tool that you work with, or only some parts of it, such as context. With -me, only you get it. parts shows every part, list shows every tool that you use, and auto announces it here while you work",
             c => RunAsync(c, applecat, format),
             (_, words) => words.Count > 1 && words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? words.Count == 2 ? ["on", "off", "list"] : null
                 : [.. words.Count == 1 ? [.. _agents.Select(a => a.Id), "list", "auto", "settings"] : Array.Empty<string>(), "parts", .. _parts.Select(p => p.Name), "-me"]);

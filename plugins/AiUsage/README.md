@@ -23,6 +23,7 @@ Tells others how much you have used the AI coding tool that you work with. It kn
 - **Count what it read again in the tokens of today**: off at first, since that counts for much less.
 - **Count the helpers that a tool starts by itself**: on at first.
 - **Announce at most once every (minutes)**: 60 at first, and 10 at least.
+- **Your AI usage in the status bar**, on the tab Status bar: off at first. **What the status bar shows** is its format, and Say status reads it. It is only there while a tool is open.
 
 ## Variables
 
