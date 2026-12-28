@@ -41,7 +41,7 @@ In its own formats, `$temps` is enough. In aliases, messages and scripts it is `
 
 All your rooms:
 
-- `$roomtemp.temps`: how warm they are, such as 23.4°C in Bedroom and 21°C in Kitchen
+- `$roomtemp.temps`: how warm they are, such as 23.4°C in Bedroom and 21°C in Kitchen. Rooms with the same are named together, here and in the next four, such as 21°C in Bedroom and Kitchen
 - `$roomtemp.humidities`: how humid they are
 - `$roomtemp.climates`: both
 - `$roomtemp.feels`: how warm they feel

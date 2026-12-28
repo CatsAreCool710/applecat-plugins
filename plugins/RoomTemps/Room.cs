@@ -53,4 +53,15 @@ internal static class Words
 
     /// <summary>Both, such as cooling to 25°C.</summary>
     public static string Of(Conditioner it, string unit) => Target(it, unit) is { Length: > 0 } target ? $"{Mode(it)} to {target}" : Mode(it);
+
+    /// <summary>
+    /// What is so in each room. Rooms with the same are named together, such as cooling to 25°C in
+    /// Attic and Bedroom, and then a comma keeps them apart from the next: , and off in Kitchen.
+    /// </summary>
+    public static string InRooms(IEnumerable<(string Name, string Text)> all)
+    {
+        var groups = all.Where(r => r.Text.Length > 0).GroupBy(r => r.Text, r => r.Name).Select(g => (Text: g.Key, Names: g.ToList())).ToList();
+        var parts = groups.Select(g => $"{g.Text} in {Phrases.Join(g.Names)}").ToList();
+        return parts.Count > 1 && groups.Any(g => g.Names.Count > 1) ? $"{string.Join(", ", parts.Take(parts.Count - 1))}, and {parts[^1]}" : Phrases.Join(parts);
+    }
 }

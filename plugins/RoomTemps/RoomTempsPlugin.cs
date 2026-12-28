@@ -130,7 +130,7 @@ public sealed class RoomTempsPlugin : IPlugin
         One("measured", "when that was measured, such as 2 minutes ago", r => Phrases.Ago(clock.GetUtcNow() - r.At));
 
         void All(string name, string about, Func<Room, string> read) => applecat.AddVariable(name, about,
-            () => Phrases.Join(Told(clock.GetUtcNow()).Select(r => (r.Name, Text: read(r))).Where(r => r.Text.Length > 0).Select(r => $"{r.Text} in {r.Name}")));
+            () => Words.InRooms(Told(clock.GetUtcNow()).Select(r => (r.Name, read(r)))));
         All("temps", "how warm all your rooms are, such as 23.4°C in Bedroom and 21°C in Kitchen. Without a reading from the last half hour, all of these are empty", r => Degrees(r, r.Temperature));
         All("humidities", "how humid all of them are", Humidity);
         All("climates", "how warm and humid all of them are", Climate);

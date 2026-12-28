@@ -93,6 +93,18 @@ public sealed class RoomTempsTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("a:on", "on in a")]
+    [InlineData("a:on b:off", "on in a and off in b")]
+    [InlineData("a:on b:on", "on in a and b")]
+    [InlineData("a:on b:on c:on", "on in a, b and c")]
+    [InlineData("a:on b:off c:on", "on in a and c, and off in b")]
+    [InlineData("a:on b:off c:on d:dry", "on in a and c, off in b, and dry in d")]
+    [InlineData("a:on b: c:on", "on in a and c")]
+    public void Rooms_with_the_same_are_named_together(string rooms, string said) =>
+        Assert.Equal(said, Say.InRooms(rooms.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(r => r.Split(':')).Select(r => (r[0], r[1]))));
+
     [Fact]
     public void What_isnt_known_is_left_out_and_names_cant_break_a_message()
     {
@@ -258,6 +270,18 @@ public sealed class RoomTempsTests : IDisposable
         Assert.True(await Type("/roomtemp list"));
         Assert.Contains(channel.Lines, l => l.Text == "Bedroom: 69.8°F, air conditioning off, never told");
         Assert.True(await Type("/set RoomTemps.unit auto"));
+
+        // Two that cool to the same are told as one, in one room or all.
+        Assert.True(await Type("/set RoomTemps.hidden attic"));
+        await Pass(2);
+        site.Body = All(Pod("Lounge room", "24"), Pod("Bedroom", "21"), Pod("Office", "21", on: "false"));
+        Assert.True(await Type("/set RoomTemps.format /me has $temps[, and the air conditioning is $acs]"));
+        Assert.True(await Type("/roomtemp -me"));
+        Assert.Equal("! me has 21°C in Bedroom and Office, and 24°C in Lounge room, and the air conditioning is cooling to 25°C in Bedroom and Lounge room, and off in Office", t.Listener.Said[^1]);
+        Assert.True(await Type("/roomtemp lounge -me"));
+        Assert.Equal("! me has 24°C in Lounge room, and the air conditioning is cooling to 25°C in Lounge room", t.Listener.Said[^1]);
+        Assert.True(await Type("/set -default RoomTemps.format"));
+        Assert.True(await Type("/set RoomTemps.hidden attic, bedroom"));
 
         // What goes wrong is said to the user alone.
         await Pass(2);
