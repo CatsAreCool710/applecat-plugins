@@ -80,6 +80,10 @@ On Windows it knows every player that works with the media keys. VLC, foobar2000
 
 `$trackurl` only uses what is on this computer. On Windows it has the page that Firefox, Chrome, Brave or Edge plays from, and nothing for Spotify's app, which doesn't tell its link. On Linux, Firefox and Spotify tell theirs, and Chrome and its relatives do with Plasma's browser integration.
 
+## RoomTemps
+
+`/roomtemp` tells others how warm your rooms are, from the Sensibo controllers of your air conditioners. It can announce it. It needs an API key of your Sensibo account. [All about it](plugins/RoomTemps/README.md).
+
 ## SystemInfo
 
 `/sysinfo` tells the conversation about your computer. `/sysinfo -me` tells only you.

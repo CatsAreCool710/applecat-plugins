@@ -244,6 +244,12 @@
           "xunit.v3.runner.common": "[4.0.4]"
         }
       },
+      "aiusage": {
+        "type": "Project",
+        "dependencies": {
+          "AppleCat.Core": "[0.1.0, )"
+        }
+      },
       "applecat.core": {
         "type": "Project",
         "dependencies": {
@@ -264,12 +270,6 @@
         "type": "Project"
       },
       "applecat.pack": {
-        "type": "Project",
-        "dependencies": {
-          "AppleCat.Core": "[0.1.0, )"
-        }
-      },
-      "aiusage": {
         "type": "Project",
         "dependencies": {
           "AppleCat.Core": "[0.1.0, )"
@@ -300,6 +300,12 @@
           "AppleCat.Core": "[0.1.0, )",
           "Tmds.DBus.Protocol": "[0.95.2, )",
           "z440.atl.core": "[8.2.0, )"
+        }
+      },
+      "roomtemps": {
+        "type": "Project",
+        "dependencies": {
+          "AppleCat.Core": "[0.1.0, )"
         }
       },
       "systeminfo": {
@@ -555,6 +561,12 @@
           "xunit.v3.runner.common": "[4.0.4]"
         }
       },
+      "aiusage": {
+        "type": "Project",
+        "dependencies": {
+          "AppleCat.Core": "[0.1.0, )"
+        }
+      },
       "applecat.core": {
         "type": "Project",
         "dependencies": {
@@ -586,12 +598,6 @@
           "AppleCat.Core": "[0.1.0, )"
         }
       },
-      "aiusage": {
-        "type": "Project",
-        "dependencies": {
-          "AppleCat.Core": "[0.1.0, )"
-        }
-      },
       "channelguard": {
         "type": "Project",
         "dependencies": {
@@ -615,6 +621,12 @@
         "dependencies": {
           "AppleCat.Core": "[0.1.0, )",
           "z440.atl.core": "[8.2.0, )"
+        }
+      },
+      "roomtemps": {
+        "type": "Project",
+        "dependencies": {
+          "AppleCat.Core": "[0.1.0, )"
         }
       },
       "systeminfo": {
