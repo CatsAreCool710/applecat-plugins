@@ -27,11 +27,11 @@ namespace SystemInfo;
 public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
 {
     private const string Usual = "$os[ $release][ $edition][ $version] ([$build, ]$arch)[, $cpu], $cores threads[, $gpu][, $memory memory][, $storage][, up $uptime]";
-    private const string Everything = "$os[ $release][ $edition][ $version] ([$build, ]$arch)[, installed $installed][, $packages packages][, computer $model][, main board $board][, firmware $bios][, a $case][, Secure Boot $secureboot][, starts with $bootmode][, TPM $tpm][, a virtual machine of $virtualmachine][, started by $init]"
+    private const string Everything = "$os[ $release][ $edition][ $version] ([$build, ]$arch)[, installed $installed][, packages $packages][, computer $model][, main board $board][, firmware $bios][, a $case][, Secure Boot $secureboot][, starts with $bootmode][, TPM $tpm][, a virtual machine of $virtualmachine][, started by $init]"
         + "[, $cpu][, $physicalcores cores][, $coretypes], $cores threads[, $cpufeatures][, $cpuspeed][, now $cpuspeednow][, socket $cpusocket][, $cpubus times $cpumultiplier][, cache $cpucache][, $cpuload busy][, $cputemp][, load average $loadaverage]"
         + "[, $gpu][, $gpumemory graphics memory][, $gpumemoryused of it in use][, graphics $gpuload busy][, graphics at $gpuspeed][, $gputemp][, $gpupower][, fan at $gpufan][, graphics driver $gpudriver][, neural processor $npu]"
         + "[, $memory memory][, $memorytype][, $memorymodules modules][, made by $memorymaker][, room for $memorymost][, $memoryused in use][, $memoryload][, $memoryfree free][, page file $swap][, $swapused of it in use]"
-        + "[, storage $storage][, by drive $drivespace][, $storagefree free of $storagetotal on all drives][, drives $disks][, now $diskspeed][, disc drive $opticaldrives][, file system $filesystem][, screens $screens][, monitors $monitors][, HDR $hdr][, brightness $brightness][, scale $scale][, $theme theme][, desktop $desktop][, sound $audio][, microphone $microphone][, camera $camera][, mouse $mouse][, game controller $controller][, Bluetooth $bluetooth]"
+        + "[, storage $storage][, $alldrives][, drives $disks][, now $diskspeed][, disc drive $opticaldrives][, file system $filesystem][, screens $screens][, monitors $monitors][, HDR $hdr][, brightness $brightness][, scale $scale][, $theme theme][, desktop $desktop][, sound $audio][, microphone $microphone][, camera $camera][, mouse $mouse][, game controller $controller][, Bluetooth $bluetooth]"
         + "[, battery $battery][, $batterytime left][, battery health $batteryhealth][, charged $batterycycles times][, holds $batterysize][, $batterypower now][, power plan $powerplan][, up $uptime][, longest $uptimerecord][, $processes processes][, $threads threads in all][, $handles handles][, .NET $dotnet][, AppleCat $appversion uses $appmemory][, at most $apppeak][, $appcpu of the processor][, in $terminal][, open for $appuptime]";
 
     /// <summary>A Mac is only offered what it can tell.</summary>
@@ -350,6 +350,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("drivespace", "Space on each drive", "free and total space on each of its drives", () => OnEach(c.Places())),
             new("storagefree", "Free storage", "how much is free on all its drives together", () => Size(Whole().Sum(p => Room(p).Free))),
             new("storagetotal", "All storage", "how much all its drives hold together", () => Size(Whole().Sum(p => Room(p).Total))),
+            new("alldrives", "All drives", "the space on each of its drives and on all together, and nothing when it has only one", AllDrives),
             new("filesystem", "File system", "how files are kept on the system drive, such as NTFS", () => c.Places() is [var first, ..] ? new DriveInfo(first).DriveFormat : ""),
             new("opticaldrives", "Disc drive", "what reads CDs and DVDs", () => string.Join(", ", c.OpticalDrives())),
             new("disks", "Drives", "its drives by name, such as Samsung SSD 990 PRO (1.8 TB, NVMe SSD)", () => string.Join(", ", c.Disks().Select(d => $"{d.Name} ({Size(d.Size)}, {d.Kind})"))),
@@ -384,12 +385,12 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("threads", "Threads of all programs", "how many threads they have together", () => Number(c.Running().Threads)),
             new("handles", "Open handles", "how many files and the like they have open", () => Number(c.Running().Handles)),
             new("dotnet", ".NET", "the version of .NET that AppleCat runs on", () => Environment.Version.ToString()),
-            new("appmemory", "AppleCat's memory", "how much memory AppleCat uses", () => $"{Environment.WorkingSet >> 20} MB"),
+            new("appmemory", "AppleCat's memory", "how much memory AppleCat uses", () => $"{c.OwnMemory() >> 20} MB"),
             new("apppeak", "AppleCat's most memory", "the most memory that AppleCat used since it was opened", () => { using var own = System.Diagnostics.Process.GetCurrentProcess(); return $"{own.PeakWorkingSet64 >> 20} MB"; }),
-            new("appcpu", "AppleCat's processor time", "how long AppleCat kept the processor busy since it was opened", () => Length(Environment.CpuUsage.TotalTime, _times())),
+            new("appcpu", "AppleCat's processor time", "how long AppleCat kept the processor busy since it was opened", () => LengthOrSeconds(Environment.CpuUsage.TotalTime, _times())),
             new("appversion", "AppleCat's version", "the version of AppleCat", () => ChatApp.Version),
             new("terminal", "Terminal", "what AppleCat runs in, when it is the version for a terminal", Terminal),
-            new("appuptime", "AppleCat open for", "how long AppleCat has been open", () => _usage is { } usage ? Length(usage.Now, _times()) : ""),
+            new("appuptime", "AppleCat open for", "how long AppleCat has been open", () => _usage is { } usage ? LengthOrSeconds(usage.Now, _times()) : ""),
             new("appruns", "AppleCat opened", "how often AppleCat was opened, since System info was installed", () => _usage is { } usage ? Phrases.Count(usage.Runs, "time") : "", IsPrivate: true),
             new("appruntime", "AppleCat open in all", "how long AppleCat was open in all, since System info was installed", () => _usage is { } usage ? Length(usage.All, _times()) : "", IsPrivate: true),
             new("apptraffic", "AppleCat's traffic", "how much IRC received and sent since AppleCat was opened", () => Written(AppTraffic()), IsPrivate: true),
@@ -443,6 +444,9 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             + $" {unit}{(sizes == "GiB" ? "iB" : "B")}";
     }
 
+    internal static string LengthOrSeconds(TimeSpan time, string style) => time >= TimeSpan.FromMinutes(1) ? Length(time, style)
+        : style == "words" ? Phrases.Count((int)time.TotalSeconds, "second") : Length(time, "long");
+
     internal static string Length(TimeSpan time, string style)
     {
         (int Count, string Letter, string Word)[] parts = [(time.Days, "d", "day"), (time.Hours, "h", "hour"), (time.Minutes, "m", "minute"), (time.Seconds, "s", "second")];
@@ -478,6 +482,14 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         }
 
         return OnEach(places);
+    }
+
+    /// <summary>With one drive this would only say again what its storage is.</summary>
+    private string AllDrives()
+    {
+        var places = _computer.Places();
+        var rooms = places.Where(p => !_computer.IsWithinAnother(p)).Select(Room).Where(r => r.Total > 0).ToList();
+        return rooms.Count < 2 ? "" : $"by drive {OnEach(places)}, {Size(rooms.Sum(r => r.Free))} free of {Size(rooms.Sum(r => r.Total))} on all drives";
     }
 
     private string OnEach(IReadOnlyList<string> places) =>

@@ -217,6 +217,7 @@ RoomTemps RoomTemps.unit = F
 RoomTemps RoomTemps.unit = auto
 RoomTemps RoomTemps.unit = both
 SystemInfo $sysinfo.adaptertraffic
+SystemInfo $sysinfo.alldrives
 SystemInfo $sysinfo.appcpu
 SystemInfo $sysinfo.applinerate
 SystemInfo $sysinfo.applines

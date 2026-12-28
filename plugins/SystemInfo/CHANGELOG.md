@@ -1,5 +1,11 @@
 # Changes in SystemInfo
 
+## 1.11.0
+
+- Everything tells the space once when there is only one drive. $alldrives has that of each drive and of all together
+- On a Mac, the memory of AppleCat is what Activity Monitor shows, and not also what all programs share
+- Times below a minute are told in seconds, such as how long AppleCat has been open
+
 ## 1.10.0
 
 - Works on the Mac: the system, model, processor, graphics, screens, memory, drives, sound, battery, theme and packages of Homebrew. macOS tells all of it without a permission

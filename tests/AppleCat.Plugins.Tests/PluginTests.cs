@@ -126,6 +126,9 @@ public sealed class PluginTests : IDisposable
         var time = new TimeSpan(days, hours, minutes, seconds);
         Assert.Equal((brief, full, words),
             (SystemInfoPlugin.Length(time, "short"), SystemInfoPlugin.Length(time, "long"), SystemInfoPlugin.Length(time, "words")));
+
+        // How long AppleCat is open is told in seconds at first.
+        Assert.Equal(time.TotalMinutes < 1 ? ("5s", "5 seconds") : (brief, words), (SystemInfoPlugin.LengthOrSeconds(time, "short"), SystemInfoPlugin.LengthOrSeconds(time, "words")));
     }
 
     [Fact]
@@ -545,7 +548,7 @@ public sealed class PluginTests : IDisposable
         }
 
         // Some are part of another that is in it, as the main screen is among all of them.
-        string[] parts = ["screen", "boardmaker", "boardname", "boardversion", "biosmaker", "biosversion", "biosdate", "download", "upload", "received", "sent", "diskread", "diskwrite", "started"];
+        string[] parts = ["screen", "boardmaker", "boardname", "boardversion", "biosmaker", "biosversion", "biosdate", "download", "upload", "received", "sent", "diskread", "diskwrite", "started", "drivespace", "storagefree", "storagetotal"];
         var all = it.Variables.Select(v => v.Name).Except(parts).ToHashSet();
         Assert.True(all.SetEquals(Used(1)), string.Join(' ', all.Except(Used(1))));
         Assert.True(all.Except(personal).ToHashSet().SetEquals(Used(0)));

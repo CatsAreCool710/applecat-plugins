@@ -69,6 +69,7 @@ NowPlaying NowPlaying.statusbar_format
 NowPlaying NowPlaying.video_format
 NowPlaying NowPlaying.watched_sites
 SystemInfo $sysinfo.adaptertraffic
+SystemInfo $sysinfo.alldrives
 SystemInfo $sysinfo.appcpu
 SystemInfo $sysinfo.applinerate
 SystemInfo $sysinfo.applines

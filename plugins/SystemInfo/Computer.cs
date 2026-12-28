@@ -193,6 +193,9 @@ internal abstract class Computer
     public virtual string Hdr() => "";
 
     /// <summary>Of the screen of a laptop, in percent.</summary>
+    /// <summary>What AppleCat uses of the memory, in bytes.</summary>
+    public virtual long OwnMemory() => Environment.WorkingSet;
+
     public virtual int? Brightness() => null;
 
     public virtual IReadOnlyList<string> Cameras() => [];

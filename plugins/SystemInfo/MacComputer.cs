@@ -237,6 +237,13 @@ internal sealed partial class MacComputer(string root, Func<string, string[], st
         };
     }
 
+    /// <summary>The number that Activity Monitor shows. The usual one counts what all programs share too.</summary>
+    public override long OwnMemory()
+    {
+        var usage = new ulong[12];
+        return OperatingSystem.IsMacOS() && proc_pid_rusage(Environment.ProcessId, 0, usage) == 0 ? (long)usage[9] : base.OwnMemory();
+    }
+
     public override string PowerPlan() => Plan().Match(now("pmset", ["-g"])) switch
     {
         { Success: false } => "",
@@ -343,6 +350,11 @@ internal sealed partial class MacComputer(string root, Func<string, string[], st
     [LibraryImport("libSystem.dylib")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     private static partial uint mach_host_self();
+
+    // The first form of what it tells: 16 bytes of an id, and then 10 numbers, of which the eighth is the footprint.
+    [LibraryImport("libSystem.dylib")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    private static partial int proc_pid_rusage(int process, int form, [Out] ulong[] usage);
 
     [LibraryImport("libSystem.dylib")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]

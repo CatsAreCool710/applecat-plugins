@@ -37,7 +37,7 @@ public sealed class RulesTests : IDisposable
         ["BrowserExtras"] = "pages browsers",
         ["NowPlaying"] = "artist title length position playedon players endsat",
         ["RoomTemps"] = "temps humidities names count rooms climate mode target",
-        ["SystemInfo"] = "boardmaker boardname boardversion biosmaker biosversion biosdate screen download upload received sent diskread diskwrite started",
+        ["SystemInfo"] = "drivespace storagefree storagetotal boardmaker boardname boardversion biosmaker biosversion biosdate screen download upload received sent diskread diskwrite started",
     };
 
     public static TheoryData<string> Plugins => [.. Directory.EnumerateDirectories(Path.Combine(_root, "plugins")).Where(d => File.Exists(Path.Combine(d, "package.json"))).Select(d => Path.GetFileName(d)!)];
