@@ -1,5 +1,9 @@
 # Changes in AiUsage
 
+## 1.2.1
+
+- You are told only once when a limit gets full, also when the tool gives a slightly different time for when it starts again
+
 ## 1.2.0
 
 - Your AI usage can be in the status bar, in a format of your own. Turn it on under Status bar in the Extras menu, or with /set AiUsage.statusbar on

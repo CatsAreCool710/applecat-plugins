@@ -38,17 +38,21 @@ internal static class Players
         var found = await Task.WhenAll(sessions.GetSessions().OrderByDescending(s => s.SourceAppUserModelId == current).Select(s => TryAsync(s, volumes)));
         List<IPlayer> all = [.. found.OfType<IPlayer>()];
         all.AddRange(WindowsTitles.Find([.. all.Select(p => p.Now.Player)], takesIdle: true)
-            .Select(f => new WindowPlayer(f.Window, f.Process, WithVolume(WindowPlayer.Complete(f.Its, f.Window), volumes, out var isMuted), isMuted)));
+            .Select(f => new WindowPlayer(f.Window, f.Process, WithVolume(WindowPlayer.Complete(f.Its, f.Window), volumes, out var isMuted, out var mixer), isMuted, mixer)));
         return all;
     }
 
-    private static Playing WithVolume(Playing its, Dictionary<string, (int Volume, bool IsMuted)> volumes, out bool isMuted)
+    private static Playing WithVolume(Playing its, Dictionary<string, (int Volume, bool IsMuted)> volumes, out bool isMuted, out string mixer)
     {
-        // The sound of a site that is installed as an app belongs to its browser.
-        var isKnown = volumes.TryGetValue(its.Player, out var volume) || volumes.TryGetValue(its.Browser, out volume);
+        mixer = MixerName(its, volumes.Keys);
+        var isKnown = volumes.TryGetValue(mixer, out var volume);
         isMuted = isKnown && volume.IsMuted;
         return its with { Volume = isKnown ? volume.Volume : null };
     }
+
+    /// <summary>What a player is called where volumes are, or empty. The sound of a site that is installed as an app belongs to its browser.</summary>
+    internal static string MixerName(Playing its, IEnumerable<string> names) =>
+        names.Contains(its.Player, StringComparer.OrdinalIgnoreCase) ? its.Player : names.Contains(its.Browser, StringComparer.OrdinalIgnoreCase) ? its.Browser : "";
 
     /// <summary>One that is stuck gets a moment, so that the others can still be controlled.</summary>
     private static async Task<IPlayer?> TryAsync(Session session, Dictionary<string, (int Volume, bool IsMuted)> volumes)
@@ -89,11 +93,11 @@ internal static class Players
             Position = position < TimeSpan.Zero ? TimeSpan.Zero : length > TimeSpan.Zero && position > length ? length : position,
             IsShuffled = info.IsShuffleActive == true,
             Repeat = info.AutoRepeatMode switch { MediaPlaybackAutoRepeatMode.Track => "repeat track", MediaPlaybackAutoRepeatMode.List => "repeat all", _ => "" },
-        }, volumes, out var isMuted);
-        return new SessionPlayer(session, info.Controls, time.StartTime, its, isMuted);
+        }, volumes, out var isMuted, out var mixer);
+        return new SessionPlayer(session, info.Controls, time.StartTime, its, isMuted, mixer);
     }
 
-    private sealed class SessionPlayer(Session session, GlobalSystemMediaTransportControlsSessionPlaybackControls can, TimeSpan start, Playing now, bool isMuted) : IPlayer
+    private sealed class SessionPlayer(Session session, GlobalSystemMediaTransportControlsSessionPlaybackControls can, TimeSpan start, Playing now, bool isMuted, string mixer) : IPlayer
     {
         public Playing Now => now;
 
@@ -133,8 +137,8 @@ internal static class Players
                         _ => MediaPlaybackAutoRepeatMode.None,
                     }),
                     Deed.Speed => await session.TryChangePlaybackRateAsync(order.Speed),
-                    Deed.Mute => WindowsVolume.Change(now.Player, null, order.IsOn),
-                    _ => WindowsVolume.Change(now.Player, order.Volume, null),
+                    Deed.Mute => WindowsVolume.Change(mixer, null, order.IsOn),
+                    _ => WindowsVolume.Change(mixer, order.Volume, null),
                 };
             }
             catch (COMException)

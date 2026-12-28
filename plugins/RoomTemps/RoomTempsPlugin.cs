@@ -170,8 +170,8 @@ public sealed partial class RoomTempsPlugin : IPlugin
 
         applecat.OfferStatus("Room temperatures", "$temps", TimeSpan.FromMinutes(1), async fill =>
         {
-            // Sensibo is asked no more often than the variables need it.
-            if (_key.IsThere)
+            // Sensibo is asked no more often than the variables need it, and after trouble not each minute.
+            if (_key.IsThere && (_key.Value != _keyOfKnown || clock.GetUtcNow() - _askedAt >= _lately))
             {
                 await ReadAsync(applecat, _readEvery);
             }

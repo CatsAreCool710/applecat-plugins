@@ -323,6 +323,21 @@ public sealed class AiUsageTests : IDisposable
     public void Models_are_named_as_people_do(string id, string name) => Assert.Equal(name, Words.Model(id));
 
     [Fact]
+    public void A_full_limit_is_told_of_once_until_it_starts_again()
+    {
+        var warned = new Dictionary<(string, string), DateTimeOffset?>();
+        bool Told(double percent, DateTimeOffset? resets) => AiUsagePlugin.IsNews(warned, "codex", new("limit", percent, resets), 80);
+        Assert.False(Told(79, _now));
+        Assert.Equal([true, false, false, false], new[] { 0, 2, -3, 60 }.Select(s => Told(81, _now.AddSeconds(s))));
+        Assert.False(Told(79, _now));
+        Assert.False(Told(82, null));
+        Assert.False(Told(10, _now.AddHours(5)));
+        Assert.True(Told(80, _now.AddHours(5).AddSeconds(1)));
+        warned.Clear();
+        Assert.Equal([true, false, false, true], new[] { 80, 90, 5, 85 }.Select(p => Told(p, null)));
+    }
+
+    [Fact]
     public void Lengths_of_time_are_in_words() => Assert.Equal(["a moment", "1 minute", "59 minutes", "1 hour", "23 hours", "5 days"],
         new[] { 0.5, 1, 59.9, 60, 1439, 7300 }.Select(m => Words.Of(TimeSpan.FromMinutes(m))));
 

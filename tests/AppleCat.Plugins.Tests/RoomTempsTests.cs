@@ -278,6 +278,23 @@ public sealed class RoomTempsTests : IDisposable
     });
 
     [Fact]
+    public void After_trouble_the_site_has_a_rest() => OneThread.Run(async () =>
+    {
+        var site = new Pretended { Trouble = new HttpRequestException("no") };
+        await WithRoomsAsync(site, async (t, channel, clock) =>
+        {
+            Assert.True(await Commands.TypedAsync(t.App, channel, "/set RoomTemps.statusbar on"));
+            await Pass(t, clock, 30);
+            Assert.InRange(site.Asked.Count, 4, 8);
+
+            // It goes on by itself.
+            (site.Trouble, site.Body) = (null, All(Pod("Office", "21")));
+            await Pass(t, clock, 7);
+            Assert.Equal("21°C in Office", Assert.Single(t.App.Extensions.StatusTexts));
+        });
+    });
+
+    [Fact]
     public void The_list_has_what_only_the_user_wants_to_know() => OneThread.Run(async () =>
     {
         var more = Pod("Office", "21").Replace("\"mode\":", "\"fanLevel\":\"medium_low\",\"mode\":", StringComparison.Ordinal);

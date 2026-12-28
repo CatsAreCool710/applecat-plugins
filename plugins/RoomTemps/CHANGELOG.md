@@ -1,5 +1,9 @@
 # Changes in RoomTemps
 
+## 1.1.1
+
+- When Sensibo can't be reached, the status bar asks it again after 5 minutes, and not each minute
+
 ## 1.1.0
 
 - Your room temperatures can be in the status bar, in a format of your own. Turn them on under Status bar in the Extras menu, or with /set RoomTemps.statusbar on

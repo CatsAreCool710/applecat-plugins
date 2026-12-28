@@ -63,8 +63,11 @@ public sealed class AiUsagePlugin : IPlugin
     private Func<string> _helpers = static () => "on";
     private Func<string> _warnAt = static () => "0";
 
-    /// <summary>The limits that the user was told of, until they start again.</summary>
-    private readonly HashSet<(string Tool, string Limit, DateTimeOffset? Resets)> _warned = [];
+    /// <summary>The limits that the user was told of, until they start again, and when that is.</summary>
+    private readonly Dictionary<(string Tool, string Limit), DateTimeOffset?> _warned = [];
+
+    /// <summary>When a limit starts again is told a little differently each time. Only what is further apart is another time.</summary>
+    private static readonly TimeSpan _sameReset = TimeSpan.FromHours(1);
 
     private readonly ExtensionSetting _announcing = new("announce", "Announce your AI usage here while you work", "off") { Kind = ExtensionSettingKind.Switch };
     private readonly ImmutableArray<IAgent> _agents = [Codex.OfUser(), ClaudeCode.OfUser()];
@@ -327,13 +330,32 @@ public sealed class AiUsagePlugin : IPlugin
 
         foreach (var (agent, usage) in _known)
         {
-            foreach (var limit in usage.Limits.Where(l => l.Percent >= most && _warned.Add((agent.Id, l.Name, l.Resets))))
+            foreach (var limit in usage.Limits.Where(l => IsNews(_warned, agent.Id, l, most)))
             {
                 var text = $"{agent.Name}: you have used {Words.Percent(limit.Percent)} of {limit.Name}{(limit.Resets is { } resets ? $". It starts again in {Words.Of(resets - app.Clock.GetUtcNow())}" : "")}";
                 app.Current?.Network.Print(app.Current, LineKind.Info, Levels.ClientCrap, text);
                 app.Announcer.Hint(text);
             }
         }
+    }
+
+    /// <summary>Whether a limit is that full for the first time since it started.</summary>
+    internal static bool IsNews(Dictionary<(string Tool, string Limit), DateTimeOffset?> warned, string tool, Limit limit, int most)
+    {
+        var isKnown = warned.TryGetValue((tool, limit.Name), out var before);
+        if (isKnown && ((before is null && limit.Percent < most) || limit.Resets - before > _sameReset))
+        {
+            // It started again.
+            warned.Remove((tool, limit.Name));
+            isKnown = false;
+        }
+
+        if (isKnown || limit.Percent >= most)
+        {
+            warned[(tool, limit.Name)] = limit.Resets ?? before;
+        }
+
+        return !isKnown && limit.Percent >= most;
     }
 
     private bool List(CommandCall c)

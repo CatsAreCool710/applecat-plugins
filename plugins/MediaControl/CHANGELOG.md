@@ -1,5 +1,9 @@
 # Changes in MediaControl
 
+## 1.2.1
+
+- The volume of a site that is installed as an app can be changed, and not only read
+
 ## 1.2.0
 
 - /media unmute leaves the volume alone when the sound is on already
