@@ -1,5 +1,9 @@
 # Changes in RoomTemps
 
+## 1.2.0
+
+- A preset called Everything for all rooms, and the one for each room has the lowest and highest of today too
+
 ## 1.1.2
 
 - After signing out, or with another key, nothing is told of the rooms any more, also when Sensibo was being asked

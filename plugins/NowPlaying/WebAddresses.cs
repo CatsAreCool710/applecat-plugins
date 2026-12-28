@@ -36,10 +36,11 @@ internal static class WebAddresses
         var path = uri.AbsolutePath;
         var video = path == "/watch" ? Video(uri.Query) : "";
         var host = uri.Host.StartsWith("www.", StringComparison.Ordinal) ? uri.Host[4..] : uri.Host;
-        if (host is "youtube.com" or "m.youtube.com" or "music.youtube.com")
+        if (host is "youtube.com" or "m.youtube.com" or "music.youtube.com" or "youtu.be" or "youtube-nocookie.com")
         {
-            return video.Length > 0 ? host.StartsWith("music", StringComparison.Ordinal) ? $"https://{host}/watch?v={video}" : $"https://youtu.be/{video}"
-                : path.StartsWith("/shorts/", StringComparison.Ordinal) || path.StartsWith("/live/", StringComparison.Ordinal) ? $"https://youtube.com{path}" : "";
+            // Always in the same way, whichever way it was opened, and with nothing after the video.
+            var its = video.Length > 0 ? video : InPath(host, path);
+            return its.Length > 0 ? $"https://{(host.StartsWith("music", StringComparison.Ordinal) ? host : "www.youtube.com")}/watch?v={its}" : "";
         }
 
         if (host == "open.spotify.com")
@@ -52,6 +53,16 @@ internal static class WebAddresses
     }
 
     private static string Video(string query) =>
-        query.TrimStart('?').Split('&').FirstOrDefault(p => p.StartsWith("v=", StringComparison.Ordinal))?[2..] is { } id
-        && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? id : "";
+        query.TrimStart('?').Split('&').FirstOrDefault(p => p.StartsWith("v=", StringComparison.Ordinal))?[2..] is { } id && IsVideo(id) ? id : "";
+
+    /// <summary>The video of a short address, such as youtu.be/ID, a short video, a live one or one inside another page.</summary>
+    private static string InPath(string host, string path) =>
+        path.Split('/', StringSplitOptions.RemoveEmptyEntries) switch
+        {
+            [var id] when host == "youtu.be" && IsVideo(id) => id,
+            ["shorts" or "live" or "embed", var id] when host != "youtu.be" && IsVideo(id) => id,
+            _ => "",
+        };
+
+    private static bool IsVideo(string id) => id.Length > 0 && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 }

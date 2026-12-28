@@ -19,6 +19,6 @@ A page isn't told either when its link has something that could let others in, o
 - what follows reset, session, token, password, invite or the like in the path, such as `/reset/token/EXAMPLE`
 - a long mix of letters and digits, as in a link that was shared with you, in the path or behind the `#`
 
-Ordinary links stay as they are: articles, videos with their time, headings such as `#installation`, and the lines, comments and commits of code. A YouTube video is told without the list that it is in.
+Ordinary links stay as they are: articles, headings such as `#installation`, and the lines, comments and commits of code. A YouTube video is told with nothing after it, neither its time nor the list that it is in.
 
 In its own format, `$title` is enough. In aliases, messages and scripts it is `$www.title`.

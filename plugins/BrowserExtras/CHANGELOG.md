@@ -1,5 +1,10 @@
 # Changes in BrowserExtras
 
+## 1.2.0
+
+- A YouTube video is told as its link and nothing after it, without the time too
+- Presets called Everything, for /www and /pages all
+
 ## 1.1.2
 
 - Links with something like a key anywhere in them, such as in a link to reset a password, an invitation or behind the #, are told to nobody

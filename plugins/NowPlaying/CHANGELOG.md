@@ -1,5 +1,12 @@
 # Changes in NowPlaying
 
+## 1.8.0
+
+- The link of a YouTube video is always https://www.youtube.com/watch?v= and the video, with no time, list or anything else after it. Short videos, live ones and youtu.be links become the same
+- New presets have the link: with the site, or only the track and its link. There are the same for videos
+- The preset Everything has everything now, also the link, what is left, when it will be over, the volume and the comment, and there is one for videos
+- With announcing on and $link in what it says, the link is looked up as soon as a track starts, so that it is still told when you go to another tab before the announcement
+
 ## 1.7.1
 
 - A track whose title is only the name of a file isn't announced by itself, unless you turn on Tell a title that is only the name of a file by itself too. /np tells it as before

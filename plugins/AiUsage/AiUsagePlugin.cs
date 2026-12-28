@@ -48,7 +48,9 @@ public sealed class AiUsagePlugin : IPlugin
         ("The work of today", "/me worked with $agent today[ for $time][ in $chats][, $answers][, $tools]"),
         ("Answers, tokens and what they would cost", "/me is using $agent[, $answers today][, $tokens tokens][, worth $cost]"),
         ("Every tool used today", "/me used $all today"),
-        ("Everything", "/me is using $agent[ $version][ with $model][ at $effort effort][, $usage][, which starts again in $reset][, context $context][, $answers][ and $tokens tokens][ in $time today][, $tools][, worth $cost]"),
+        ("Everything", "/me is using $agent[ $version][ on the plan $plan][ with $model][ at $effort effort][, $usage][, $left left][, the hourly limit starts again in $hoursreset][, the weekly one in $weekreset][, context $context]"
+            + "[, $chattokens tokens in this conversation][, today $tokens tokens][, $read read][, $written written][, $thinking of them thinking][, $repeated read again][, $cached of all reading][, $answers][, $helpers from helpers]"
+            + "[, in $chats][, $time of work][, $tools][, $searches][, conversations made shorter $shortened][, models $models][, worth $cost][, last used $last ago][, all tools today: $all]"),
     ];
 
     /// <summary>Something to tell of a tool.</summary>

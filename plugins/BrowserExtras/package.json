@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "BrowserExtras",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "about": "Adds /www, which tells others the page that is open in your browser, and /pages, which lists the open tabs of Firefox, Chrome, Brave, Edge and the like, to share or copy one. Nothing is asked of any website, and private windows are never told.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
@@ -10,6 +10,13 @@
     "windows"
   ],
   "changes": [
+    {
+      "version": "1.2.0",
+      "what": [
+        "A YouTube video is told as its link and nothing after it, without the time too",
+        "Presets called Everything, for /www and /pages all"
+      ]
+    },
     {
       "version": "1.1.2",
       "what": [

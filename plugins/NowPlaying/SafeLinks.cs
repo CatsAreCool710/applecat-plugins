@@ -71,20 +71,28 @@ internal static partial class SafeLinks
         }
 
         var parts = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
-        if (uri.AbsolutePath == "/watch" && (host.Equals("youtube.com", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase)))
+        var fragment = uri.Fragment;
+        if (IsVideo(host, uri.AbsolutePath))
         {
-            // The list that a video is in can be someone's own.
-            parts = [.. parts.Where(p => Name(p) is "v" or "t" or "start" or "lc")];
+            // Only the video itself. The list that it is in can be someone's own, and the rest says where they are in it.
+            parts = [.. parts.Where(p => Name(p) == "v")];
+            fragment = "";
         }
 
-        if (uri.UserInfo.Length > 0 || Array.Exists(parts, IsSecret) || IsSecretPath(uri.AbsolutePath) || IsSecretFragment(uri.Fragment.TrimStart('#')))
+        if (uri.UserInfo.Length > 0 || Array.Exists(parts, IsSecret) || IsSecretPath(uri.AbsolutePath) || IsSecretFragment(fragment.TrimStart('#')))
         {
             return (null, "Its address has something like a password or a key in it");
         }
 
         var rest = string.Join('&', parts.Where(p => !IsTrace(Name(p))));
-        return ($"{uri.Scheme}://{uri.Authority}{uri.AbsolutePath}{(rest.Length > 0 ? "?" + rest : "")}{uri.Fragment}", "");
+        return ($"{uri.Scheme}://{uri.Authority}{uri.AbsolutePath}{(rest.Length > 0 ? "?" + rest : "")}{fragment}", "");
     }
+
+    /// <summary>Whether it is a video on YouTube, in any of the ways to write that.</summary>
+    private static bool IsVideo(string host, string path) =>
+        host.Equals("youtu.be", StringComparison.OrdinalIgnoreCase)
+        || ((host.Equals("youtube.com", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase))
+            && (path == "/watch" || path.StartsWith("/shorts/", StringComparison.Ordinal) || path.StartsWith("/live/", StringComparison.Ordinal)));
 
     private static string Name(string part) => Uri.UnescapeDataString(part.Split('=')[0]);
 

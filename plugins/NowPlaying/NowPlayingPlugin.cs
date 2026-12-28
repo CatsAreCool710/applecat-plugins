@@ -151,6 +151,15 @@ public sealed class NowPlayingPlugin : IPlugin
         ]);
     }
 
+    /// <summary>
+    /// All that there is to tell, each thing once: the track has the artist and title, the progress has
+    /// the position and length, and the site and player have where it plays.
+    /// </summary>
+    private static string Everything(string doing) =>
+        $"/me is {doing} $track[ ($subtitle)][ from $album][ by $albumartist][, $year][, disc $disc][, track $number][ of $tracks][, composed by $composer][, $genre][, published by $publisher][, $comment]"
+        + "[ ($progress)][, $percent played][, $remaining left][, over at $endsat][, $state][, $type][, $format][, $bitrate][, $samplerate][, $channels][, $bpm beats a minute][ at $speed]"
+        + "[, $shuffle][, $repeat][, $place in the list][, volume $volume][ on $site][ in $player][, open: $players][ $link]";
+
     /// <summary>What /np can say, to begin with. What is in brackets is left out when the player doesn't tell it.</summary>
     private static readonly ImmutableArray<(string Name, string Value)> _presets =
     [
@@ -160,8 +169,10 @@ public sealed class NowPlayingPlugin : IPlugin
         ("Only the track", "/me is listening to $track"),
         ("Track, album and app", "/me is listening to $track[ from $album][ on $player]"),
         ("Track, app and link", "/me is listening to $track[ on $player][ $link]"),
+        ("Track, site and link", "/me is listening to $track[ on $playedon][ $link]"),
+        ("Only the track and link", "$track[ $link]"),
         ("Track, time and app", "/me is listening to $track[ ($progress)][ on $player]"),
-        ("Everything", "/me is listening to $track[ from $album][, $year][, disc $disc][, track $number][ of $tracks][, by $composer][, $genre][ ($progress)][, $format][, $bitrate][, $samplerate][, $channels][ at $speed][, $shuffle][, $repeat][ on $site][ in $player]"),
+        ("Everything", Everything("listening to")),
     ];
 
     private static readonly ImmutableArray<(string Name, string Value)> _videoPresets =
@@ -171,7 +182,10 @@ public sealed class NowPlayingPlugin : IPlugin
         ("Video, site and app", "/me is watching $track[ on $site][ in $player]"),
         ("Only the video", "/me is watching $track"),
         ("Video and link", "/me is watching $track[ $link]"),
+        ("Video, site and link", "/me is watching $track[ on $playedon][ $link]"),
+        ("Only the video and link", "$track[ $link]"),
         ("Video, time and app", "/me is watching $track[ ($progress)][ on $player]"),
+        ("Everything", Everything("watching")),
     ];
 
     private const string Announcing = "Announcing";
@@ -362,11 +376,36 @@ public sealed class NowPlayingPlugin : IPlugin
             return;
         }
 
+        LookAhead(playing, format);
         var due = _watch.See(playing?.Track, applecat.App.Clock.GetUtcNow(), [.. places.Where(p => CanTell(all[p]))], TimeSpan.FromSeconds(int.Parse(_after(), CultureInfo.InvariantCulture)),
             TimeSpan.FromMinutes(int.Parse(_every(), CultureInfo.InvariantCulture)));
         if (due.Count > 0)
         {
             _ = AnnounceAsync(applecat, playing!, [.. due.Select(p => all[p])], format);
+        }
+    }
+
+    private string _lookedAt = "";
+
+    /// <summary>
+    /// Only the tab in front tells its address, and by the time that a track is announced it can be
+    /// another. So it is asked once as the track starts, and what it said is remembered.
+    /// </summary>
+    private void LookAhead(Playing? playing, Func<string> format)
+    {
+        if (playing is null || playing.Track == _lookedAt || playing.Address.Length > 0)
+        {
+            return;
+        }
+
+        _lookedAt = playing.Track;
+        _told.Value = new(playing);
+        var hasLink = format().Contains("link", StringComparison.OrdinalIgnoreCase);
+        _told.Value = null;
+        if (hasLink)
+        {
+            // How it went doesn't matter, since it is asked again when it is told.
+            _ = WaitAsync(Task.Run(() => AskAddress(playing)));
         }
     }
 

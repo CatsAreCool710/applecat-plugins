@@ -85,6 +85,40 @@ public sealed class NowPlayingTests : IDisposable
         Assert.Contains("dance", t.Listener.Said[^1], StringComparison.OrdinalIgnoreCase);
     });
 
+    /// <summary>By the time that a track is announced, another tab can be in front.</summary>
+    [Fact]
+    public void The_link_is_looked_up_as_a_track_starts() => OneThread.Run(async () =>
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"), clock: clock);
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        Apart.Start(t, Plugin(p =>
+        {
+            asked.Enqueue(p.Track);
+            return "https://example.org/song";
+        }));
+        var ann = t.Network.OpenChat("ann");
+        Assert.True(await Commands.TypedAsync(t.App, ann, "/np auto on"));
+        async Task PassAsync()
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                clock.Advance(TimeSpan.FromSeconds(5));
+                t.App.Tick();
+                await Task.Delay(30, TestContext.Current.CancellationToken);
+            }
+        }
+
+        // The usual words have no link.
+        await PassAsync();
+        Assert.Empty(asked);
+        Assert.True(await Commands.TypedAsync(t.App, ann, "/set standin.format /me is listening to $track[ $link]"));
+        _open[0] = new("Other", "Spotify") { Artist = "Ann" };
+        await PassAsync();
+        await t.Until(() => !asked.IsEmpty, "the question");
+        Assert.Equal(["Ann - Other"], asked);
+    });
+
     [Fact]
     public void Only_what_went_out_counts_as_told() => OneThread.Run(async () =>
     {

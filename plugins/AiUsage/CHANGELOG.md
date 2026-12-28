@@ -3,6 +3,7 @@
 ## 1.2.3
 
 - It is only for Windows for now
+- The preset Everything has everything now, such as what is left of your limits, the tokens in detail, your plan and every tool that you used today
 
 ## 1.2.2
 

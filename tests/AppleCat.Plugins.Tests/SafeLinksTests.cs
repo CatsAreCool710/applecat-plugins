@@ -24,7 +24,7 @@ public sealed class SafeLinksTests
 {
     [Theory]
     [InlineData("https://example.org/a?id=5&utm_source=x&fbclid=1#part", "https://example.org/a?id=5#part")]
-    [InlineData("https://www.youtube.com/watch?v=abc&si=me&t=5", "https://www.youtube.com/watch?v=abc&t=5")]
+    [InlineData("https://www.youtube.com/watch?v=abc&si=me&t=5", "https://www.youtube.com/watch?v=abc")]
     [InlineData("https://example.org/reset?token=abc", null)]
     [InlineData("https://example.org/a?session_id=abc", null)]
     [InlineData("https://example.org/a?sessionid=abc", null)]
@@ -48,7 +48,7 @@ public sealed class SafeLinksTests
 
     /// <summary>Links that people send each other every day.</summary>
     [Theory]
-    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s")]
+    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ")]
     [InlineData("https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw")]
     [InlineData("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC")]
     [InlineData("https://en.wikipedia.org/wiki/List_of_cat_breeds#Breeds_of_2026")]
@@ -95,15 +95,27 @@ public sealed class SafeLinksTests
     [InlineData("https://localhost./cats")]
     public void Links_with_a_key_are_told_to_nobody(string address) => Assert.Null(SafeLinks.Clean(address).Address);
 
+    [Theory]
+    [InlineData("https://youtu.be/abc?t=5&si=me", "https://youtu.be/abc")]
+    [InlineData("https://www.youtube.com/shorts/abc?feature=share", "https://www.youtube.com/shorts/abc")]
+    [InlineData("https://www.youtube.com/watch?v=abc&lc=Ugx0123456789abcdef0123456789#t=5", "https://www.youtube.com/watch?v=abc")]
+    [InlineData("https://www.youtube.com/playlist?list=PL1", "https://www.youtube.com/playlist?list=PL1")]
+    [InlineData("https://example.org/watch?v=abc&t=5", "https://example.org/watch?v=abc&t=5")]
+    public void Nothing_follows_a_video(string address, string clean) => Assert.Equal(clean, SafeLinks.Clean(address).Address);
+
     /// <summary>Someone's own list isn't told with the video.</summary>
     [Fact]
-    public void Only_the_video_is_told() => Assert.Equal("https://www.youtube.com/watch?v=abc&t=5", SafeLinks.Clean("https://www.youtube.com/watch?v=abc&list=PL0123456789abcdef0123456789abcdef&index=3&t=5").Address);
+    public void Only_the_video_is_told() => Assert.Equal("https://www.youtube.com/watch?v=abc", SafeLinks.Clean("https://www.youtube.com/watch?v=abc&list=PL0123456789abcdef0123456789abcdef&index=3&t=5").Address);
 
     [Theory]
-    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1&t=42s&pp=me", "https://youtu.be/dQw4w9WgXcQ")]
+    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1&t=42s&pp=me", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")]
+    [InlineData("https://m.youtube.com/watch?t=5&v=dQw4w9WgXcQ#t=9", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")]
+    [InlineData("https://youtu.be/dQw4w9WgXcQ?si=me&t=42", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")]
+    [InlineData("https://www.youtube.com/shorts/dQw4w9WgXcQ?feature=share", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")]
+    [InlineData("https://www.youtube.com/embed/dQw4w9WgXcQ?start=5", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")]
     [InlineData("https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=me", "https://music.youtube.com/watch?v=dQw4w9WgXcQ")]
     [InlineData("https://www.youtube.com/feed/subscriptions", "")]
-    [InlineData("https://www.youtube.com/live/abc?si=me", "https://youtube.com/live/abc")]
+    [InlineData("https://www.youtube.com/live/abc?si=me", "https://www.youtube.com/watch?v=abc")]
     [InlineData("https://open.spotify.com/playlist/abc", "")]
     [InlineData("https://open.spotify.com/intl-de/track/abc?si=me", "https://open.spotify.com/intl-de/track/abc")]
     [InlineData("https://soundcloud.com/ann/song?utm_source=me#t=1", "https://soundcloud.com/ann/song")]

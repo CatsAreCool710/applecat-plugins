@@ -49,6 +49,7 @@ public sealed partial class RoomTempsPlugin : IPlugin
         ("Temperatures, with today's lowest and highest", "/me has room temperatures: $today"),
         ("Average, coldest and warmest", "/me has $average on average[, from $coldest][ to $warmest]"),
         ("Each room in your own words, as set below", "/me has $rooms"),
+        ("Everything", "/me has $climates[, feeling like $feels][, with the air conditioning $acs][, $average on average][, from $coldest][ to $warmest][. Today: $today]"),
     ];
 
     private static readonly ImmutableArray<(string Name, string Value)> _roomPresets =
@@ -57,7 +58,7 @@ public sealed partial class RoomTempsPlugin : IPlugin
         ("Room and temperature", "$room: $temp"),
         ("Room, temperature and humidity", "$room: $temp[, $humidity humidity]"),
         ("Room, temperature, and today's lowest and highest", "$room: $temp[, between $low and $high today]"),
-        ("Everything", "$room: $temp[, $humidity humidity][, feels like $feel][, air conditioning $ac][, fan on $fan][, measured $measured]"),
+        ("Everything", "$room: $temp[, $humidity humidity][, feels like $feel][, between $low and $high today][, air conditioning $ac][, fan on $fan][, measured $measured]"),
     ];
 
     private readonly ExtensionSetting _announcing = new("announce", "Announce your room temperatures here", "off") { Kind = ExtensionSettingKind.Switch };

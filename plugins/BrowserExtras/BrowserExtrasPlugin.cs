@@ -45,6 +45,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
         ("Only the link", "$link"),
         ("Site and title", "/me is on $site: $title"),
         ("Title, link, browser and tabs", "/me is reading $title[ $link] in $browser, with $tabs open"),
+        ("Everything", "/me is reading $title[ on $site][ $link][ in $browser][, with $tabs open][, $browserswithtabs]"),
     ];
 
     private static readonly ImmutableArray<(string Name, string Value)> _browserPresets =
@@ -60,6 +61,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
         ("Titles and links", "/me is reading $links"),
         ("Sites", "/me is on $sites"),
         ("Titles and browsers", "/me is reading $pages in $browsers"),
+        ("Everything", "/me is reading $links[, on $sites][, with $tabs open][, $browserswithtabs]"),
     ];
 
     /// <summary>What /www can tell by itself.</summary>
