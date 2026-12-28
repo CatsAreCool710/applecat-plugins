@@ -152,7 +152,7 @@ internal sealed class FileQueue(TimeProvider clock, Func<Wanted, string?> ask)
 
     /// <summary>The wanted file that a transfer is, or null. The name has to fit, so that a bot can't send something else.</summary>
     public Wanted? Find(FileTransfer transfer) => _all.Find(w => w.Transfer == transfer)
-        ?? _all.Find(w => w.State == WantedState.Asked && IsFrom(w, transfer.Network, transfer.Nick) && FileOffers.IsSame(w.Offer.Name, transfer.Name))
+        ?? _all.Find(w => w.State == WantedState.Asked && !w.Offer.IsUnnamed && IsFrom(w, transfer.Network, transfer.Nick) && FileOffers.IsSame(w.Offer.Name, transfer.Name))
         ?? _all.Find(w => w.State == WantedState.Asked && w.Offer.IsUnnamed && IsFrom(w, transfer.Network, transfer.Nick));
 
     /// <summary>A bot said something to the user.</summary>

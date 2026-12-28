@@ -8,7 +8,7 @@ For channels where bots offer files. It collects what they offer, to search thro
 - `/packs wanted` shows what you are waiting for, and `/packs stop` gives up on all of it.
 - `/packs quiet` stops the offers in this channel from being read out. They are still collected.
 
-AppleCat takes the files that you asked for without asking you again, when they come from that bot and have that name. A setting turns this off.
+AppleCat takes the files that you asked for without asking you again, when they come from that bot and have that name, with the same ending. Only spaces may have become underscores. A setting turns this off. A file is asked for in the channel where the bot offered it, and never in another one.
 
 ## Settings
 
