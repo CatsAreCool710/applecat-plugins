@@ -25,13 +25,15 @@ namespace AiUsage;
 internal sealed class NewLines(string folder)
 {
     private const int Longest = 64 << 20;
+    private const int MostOlder = 20;
     private readonly Dictionary<string, long> _read = new(StringComparer.OrdinalIgnoreCase);
 
     public delegate void Reader(string file, ReadOnlyMemory<byte> line);
 
     /// <summary>Reads the files that changed since a time, oldest first, and always the newest one.</summary>
     /// <param name="restarted">Called for a file that is read from its beginning again, since it got shorter.</param>
-    public void Read(DateTimeOffset since, DateTimeOffset oldest, Reader reader, Action<string> restarted)
+    /// <param name="isEnough">Older files are read too, the newest of them first, until it is so.</param>
+    public void Read(DateTimeOffset since, DateTimeOffset oldest, Reader reader, Action<string> restarted, Func<bool>? isEnough = null)
     {
         List<FileInfo> files;
         try
@@ -48,24 +50,35 @@ internal sealed class NewLines(string folder)
             return;
         }
 
-        foreach (var file in files.Where((f, at) => f.LastWriteTimeUtc >= since.UtcDateTime || at == files.Count - 1))
+        var isNew = files.ToLookup(f => f.LastWriteTimeUtc >= since.UtcDateTime || f == files[^1]);
+        foreach (var file in isNew[true])
         {
-            try
-            {
-                var from = _read.GetValueOrDefault(file.FullName);
-                using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                if (stream.Length < from)
-                {
-                    from = 0;
-                    restarted(file.FullName);
-                }
+            Read(file, reader, restarted);
+        }
 
-                _read[file.FullName] = from + Read(stream, from, line => reader(file.FullName, line));
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        foreach (var file in isNew[false].Reverse().Take(MostOlder).TakeWhile(_ => isEnough?.Invoke() == false))
+        {
+            Read(file, reader, restarted);
+        }
+    }
+
+    private void Read(FileInfo file, Reader reader, Action<string> restarted)
+    {
+        try
+        {
+            var from = _read.GetValueOrDefault(file.FullName);
+            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length < from)
             {
-                // It is there the next time, or gone.
+                from = 0;
+                restarted(file.FullName);
             }
+
+            _read[file.FullName] = from + Read(stream, from, line => reader(file.FullName, line));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // It is there the next time, or gone.
         }
     }
 

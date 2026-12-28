@@ -41,6 +41,9 @@ public sealed class AiUsagePlugin : IPlugin
         ("Limits, and when they start again", "/me is using $aiagent[, $aiusage][, which starts again in $aireset]"),
         ("Tool and tokens", "/me is using $aiagent[, $aitokens tokens today]"),
         ("Tool and model", "/me is using $aiagent[ with $aimodel]"),
+        ("Tool, model, effort and context", "/me is using $aiagent[ with $aimodel][ at $aieffort effort][, with its context at $aicontext]"),
+        ("Tool, answers, tokens and what they would cost", "/me is using $aiagent[, $aianswers answers today][, $aitokens tokens][, worth $aicost]"),
+        ("Everything", "/me is using $aiagent[ with $aimodel][ at $aieffort effort][, $aiusage][, which starts again in $aireset][, context $aicontext][, $aianswers answers][ and $aitokens tokens today][, worth $aicost]"),
     ];
 
     private readonly ExtensionSetting _announcing = new("announce", "Announce your AI usage here while you work", "off") { Kind = ExtensionSettingKind.Switch };
@@ -86,9 +89,19 @@ public sealed class AiUsagePlugin : IPlugin
         Add("aiagent", "the AI tool that is open, such as Codex or Claude Code. Without one, all of these are empty", u => u.Agent);
         Add("aimodel", "the model that it used", u => u.Model);
         Add("aiusage", "how much of its limits you have used, such as 49% of this week's limit", u => Words.Of(u.Limits));
+        Add("aileft", "how much of its limits you have left, such as 51% of this week's limit", u => Words.Left(u.Limits));
         Add("aireset", "how long it is until the first of these limits starts again, such as 5 days", u => u.Limits is [{ Resets: { } resets }, ..] ? Words.Of(resets - applecat.App.Clock.GetUtcNow()) : "");
-        Add("aitokens", "how many tokens it read and wrote today, such as 1.2M, without what it read again", u => Words.Of(u.Tokens));
-        Add("airepeated", "how many tokens it read again today", u => Words.Of(u.Repeated));
+        Add("aitokens", "how many tokens it read and wrote today, such as 1.2M, without what it read again", u => Words.Of(u.Today.Tokens));
+        Add("airead", "how many tokens it read today for the first time", u => Words.Of(u.Today.Read));
+        Add("aiwritten", "how many tokens it wrote today", u => Words.Of(u.Today.Written));
+        Add("aithinking", "how many of those were thinking", u => Words.Of(u.Today.Thinking));
+        Add("airepeated", "how many tokens it read again today", u => Words.Of(u.Today.Repeated));
+        Add("aieffort", "how hard the model was told to think, such as high", u => u.Effort);
+        Add("aicontext", "how full its context is in your last conversation, such as 46% of 1M", Words.Context);
+        Add("aianswers", "how many answers it gave today, with those of its helpers", u => Words.Number(u.Answers));
+        Add("aichats", "in how many conversations you used it today", u => Words.Number(u.Conversations));
+        Add("aicost", "what today would cost if you paid by use instead of a plan, such as $12.40. Only Claude Code keeps the prices", u => Words.Cost(u.Cost));
+        Add("aiplan", "the plan that you have, such as Pro", u => u.Plan);
 
         applecat.AddCommand(
             "aiusage", "[codex or claude, list, auto on, auto off, auto list, or settings] [-me]",
@@ -186,13 +199,16 @@ public sealed class AiUsagePlugin : IPlugin
         {
             string[] parts =
             [
-                usage.Model, Words.Of(usage.Limits), usage.Tokens > 0 ? $"{Words.Of(usage.Tokens)} tokens today" : "nothing today",
+                usage.Model, usage.Effort.Length > 0 ? $"{usage.Effort} effort" : "", Words.Of(usage.Limits), usage.Limits is [{ Resets: { } resets }, ..] ? $"starts again in {Words.Of(resets - now)}" : "",
+                Words.Context(usage) is { Length: > 0 } context ? $"context {context}" : "",
+                usage.Today.Tokens > 0 ? $"{Words.Of(usage.Today.Tokens)} tokens in {usage.Answers} answer{(usage.Answers == 1 ? "" : "s")} today" : "nothing today",
+                Words.Cost(usage.Cost) is { Length: > 0 } cost ? $"worth {cost}" : "", usage.Plan.Length > 0 ? $"{usage.Plan} plan" : "",
                 now - usage.UsedAt < TimeSpan.FromMinutes(1) ? "used just now" : $"last used {Words.Of(now - usage.UsedAt)} ago",
             ];
             c.Show($"{agent.Name}: {string.Join(", ", parts.Where(p => p.Length > 0))}");
             if (agent is ClaudeCode && usage.Limits.Count == 0)
             {
-                c.Show("Claude Code hasn't written down your limits lately. It does when you type /usage in it");
+                c.Show("Claude Code hasn't written down your limits lately. It does when you type /usage in its terminal version, or all the time through its status line, which the plugin's README explains");
             }
         }
 

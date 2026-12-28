@@ -23,11 +23,48 @@ namespace AiUsage;
 /// <param name="Name">What it is called in a sentence, such as "this week's limit".</param>
 public sealed record Limit(string Name, double Percent, DateTimeOffset? Resets);
 
+/// <summary>Tokens of one answer, or of several.</summary>
+/// <param name="Read">What it read for the first time.</param>
+/// <param name="Thinking">The part of what it wrote that was thinking.</param>
+/// <param name="Repeated">What it read again from what it had kept, which counts for much less.</param>
+public readonly record struct Count(long Read, long Written, long Thinking, long Repeated)
+{
+    public long Tokens => Read + Written;
+
+    public static Count operator +(Count one, Count other) => new(one.Read + other.Read, one.Written + other.Written, one.Thinking + other.Thinking, one.Repeated + other.Repeated);
+
+    public static Count operator -(Count one, Count other) => new(one.Read - other.Read, one.Written - other.Written, one.Thinking - other.Thinking, one.Repeated - other.Repeated);
+
+    public static Count Add(Count one, Count other) => one + other;
+
+    public static Count Subtract(Count one, Count other) => one - other;
+}
+
 /// <summary>What one AI tool says about its use on this computer.</summary>
-/// <param name="Tokens">What it read for the first time and wrote today.</param>
-/// <param name="Repeated">What it read again today from what it had kept, which counts for much less.</param>
+/// <param name="Model">The one that the user talks with, and not that of a helper.</param>
+/// <param name="Today">What it took today, with its helpers.</param>
 /// <param name="UsedAt">When it last answered.</param>
-public sealed record Usage(string Agent, string Model, long Tokens, long Repeated, IReadOnlyList<Limit> Limits, DateTimeOffset UsedAt);
+public sealed record Usage(string Agent, string Model, Count Today, IReadOnlyList<Limit> Limits, DateTimeOffset UsedAt)
+{
+    /// <summary>How hard it was told to think, such as high.</summary>
+    public string Effort { get; init; } = "";
+
+    /// <summary>What the user pays for, such as Pro.</summary>
+    public string Plan { get; init; } = "";
+
+    /// <summary>How many tokens the last conversation has in it now.</summary>
+    public long Context { get; init; }
+
+    /// <summary>How many it can have, or 0 when that isn't known.</summary>
+    public long Window { get; init; }
+
+    public int Answers { get; init; }
+
+    public int Conversations { get; init; }
+
+    /// <summary>What today would cost in dollars if it were paid by use, when all prices are known.</summary>
+    public double? Cost { get; init; }
+}
 
 /// <summary>Something that knows the use of one AI tool. It is asked by one thread at a time.</summary>
 internal interface IAgent
@@ -49,6 +86,26 @@ internal static class Words
 {
     public static string Of(IReadOnlyList<Limit> limits) =>
         string.Join(" and ", limits.Select(l => $"{Math.Round(l.Percent).ToString(CultureInfo.InvariantCulture)}% of {l.Name}"));
+
+    public static string Left(IReadOnlyList<Limit> limits) =>
+        string.Join(" and ", limits.Select(l => $"{Math.Max(0, 100 - Math.Round(l.Percent)).ToString(CultureInfo.InvariantCulture)}% of {l.Name}"));
+
+    /// <summary>46% of 1M, or only the number when it isn't known how many there can be.</summary>
+    public static string Context(Usage usage) => usage.Context <= 0 ? ""
+        : usage.Window >= usage.Context ? $"{Math.Round(100.0 * usage.Context / usage.Window).ToString(CultureInfo.InvariantCulture)}% of {Of(usage.Window)}" : $"{Of(usage.Context)} tokens";
+
+    public static string Cost(double? dollars) => dollars switch
+    {
+        null or <= 0 => "",
+        < 0.01 => "under $0.01",
+        < 100 => "$" + dollars.Value.ToString("0.00", CultureInfo.InvariantCulture),
+        _ => "$" + dollars.Value.ToString("#,0", CultureInfo.InvariantCulture),
+    };
+
+    /// <summary>pro as Pro.</summary>
+    public static string Plan(string id) => string.Join(' ', id.Split('_', StringSplitOptions.RemoveEmptyEntries).Select(w => char.ToUpperInvariant(w[0]) + w[1..]));
+
+    public static string Number(int count) => count > 0 ? count.ToString(CultureInfo.InvariantCulture) : "";
 
     /// <summary>950, 12.4K or 3.1M.</summary>
     public static string Of(long tokens) => tokens switch

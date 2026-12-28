@@ -244,6 +244,12 @@
           "xunit.v3.runner.common": "[4.0.4]"
         }
       },
+      "aiusage": {
+        "type": "Project",
+        "dependencies": {
+          "AppleCat.Core": "[0.1.0, )"
+        }
+      },
       "applecat.core": {
         "type": "Project",
         "dependencies": {
@@ -264,12 +270,6 @@
         "type": "Project"
       },
       "applecat.pack": {
-        "type": "Project",
-        "dependencies": {
-          "AppleCat.Core": "[0.1.0, )"
-        }
-      },
-      "aiusage": {
         "type": "Project",
         "dependencies": {
           "AppleCat.Core": "[0.1.0, )"
@@ -555,6 +555,12 @@
           "xunit.v3.runner.common": "[4.0.4]"
         }
       },
+      "aiusage": {
+        "type": "Project",
+        "dependencies": {
+          "AppleCat.Core": "[0.1.0, )"
+        }
+      },
       "applecat.core": {
         "type": "Project",
         "dependencies": {
@@ -581,12 +587,6 @@
         }
       },
       "browserextras": {
-        "type": "Project",
-        "dependencies": {
-          "AppleCat.Core": "[0.1.0, )"
-        }
-      },
-      "aiusage": {
         "type": "Project",
         "dependencies": {
           "AppleCat.Core": "[0.1.0, )"

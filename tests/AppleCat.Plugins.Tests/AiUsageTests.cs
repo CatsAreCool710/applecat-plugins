@@ -61,7 +61,9 @@ public sealed class AiUsageTests : IDisposable
 
     private string Settings => Path.Combine(_folder, "settings.json");
 
-    private ClaudeLimits Plan() => new(Limits, Settings);
+    private string Status => Path.Combine(_folder, "status.json");
+
+    private ClaudeLimits Plan() => new(Limits, Settings, Status);
 
     [Fact]
     public void Each_answer_of_Claude_Code_counts_once_and_only_today()
@@ -74,19 +76,20 @@ public sealed class AiUsageTests : IDisposable
         // Going on with a conversation writes down again what was in it.
         Write("projects/a/b/2.jsonl", Claude(_now.AddHours(-2), "one", 400) + Claude(_now.AddHours(-1), "two", 300, "claude-haiku-5-5-20260101"));
         var usage = claude.Read(_now)!;
-        Assert.Equal(("Claude Code", "Haiku 5.5", 900, 10_000), (usage.Agent, usage.Model, usage.Tokens, usage.Repeated));
+        Assert.Equal(("Claude Code", "Haiku 5.5", 900, 10_000), (usage.Agent, usage.Model, usage.Today.Tokens, usage.Today.Repeated));
+        Assert.Equal((2, 500, "5.1K tokens"), (usage.Answers, usage.Today.Written - 200, Words.Context(usage with { Window = 0 })));
         Assert.Equal(_now.AddHours(-1), usage.UsedAt);
         Assert.Empty(usage.Limits);
 
         // Half a line waits for the rest of it.
         var line = Claude(_now, "three", 1000);
         Write("projects/a/1.jsonl", line[..50]);
-        Assert.Equal(900, claude.Read(_now)!.Tokens);
+        Assert.Equal(900, claude.Read(_now)!.Today.Tokens);
         Write("projects/a/1.jsonl", line[50..]);
-        Assert.Equal((2000, "Opus 5.6"), (claude.Read(_now)!.Tokens, claude.Read(_now)!.Model));
+        Assert.Equal((2000, "Opus 5.6"), (claude.Read(_now)!.Today.Tokens, claude.Read(_now)!.Model));
 
         // Tomorrow begins with nothing, and in a week it isn't used any more.
-        Assert.Equal(0, claude.Read(_now.AddDays(1))!.Tokens);
+        Assert.Equal(0, claude.Read(_now.AddDays(1))!.Today.Tokens);
         Assert.Null(claude.Read(_now.AddDays(8)));
     }
 
@@ -137,10 +140,84 @@ public sealed class AiUsageTests : IDisposable
         // Goes on from another conversation, so its first total has what that took.
         Write("sessions/2.jsonl", Model("gpt-6-luna") + Codex(_now.AddHours(-2), 9000, 200, Primary(40, 10080, _now.AddDays(3))));
         var usage = codex.Read(_now)!;
-        Assert.Equal(("Codex", "gpt-6-luna", 800, "40% of this week's limit"), (usage.Agent, usage.Model, usage.Tokens, Words.Of(usage.Limits)));
-        Assert.Equal(800, codex.Read(_now)!.Tokens);
+        Assert.Equal(("Codex", "gpt-6-luna", 800, "40% of this week's limit"), (usage.Agent, usage.Model, usage.Today.Tokens, Words.Of(usage.Limits)));
+        Assert.Equal((800, 2, 2), (codex.Read(_now)!.Today.Tokens, codex.Read(_now)!.Answers, codex.Read(_now)!.Conversations));
         Assert.Empty(codex.Read(_now.AddDays(4))!.Limits);
     }
+
+    /// <summary>Codex looks over its own work with another model, and records each answer besides the totals.</summary>
+    [Fact]
+    public void Codex_is_told_of_as_the_user_uses_it()
+    {
+        static string Record(DateTimeOffset time, string id, int input, int again, int output) =>
+            $$$$"""{"type":"token_usage_record","timestamp":"{{{{Text(time)}}}}","payload":{"response_id":"{{{{id}}}}","usage":{"input_tokens":{{{{input}}}},"cached_input_tokens":{{{{again}}}},"output_tokens":{{{{output}}}},"reasoning_output_tokens":7}}}""" + "\n";
+        static string Full(DateTimeOffset time, int tokens, string limits) =>
+            $$$$$"""{"type":"event_msg","timestamp":"{{{{{Text(time)}}}}}","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":800,"output_tokens":50},"last_token_usage":{"input_tokens":1000,"cached_input_tokens":800,"output_tokens":50,"total_tokens":{{{{{tokens}}}}}},"model_context_window":200000},"rate_limits":{{{{{limits}}}}}}}""" + "\n";
+        static string Turn(string model, string effort) => $$$$"""{"type":"turn_context","payload":{"model":"{{{{model}}}}","effort":"{{{{effort}}}}"}}""" + "\n";
+        var plan = Primary(40, 10080, _now.AddDays(3))[..^1] + ",\"limit_id\":\"codex\",\"plan_type\":\"pro\"}";
+        var own = Primary(5, 300, _now.AddHours(3))[..^1] + ",\"limit_id\":\"other\",\"plan_type\":\"pro\"}";
+        Write("sessions/1.jsonl", """{"type":"session_meta","payload":{"source":"cli"}}""" + "\n" + Turn("gpt-6-luna", "high") + Record(_now.AddHours(-1), "a", 1000, 800, 50)
+            + Full(_now.AddHours(-1), 50_000, plan) + Record(_now.AddHours(-1), "shortened", 300, 0, 20));
+        Write("sessions/2.jsonl", """{"type":"session_meta","payload":{"source":{"subagent":{"other":"review"}}}}""" + "\n" + Turn("review", "low") + Record(_now, "b", 100, 0, 10) + Full(_now, 100, own));
+
+        // Goes on from the first one, with a copy of what was in it.
+        Write("sessions/3.jsonl", """{"type":"session_meta","payload":{"source":"cli"}}""" + "\n" + Record(_now.AddHours(-1), "a", 1000, 800, 50));
+        var codex = new Codex(_folder);
+        var usage = codex.Read(_now)!;
+        Assert.Equal(("gpt-6-luna", "high", "25% of 200K", "40% of this week's limit", "60% of this week's limit", "Pro"),
+            (usage.Model, usage.Effort, Words.Context(usage), Words.Of(usage.Limits), Words.Left(usage.Limits), usage.Plan));
+        Assert.Equal((new Count(600, 80, 21, 800), 3, 1), (usage.Today, usage.Answers, usage.Conversations));
+        Assert.Null(usage.Cost);
+        Assert.Equal(default, codex.Read(_now.AddDays(1))!.Today);
+    }
+
+    /// <summary>The newest file can be of a helper, and then an older one tells which model the user talks with.</summary>
+    [Fact]
+    public void Helpers_are_counted_and_not_taken_for_the_model_of_the_user()
+    {
+        const string Session = "\"sessionId\":\"s1\",";
+        string From(string line, string more) => line.Replace("{\"type\":\"assistant\",", "{\"type\":\"assistant\"," + Session + more, StringComparison.Ordinal);
+        var yesterday = _now.AddDays(-1);
+        Write("projects/a/1.jsonl", From(Claude(yesterday, "one", 10, input: 400_000), "\"effort\":\"high\","), yesterday);
+        Write("projects/a/2.jsonl", From(Claude(_now, "two", 10, "claude-haiku-5-5"), "\"effort\":\"low\",\"isSidechain\":true,"));
+        var claude = new ClaudeCode(_folder, Plan());
+        var usage = claude.Read(_now)!;
+        Assert.Equal(("Opus 5.6", "high", "40% of 1M", 1, 110), (usage.Model, usage.Effort, Words.Context(usage), usage.Answers, usage.Today.Tokens));
+
+        // Shortened, and with what the status line knows of it.
+        Write("projects/a/2.jsonl", $$$$$$$$"""{"type":"system","subtype":"compact_boundary",{{{{{{{{Session}}}}}}}}"timestamp":"{{{{{{{{Text(_now)}}}}}}}}","compactMetadata":{"preTokens":405000,"postTokens":100000}}""" + "\n");
+        File.WriteAllText(Status, $$$$$"""{"session_id":"s1","context_window":{"context_window_size":200000},"rate_limits":{"five_hour":{"used_percentage":12.4,"resets_at":{{{{{_now.AddHours(2).ToUnixTimeSeconds()}}}}}}}}""");
+        File.SetLastWriteTimeUtc(Status, _now.UtcDateTime);
+        usage = claude.Read(_now)!;
+        Assert.Equal(("50% of 200K", "12% of the 5-hour limit"), (Words.Context(usage), Words.Of(usage.Limits)));
+    }
+
+    [Fact]
+    public void What_it_would_cost_is_told_when_all_prices_are_known()
+    {
+        const string Price = "\"inputTokens\":4,\"outputTokens\":20,\"promptCacheWriteTokens\":5,\"promptCacheWrite1hTokens\":8,\"promptCacheReadTokens\":0.2,\"webSearchRequests\":0.01";
+        File.WriteAllText(Settings, "{\"oauthAccount\":{\"organizationType\":\"claude_max\",\"organizationRateLimitTier\":\"default_claude_max_20x\"},\"additionalModelCostsCache\":{\"claude-opus-5-6\":{" + Price
+            + ",\"longPrompt\":{\"abovePromptTokens\":2000000," + Price.Replace(":4,", ":40,", StringComparison.Ordinal) + "}}}}");
+        Write("projects/a/1.jsonl", $$$$$$$$"""{"type":"assistant","timestamp":"{{{{{{{{Text(_now)}}}}}}}}","message":{"id":"one","model":"claude-opus-5-6","usage":{"input_tokens":1000000,"cache_creation_input_tokens":200000,"cache_creation":{"ephemeral_1h_input_tokens":100000},"cache_read_input_tokens":500000,"output_tokens":100000,"server_tool_use":{"web_search_requests":2}}}}""" + "\n");
+        var claude = new ClaudeCode(_folder, Plan());
+        var usage = claude.Read(_now)!;
+        Assert.Equal(("$7.42", "Max 20x"), (Words.Cost(usage.Cost), usage.Plan));
+
+        // A long one costs more, and one of an unknown model makes the sum unknown.
+        Write("projects/a/1.jsonl", Claude(_now, "two", 0, input: 3_000_000, repeated: 0));
+        Assert.Equal("$127", Words.Cost(claude.Read(_now)!.Cost));
+        Write("projects/a/1.jsonl", Claude(_now, "three", 1, "claude-new-9"));
+        Assert.Null(claude.Read(_now)!.Cost);
+    }
+
+    [Theory]
+    [InlineData("claude-opus-5-6", 1_000_000)]
+    [InlineData("claude-fable-5", 1_000_000)]
+    [InlineData("claude-opus-4-6", 1_000_000)]
+    [InlineData("claude-haiku-4-5-20251001", 200_000)]
+    [InlineData("claude-sonnet-4-20250514", 200_000)]
+    [InlineData("something-else", 0)]
+    public void The_size_of_a_context_is_known_by_the_model(string model, long size) => Assert.Equal(size, ClaudeCode.WindowOf(model));
 
     [Theory]
     [InlineData(300, "the 5-hour limit")]
@@ -184,6 +261,20 @@ public sealed class AiUsageTests : IDisposable
         List<string> seen = [];
         new NewLines(_folder).Read(_now, _now, (_, line) => seen.Add(Encoding.UTF8.GetString(line.Span)), _ => seen.Add("again"));
         Assert.Equal(["first", "last"], seen);
+    }
+
+    /// <summary>Prints what the tools on this computer say, to compare. Only numbers, and only when asked for.</summary>
+    [Fact]
+    public void What_is_here_is_read()
+    {
+        if (Environment.GetEnvironmentVariable("AIUSAGE_REAL") is not { Length: > 0 } file)
+        {
+            return;
+        }
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        File.WriteAllLines(file, new IAgent[] { ClaudeCode.OfUser(), global::AiUsage.Codex.OfUser() }.Select(a => a.Read(DateTimeOffset.Now)).OfType<Usage>().Select(u =>
+            $"{u.Agent}|{u.Model}|{u.Effort}|{u.Plan}|{u.Today}|{Words.Context(u)}|{u.Answers} answers|{u.Conversations} chats|{Words.Cost(u.Cost)}|{Words.Of(u.Limits)}|{watch.Elapsed.TotalSeconds:0.0} s"));
     }
 
     [Theory]
@@ -255,7 +346,7 @@ public sealed class AiUsageTests : IDisposable
             Assert.True(await Type("/set AiUsage.tool auto"));
             Assert.True(await Type("/aiusage list"));
             Assert.Equal("! 2 AI tools listed", t.Listener.Said[^1]);
-            Assert.Contains(channel.Lines, l => l.Text == "Codex: gpt-6-luna, 40% of this week's limit, 2.5K tokens today, used just now");
+            Assert.Contains(channel.Lines, l => l.Text == "Codex: gpt-6-luna, 40% of this week's limit, starts again in 3 days, 2.5K tokens in 1 answer today, used just now");
             Assert.False(await Type("/aiusage nothing"));
 
             // Without one that is open, only the user is told so.

@@ -25,14 +25,36 @@ They work in aliases, messages and scripts too. They are at most 5 minutes old, 
 - `$aiagent`: the tool, such as Codex
 - `$aimodel`: its model
 - `$aiusage`: how much of your limits you have used, such as 49% of this week's limit
+- `$aileft`: how much of them you have left, such as 51% of this week's limit
 - `$aireset`: how long it is until the first of them starts again
-- `$aitokens`: how many tokens it read and wrote today
+- `$aicontext`: how full the context of your last conversation is, such as 46% of 1M
+- `$aieffort`: how hard the model was told to think, such as high
+- `$aitokens`: how many tokens it read and wrote today, with its helpers
+- `$airead`, `$aiwritten` and `$aithinking`: how many of them it read, wrote, and wrote while thinking
 - `$airepeated`: how many it read again today, which count for much less
+- `$aianswers`: how many answers it gave today, with its helpers
+- `$aichats`: in how many conversations you used it today
+- `$aicost`: what today would cost if you paid by use instead of a plan. Only Claude Code keeps the prices on this computer
+- `$aiplan`: your plan, such as Pro
 
 ## What it reads
 
-The files that these tools keep in your own folder, and whether one of them is open. It takes only numbers, times and the name of the model from the files. What you say to a tool and the names of your folders are never told or kept. It never starts a tool, and asks no website or service.
+The files that these tools keep in your own folder, and whether one of them is open. From them it takes only numbers, times, the names of the model and the plan, and the ids of answers, conversations and the account, which it needs to count nothing twice. What you say to a tool and the names of your folders are never told or kept. It never starts a tool, and asks no website or service.
 
-Codex writes down how much of your limits you have used after every answer. Claude Code does when it looks, such as when you type `/usage` in it, and what is over an hour older than your last use isn't told. With the extension [plain-usage](https://github.com/liseo21/plain-usage), it is written down more often when **Save the figures for other programs** is on.
+The numbers are of this computer. Only the limits also count what you used elsewhere.
+
+## Limits of Claude Code
+
+Codex writes down how much of your limits you have used after every answer. Claude Code does only when you type `/usage` in its terminal version, and what is over an hour older than your last use isn't told. In the Claude app it doesn't write them down at all, so they are left out.
+
+In the terminal, its status line has them after every answer. To have them written to a file for this plugin, add this to `settings.json` in the folder `.claude`:
+
+```json
+"statusLine": { "type": "command", "command": "cat > ~/.claude/applecat-status.json" }
+```
+
+If you have a status line already, let its command write what it gets to that file as well.
+
+With the extension [plain-usage](https://github.com/liseo21/plain-usage), it is written down more often when **Save the figures for other programs** is on.
 
 It works on Windows, Linux and Mac.
