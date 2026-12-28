@@ -25,7 +25,7 @@ namespace SystemInfo;
 /// </summary>
 /// <param name="root">Where the files are, which is / but for tests.</param>
 /// <param name="ask">Runs a command and gives what it writes, or nothing.</param>
-internal sealed class LinuxComputer(string root, Func<string, string[], string> ask) : Computer, IDisposable
+internal sealed partial class LinuxComputer(string root, Func<string, string[], string> ask) : Computer, IDisposable
 {
     /// <summary>Not in tests, which have a computer of their own.</summary>
     private readonly Nvidia? _nvidia = root == "/" ? new() : null;
@@ -403,6 +403,10 @@ internal sealed class LinuxComputer(string root, Func<string, string[], string> 
             Left = status == "Discharging" && now > 0 && flow > 0 ? TimeSpan.FromHours((double)now / flow) : null,
             Health = full > 0 && whole > 0 ? (int)Math.Min(100, full * 100 / whole) : null,
             Cycles = Number(battery + "/cycle_count") is > 0 and var cycles ? (int)cycles : null,
+
+            // Both are only told in energy, in millionths of a watt.
+            Power = Sum("power_now") is > 0 and var watts ? watts / 1e6 : null,
+            Holds = Sum("energy_full") is > 0 and var holds ? holds / 1e6 : null,
         };
     }
 

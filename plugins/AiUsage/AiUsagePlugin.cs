@@ -37,20 +37,20 @@ public sealed class AiUsagePlugin : IPlugin
     private static readonly TimeSpan _lately = TimeSpan.FromMinutes(10);
     private static readonly ImmutableArray<(string Name, string Value)> _presets =
     [
-        ("Tool, model, limits and tokens", "/me is using $agent[ with $model][, $usage][, $tokens tokens today]"),
-        ("Tool and model", "/me is using $agent[ with $model]"),
-        ("Tool, model, effort and context", "/me is using $agent[ with $model][ at $effort effort][, with its context at $context]"),
-        ("Tool and limits", "/me is using $agent[, $usage]"),
+        ("App, model, limits and tokens", "/me is using $agent[ with $model][, $usage][, $tokens tokens today]"),
+        ("App and model", "/me is using $agent[ with $model]"),
+        ("App, model, effort and context", "/me is using $agent[ with $model][ at $effort effort][, with its context at $context]"),
+        ("App and limits", "/me is using $agent[, $usage]"),
         ("Limits, and when they start again", "/me is using $agent[, $usage][, which starts again in $reset]"),
         ("What is left of the limits", "/me is using $agent[, with $left left]"),
-        ("Tool and tokens", "/me is using $agent[, $tokens tokens today]"),
+        ("App and tokens", "/me is using $agent[, $tokens tokens today]"),
         ("Tokens in detail", "/me is using $agent[, $read tokens read today][, $written written][, $thinking of them thinking][, $repeated read again]"),
         ("The work of today", "/me worked with $agent today[ for $time][ in $chats][, $answers][, $tools]"),
         ("Answers, tokens and what they would cost", "/me is using $agent[, $answers today][, $tokens tokens][, worth $cost]"),
-        ("Every tool used today", "/me used $all today"),
+        ("Every AI app used today", "/me used $all today"),
         ("Everything", "/me is using $agent[ $version][ on the plan $plan][ with $model][ at $effort effort][, $usage][, $left left][, the hourly limit starts again in $hoursreset][, the weekly one in $weekreset][, context $context]"
             + "[, $chattokens tokens in this conversation][, today $tokens tokens][, $read read][, $written written][, $thinking of them thinking][, $repeated read again][, $cached of all reading][, $answers][, $helpers from helpers]"
-            + "[, in $chats][, $time of work][, $tools][, $searches][, conversations made shorter $shortened][, models $models][, worth $cost][, last used $last ago][, all tools today: $all]"),
+            + "[, in $chats][, $time of work][, $tools][, $searches][, conversations made shorter $shortened][, models $models][, worth $cost][, last used $last ago][, all AI apps today: $all]"),
     ];
 
     /// <summary>Something to tell of a tool.</summary>
@@ -103,7 +103,7 @@ public sealed class AiUsagePlugin : IPlugin
             Presets = _presets,
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as /me is using $agent" : null,
         });
-        _agent = applecat.AddSetting(new ExtensionSetting("tool", "Which AI tool to tell about", "auto")
+        _agent = applecat.AddSetting(new ExtensionSetting("tool", "Which AI app to tell about", "auto")
         {
             Kind = ExtensionSettingKind.Choice,
             Choices = ["auto", .. _agents.Select(a => a.Id)],
@@ -127,11 +127,11 @@ public sealed class AiUsagePlugin : IPlugin
             Tab = Numbers,
         });
         _repeated = applecat.AddSetting(new ExtensionSetting("count_repeated", "Count what it read again in the tokens of today", "off") { Kind = ExtensionSettingKind.Switch, Tab = Numbers });
-        _helpers = applecat.AddSetting(new ExtensionSetting("count_helpers", "Count the helpers that a tool starts by itself", "on") { Kind = ExtensionSettingKind.Switch, Tab = Numbers });
+        _helpers = applecat.AddSetting(new ExtensionSetting("count_helpers", "Count the helpers that an AI app starts by itself", "on") { Kind = ExtensionSettingKind.Switch, Tab = Numbers });
         _warnAt = applecat.AddSetting(new ExtensionSetting("warn_at", "Tell me when I have used this much of a limit (percent, 0 for never)", "0") { Kind = ExtensionSettingKind.Number, Most = 100 });
 
-        applecat.AddVariable("agent", "the AI tool that is open, such as Codex or Claude Code. Without one, all of these are empty", () => Now()?.Agent ?? "");
-        applecat.AddVariable("all", "every AI tool that you used today, with its tokens, such as Codex (581K tokens) and Claude Code (79.4M tokens)",
+        applecat.AddVariable("agent", "the AI app that is open, such as Codex or Claude Code. Without one, all of these are empty", () => Now()?.Agent ?? "");
+        applecat.AddVariable("all", "every AI app that you used today, with its tokens, such as Codex (581K tokens) and Claude Code (79.4M tokens)",
             () => _open.Count == 0 ? "" : string.Join(" and ", _known.Where(u => TokensOf(u.Usage) > 0).Select(u => $"{u.Agent.Name} ({Write(TokensOf(u.Usage))} tokens)")));
         foreach (var part in Parts(applecat))
         {
@@ -145,14 +145,14 @@ public sealed class AiUsagePlugin : IPlugin
             return Now() is null ? null : fill();
         },
         [
-            ("Tool and limits", "$agent[: $usage]"),
-            ("Tool and what is left", "$agent[: $left left]"),
-            ("Tool and context", "$agent[: context $context]"),
-            ("Tool and tokens", "$agent[: $tokens tokens today]"),
+            ("App and limits", "$agent[: $usage]"),
+            ("App and what is left", "$agent[: $left left]"),
+            ("App and context", "$agent[: context $context]"),
+            ("App and tokens", "$agent[: $tokens tokens today]"),
         ]);
         applecat.AddCommand(
             "aiusage", "[codex or claude] [PART…, parts, list, auto on, auto off, auto list, or settings] [-me]",
-            "Tells this conversation how much you have used the AI tool that you work with, or only some parts of it, such as context. With -me, only you get it. parts shows every part, list shows every tool that you use, and auto announces it here while you work",
+            "Tells this conversation how much you have used the AI app that you work with, or only some parts of it, such as context. With -me, only you get it. parts shows every part, list shows every AI app that you use, and auto announces it here while you work",
             c => RunAsync(c, applecat, format),
             (_, words) => words.Count > 1 && words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? words.Count == 2 ? ["on", "off", "list"] : null
                 : [.. words.Count == 1 ? [.. _agents.Select(a => a.Id), "list", "auto", "settings"] : Array.Empty<string>(), "parts", .. _parts.Select(p => p.Name), "-me"]);
@@ -217,7 +217,7 @@ public sealed class AiUsagePlugin : IPlugin
             new("shortened", "Conversations made shorter", "how often a conversation got too long today and was made shorter, such as 3 times", u => Words.Count(u.Shortened, "time")),
             new("cost", "Would cost", "what today would cost if you paid by use instead of a plan, such as $12.40. Only Claude Code keeps the prices", u => Words.Cost(TodayOf(u).Cost), IsPrivate: true),
             new("plan", "Plan", "the plan that you have, such as Pro", u => u.Plan, IsPrivate: true),
-            new("version", "Version", "the version of the tool", u => u.Version),
+            new("version", "Version", "the version of the app", u => u.Version),
             new("last", "Last used", "how long ago it answered last, such as 5 minutes", u => Words.Of(applecat.App.Clock.GetUtcNow() - u.UsedAt)),
         ];
     }
@@ -307,7 +307,7 @@ public sealed class AiUsagePlugin : IPlugin
         {
             // Nothing goes to the conversation then.
             var wanted = _agents.FirstOrDefault(a => a.Id == (_chosen.Value ?? _agent()));
-            return Answer(c, wanted is null ? _open.Count == 0 ? $"Neither {string.Join(" nor ", _agents.Select(a => a.Name))} is open" : "The AI tool that is open wasn't used in the last 7 days"
+            return Answer(c, wanted is null ? _open.Count == 0 ? $"Neither {string.Join(" nor ", _agents.Select(a => a.Name))} is open" : "The AI app that is open wasn't used in the last 7 days"
                 : _open.Contains(wanted.Id) ? $"{wanted.Name} wasn't used in the last 7 days" : $"{wanted.Name} isn't open", false);
         }
 
@@ -391,7 +391,7 @@ public sealed class AiUsagePlugin : IPlugin
             }
         }
 
-        return Answer(c, _known.Count switch { 0 => "No AI tool that this plugin knows was used in the last 7 days", 1 => "1 AI tool listed", var count => $"{count} AI tools listed" }, _known.Count > 0);
+        return Answer(c, _known.Count switch { 0 => "No AI app that this plugin knows was used in the last 7 days", 1 => "1 AI app listed", var count => $"{count} AI apps listed" }, _known.Count > 0);
     }
 
     // ---- Announcing it, where the user wants that.

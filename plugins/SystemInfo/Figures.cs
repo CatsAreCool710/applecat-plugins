@@ -36,8 +36,9 @@ public sealed partial class SystemInfoPlugin
             "netstats", "[applecat] [-me]", "Tells how much the network received and sent since the computer was started, and how fast it does now. applecat tells how much of it was IRC" + Me,
             NetworkFiguresAsync, static (_, words) => words.Count == 1 ? ["applecat", "-me"] : ["-me"]);
         applecat.AddCommand(
-            "appstats", "[-me]", "Tells how long AppleCat has been open, how often it was, and what it used" + Me,
-            c => TellOnlyAsync(c, "appstats", "[AppleCat has been open for $appuptime][, was opened $appruns][ and was open for $appruntime in all][. It uses $appmemory of memory][, and IRC took $apptraffic since it was opened]"), OnlyMe);
+            "appstats", "[-me]", "Tells how long AppleCat has been open and what it used, now and in all" + Me,
+            c => TellOnlyAsync(c, "appstats", "[AppleCat has been open for $appuptime][, was opened $appruns][ and was open for $appruntime in all][. It uses $appmemory of memory][, at most $apppeak][, and took $appcpu of processor time][. IRC since it was opened: $apptraffic][. In all: $apptrafficall]"), OnlyMe);
+        applecat.AddCommand("apps", "[-me]", "Tells which programs you have open" + Me, c => TellOnlyAsync(c, "apps", "Open programs: [$apps]"), OnlyMe);
         applecat.AddCommand("diskspace", "[-me]", "Tells how much is free on each drive of this computer" + Me, c => TellOnlyAsync(c, "diskspace", "Free space: [$drivespace]"), OnlyMe);
         applecat.AddCommand("sysmem", "[-me]", "Tells how much of the computer's memory is in use" + Me, c => TellOnlyAsync(c, "sysmem", "Memory: [$memoryused of $memory in use ($memoryload)][, $memoryfree free]"), OnlyMe);
         applecat.AddCommand("screens", "[-me]", "Tells how large your screens are" + Me, c => TellOnlyAsync(c, "screens", "Screens: [$screens]"), OnlyMe);
@@ -72,7 +73,7 @@ public sealed partial class SystemInfoPlugin
             c.Show($"{network.Title}: {Written(network.Moved)}, {WrittenLines(network.Moved)}");
         }
 
-        return await TellAsync(c, isOnlyMe, "IRC traffic since AppleCat was opened $appuptime ago: [$apptraffic][, $applines]");
+        return await TellAsync(c, isOnlyMe, "IRC traffic since AppleCat was opened $appuptime ago: [$apptraffic][, $applines][, about $applinerate a minute][. In all: $apptrafficall][, $applinesall]");
     }
 
     /// <summary>For a command that takes nothing but -me. With anything else nobody is told, since it may have been meant to be that.</summary>
@@ -115,6 +116,13 @@ public sealed partial class SystemInfoPlugin
 
     private IrcTraffic AppTraffic() => (_app?.Networks ?? []).Select(n => n.Moved)
         .Aggregate(default(IrcTraffic), (a, b) => new(a.LinesReceived + b.LinesReceived, a.BytesReceived + b.BytesReceived, a.LinesSent + b.LinesSent, a.BytesSent + b.BytesSent));
+
+    /// <summary>Of all times that AppleCat was open, with this one.</summary>
+    private IrcTraffic AllTraffic() => _usage?.AllTraffic ?? default;
+
+    /// <summary>None in the first minute, which says nothing yet.</summary>
+    private string LineRate() => _usage?.Now is { TotalMinutes: >= 1 } open && AppTraffic().LinesReceived is > 0 and var lines
+        ? (lines / open.TotalMinutes is var rate && rate >= 10 ? Math.Round(rate).ToString(System.Globalization.CultureInfo.InvariantCulture) : rate.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)) + " lines" : "";
 
     private string Written(IrcTraffic t) => t.LinesReceived + t.LinesSent == 0 ? "" : $"{Moved(t.BytesReceived)} received, {Moved(t.BytesSent)} sent";
 

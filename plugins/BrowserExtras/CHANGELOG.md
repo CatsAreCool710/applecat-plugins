@@ -1,5 +1,10 @@
 # Changes in BrowserExtras
 
+## 1.3.0
+
+- What /browsers says has the preset Everything too, with the sites and pages
+- It knows many more sites, such as Disney+, Paramount+, Peacock and BBC iPlayer
+
 ## 1.2.0
 
 - A YouTube video is told as its link and nothing after it, without the time too

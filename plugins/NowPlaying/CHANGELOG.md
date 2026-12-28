@@ -1,5 +1,15 @@
 # Changes in NowPlaying
 
+## 1.9.0
+
+- It says watching instead of listening to for films and shows on Netflix, Disney+, HBO Max, Hulu, Prime Video and many more, although browsers call all of them music
+- YouTube is still listened to, since nothing there tells music from other videos. The setting More sites where I watch changes that
+- It knows many more sites for films, shows, sports and TV, such as Paramount+, Peacock, discovery+, STARZ, MUBI, Sling TV, ITVX and CBC Gem, and the apps of Netflix, Prime Video, Disney+ and Hulu
+- The name of the site is left out of the title, as in Film | Netflix
+- The artist is no longer told as Ann - Topic, which is what YouTube calls the channels of record companies, or twice when the title begins with it
+- The preset Everything only names the other apps that are open, in the new variable $np.others
+- The preset Everything says how long until it is over, and no longer the time by your clock, which means little to people in other time zones
+
 ## 1.8.0
 
 - The link of a YouTube video is always https://www.youtube.com/watch?v= and the video, with no time, list or anything else after it. Short videos, live ones and youtu.be links become the same

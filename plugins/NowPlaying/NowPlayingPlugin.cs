@@ -76,7 +76,11 @@ public sealed class NowPlayingPlugin : IPlugin
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as /me is listening to $track" : null,
         });
         var video = applecat.AddSetting(new ExtensionSetting("video_format", "What /np says for a video, or blank for the same", _videoPresets[0].Value) { HasVariables = true, Presets = _videoPresets });
-        string Format() => Now()?.Type == "video" && video().Trim() is { Length: > 0 } its ? its : format();
+        var watched = applecat.AddSetting(new ExtensionSetting("watched_sites", "More sites where I watch rather than listen, such as YouTube", ""));
+        string Format() => Now() is { } playing && video().Trim() is { Length: > 0 } its && IsWatched(playing) ? its : format();
+        _hasLink = () => $"{format()} {video()}".Contains("link", StringComparison.OrdinalIgnoreCase);
+        _asksSite = () => video().Trim().Length > 0;
+        _isWatchedToo = site => Names(watched()).Contains(site, StringComparer.OrdinalIgnoreCase);
         _preferred = applecat.AddSetting(new ExtensionSetting("preferred_players", "Players to prefer when several play, first to last, such as Spotify, VLC", ""));
         _ignored = applecat.AddSetting(new ExtensionSetting("ignored_players", "Players to ignore, such as Brave, Edge"));
         _paused = applecat.AddSetting(new ExtensionSetting("paused", "Include what is paused", "off") { Kind = ExtensionSettingKind.Switch });
@@ -116,10 +120,10 @@ public sealed class NowPlayingPlugin : IPlugin
         Add("place", "its place in the list of Winamp or WACUP, such as 12/80", p => p.Place > 0 && p.ListLength > 0 ? $"{p.Place}/{p.ListLength}" : "");
         Add("volume", "how loud Windows is, or the player on Linux, such as 40%", p => p.Volume is { } volume ? $"{volume}%" : "");
         Add("speed", "how fast it plays, such as 1.5x, when that isn't the usual speed", p => p.Speed is > 0 and not 1 ? p.Speed.ToString("0.##", CultureInfo.InvariantCulture) + "x" : "");
-        Add("type", "music, video or image, when the player tells", p => p.Type);
+        Add("type", "music, video or image, when the player or site tells", p => IsWatched(p) ? "video" : p.Type);
         Add("state", "playing or paused", p => p.IsPlaying ? "playing" : "paused");
         Add("percent", "how much of it has played, such as 40%", p => p.Length > TimeSpan.Zero ? (int)(100 * p.Position / p.Length) + "%" : "");
-        Add("endsat", "when it will be over, such as 14:30", p => p.IsPlaying && p.Length > p.Position && p.Speed > 0
+        Add("endsat", "when it will be over by your clock, such as 14:30", p => p.IsPlaying && p.Length > p.Position && p.Speed > 0
             ? (DateTime.Now + ((p.Length - p.Position) / p.Speed)).ToString("t", CultureInfo.CurrentCulture) : "");
         Add("shuffle", "shuffle, when the player plays in any order", p => p.IsShuffled ? "shuffle" : "");
         Add("repeat", "repeat track or repeat all, when the player does that", p => p.Repeat);
@@ -128,6 +132,11 @@ public sealed class NowPlayingPlugin : IPlugin
         Add("site", "the site that it is on, such as YouTube or Netflix, when a browser plays it and the site is a known one", Site);
         Add("playedon", "the site that it is on, or the app that plays it when there is none", p => Site(p) is { Length: > 0 } site ? site : p.Player);
         applecat.AddVariable("players", "every app that has something open", () => string.Join(", ", All().Select(p => p.Player).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)));
+        applecat.AddVariable("others", "the other apps that have something open, beside the one that is told", () =>
+        {
+            var here = Now()?.Player ?? "";
+            return string.Join(", ", All().Select(p => p.Player).Where(p => p.Length > 0 && !p.Equals(here, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase));
+        });
         foreach (var name in new[] { "np", "nowplaying" })
         {
             applecat.AddCommand(
@@ -157,8 +166,8 @@ public sealed class NowPlayingPlugin : IPlugin
     /// </summary>
     private static string Everything(string doing) =>
         $"/me is {doing} $track[ ($subtitle)][ from $album][ by $albumartist][, $year][, disc $disc][, track $number][ of $tracks][, composed by $composer][, $genre][, published by $publisher][, $comment]"
-        + "[ ($progress)][, $percent played][, $remaining left][, over at $endsat][, $state][, $type][, $format][, $bitrate][, $samplerate][, $channels][, $bpm beats a minute][ at $speed]"
-        + "[, $shuffle][, $repeat][, $place in the list][, volume $volume][ on $site][ in $player][, open: $players][ $link]";
+        + "[ ($progress)][, $percent played][, over in $remaining][, $state][, $type][, $format][, $bitrate][, $samplerate][, $channels][, $bpm beats a minute][ at $speed]"
+        + "[, $shuffle][, $repeat][, $place in the list][, volume $volume][ on $site][ in $player][, also open: $others][ $link]";
 
     /// <summary>What /np can say, to begin with. What is in brackets is left out when the player doesn't tell it.</summary>
     private static readonly ImmutableArray<(string Name, string Value)> _presets =
@@ -216,7 +225,7 @@ public sealed class NowPlayingPlugin : IPlugin
                     return Answer(c, Nothing(), false);
                 }
 
-                _told.Value = new(playing);
+                _told.Value = new(playing, Site: await FindSiteAsync(playing));
                 var text = format();
                 _told.Value = await LookUpAsync(playing, text);
                 return !_isOver && await applecat.TellAsync(c.Conversation, text, isOnlyMe);
@@ -254,14 +263,31 @@ public sealed class NowPlayingPlugin : IPlugin
     private async Task<Telling> LookUpAsync(Playing playing, string text)
     {
         bool Has(string name) => text.Contains(name, StringComparison.OrdinalIgnoreCase);
-        async Task<string> AskFor(Func<Playing, string> how)
-        {
-            var asking = Task.Run(() => how(playing));
-            await WaitAsync(asking);
-            return asking.IsCompletedSuccessfully ? asking.Result : "";
-        }
+        return new(playing, playing.Address.Length > 0 ? playing.Address : Has("link") ? await AskForAsync(playing, AskAddress) : null,
+            _told.Value?.Site ?? (Has("site") || Has("playedon") ? await AskForAsync(playing, AskSite) : null));
+    }
 
-        return new(playing, playing.Address.Length > 0 ? playing.Address : Has("link") ? await AskFor(AskAddress) : null, Has("site") || Has("playedon") ? await AskFor(AskSite) : null);
+    private static async Task<string> AskForAsync(Playing playing, Func<Playing, string> how)
+    {
+        var asking = Task.Run(() => how(playing));
+        await WaitAsync(asking);
+        return asking.IsCompletedSuccessfully ? asking.Result : "";
+    }
+
+    private Func<bool> _hasLink = static () => false;
+    private Func<bool> _asksSite = static () => false;
+    private Func<string, bool> _isWatchedToo = static _ => false;
+
+    /// <summary>Browsers call everything music, so where it is on the web decides whether it is watched. Null when nothing depends on it.</summary>
+    private async Task<string?> FindSiteAsync(Playing playing) =>
+        playing.Site.Length > 0 ? playing.Site : _asksSite() && playing.Type != "video" && !WebSites.IsWatched(playing.Player) ? await AskForAsync(playing, AskSite) : null;
+
+    /// <summary>Whether it is a film, show or other video.</summary>
+    private bool IsWatched(Playing playing)
+    {
+        var site = _told.Value?.Site ?? playing.Site;
+        site = site.Length > 0 ? site : playing.Player;
+        return playing.Type == "video" || WebSites.IsWatched(site) || _isWatchedToo(site);
     }
 
     /// <summary>Until it is done, or a while has passed. Whether it is, and how it went, is for whoever asks.</summary>
@@ -271,7 +297,7 @@ public sealed class NowPlayingPlugin : IPlugin
     private async Task<string?> StatusAsync(Func<string> fill)
     {
         _isAskedFor.Value = true;
-        var playing = Pick(await Task.Run(AskPlayers));
+        var playing = Pick([.. (await Task.Run(AskPlayers)).Select(WebSites.Tidy)]);
         _told.Value = playing is null ? null : new(playing);
         return playing is null ? null : fill();
     }
@@ -310,7 +336,7 @@ public sealed class NowPlayingPlugin : IPlugin
             return Answer(c, "Announcing is on nowhere that you are in now. /np auto turns it on in a channel or private chat", false);
         }
 
-        _told.Value = new(playing);
+        _told.Value = new(playing, Site: await FindSiteAsync(playing));
         var text = format();
         _told.Value = await LookUpAsync(playing, text);
         if (_isOver)
@@ -368,7 +394,7 @@ public sealed class NowPlayingPlugin : IPlugin
             return;
         }
 
-        var playing = _asked is { IsCompletedSuccessfully: true } ? Choose(Tellable(_asked.Result), _ignored(), takesPaused: false, _ignoredTitles(), _preferred()) : null;
+        var playing = _asked is { IsCompletedSuccessfully: true } ? Choose(Tellable([.. _asked.Result.Select(WebSites.Tidy)]), _ignored(), takesPaused: false, _ignoredTitles(), _preferred()) : null;
         var hasAnswer = _asked is { IsCompletedSuccessfully: true };
         _asked = Task.Run(AskPlayers);
         if (!hasAnswer)
@@ -376,7 +402,7 @@ public sealed class NowPlayingPlugin : IPlugin
             return;
         }
 
-        LookAhead(playing, format);
+        LookAhead(playing);
         var due = _watch.See(playing?.Track, applecat.App.Clock.GetUtcNow(), [.. places.Where(p => CanTell(all[p]))], TimeSpan.FromSeconds(int.Parse(_after(), CultureInfo.InvariantCulture)),
             TimeSpan.FromMinutes(int.Parse(_every(), CultureInfo.InvariantCulture)));
         if (due.Count > 0)
@@ -391,7 +417,7 @@ public sealed class NowPlayingPlugin : IPlugin
     /// Only the tab in front tells its address, and by the time that a track is announced it can be
     /// another. So it is asked once as the track starts, and what it said is remembered.
     /// </summary>
-    private void LookAhead(Playing? playing, Func<string> format)
+    private void LookAhead(Playing? playing)
     {
         if (playing is null || playing.Track == _lookedAt || playing.Address.Length > 0)
         {
@@ -399,10 +425,7 @@ public sealed class NowPlayingPlugin : IPlugin
         }
 
         _lookedAt = playing.Track;
-        _told.Value = new(playing);
-        var hasLink = format().Contains("link", StringComparison.OrdinalIgnoreCase);
-        _told.Value = null;
-        if (hasLink)
+        if (_hasLink())
         {
             // How it went doesn't matter, since it is asked again when it is told.
             _ = WaitAsync(Task.Run(() => AskAddress(playing)));
@@ -411,7 +434,7 @@ public sealed class NowPlayingPlugin : IPlugin
 
     private async Task AnnounceAsync(Extension applecat, Playing playing, List<Conversation> places, Func<string> format)
     {
-        _told.Value = new(playing);
+        _told.Value = new(playing, Site: await FindSiteAsync(playing));
         var text = format();
         _told.Value = await LookUpAsync(playing, text);
         foreach (var place in places)
@@ -448,7 +471,13 @@ public sealed class NowPlayingPlugin : IPlugin
     private string Address(Playing playing) => _told.Value?.Address ?? (playing.Address.Length > 0 ? playing.Address : Ask(playing, AskAddress));
 
     /// <summary>The site that it is on. The same goes for it, unless the title of a window tells it.</summary>
-    private string Site(Playing playing) => _told.Value?.Site ?? Ask(playing, AskSite);
+    private string Site(Playing playing)
+    {
+        var site = _told.Value?.Site ?? (playing.Site.Length > 0 ? playing.Site : Ask(playing, AskSite));
+
+        // Some sites only say their own name, and Netflix on Netflix says it twice.
+        return site.Equals(playing.Title, StringComparison.OrdinalIgnoreCase) || site.Equals(playing.Player, StringComparison.OrdinalIgnoreCase) ? "" : site;
+    }
 
     private static string Ask(Playing playing, Func<Playing, string> how)
     {
@@ -487,7 +516,7 @@ public sealed class NowPlayingPlugin : IPlugin
         _isLate = !asked.IsCompleted;
         if (asked.IsCompletedSuccessfully)
         {
-            (_last, _toldAt) = (asked.Result, TimeProvider.System.GetTimestamp());
+            (_last, _toldAt) = ([.. asked.Result.Select(WebSites.Tidy)], TimeProvider.System.GetTimestamp());
         }
         else if (!_isLate || TimeProvider.System.GetElapsedTime(_toldAt) > _stale)
         {

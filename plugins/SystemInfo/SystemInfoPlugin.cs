@@ -27,12 +27,12 @@ namespace SystemInfo;
 public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
 {
     private const string Usual = "$os[ $release][ $edition][ $version] ([$build, ]$arch)[, $cpu], $cores threads[, $gpu][, $memory memory][, $storage][, up $uptime]";
-    private const string Everything = "$os[ $release][ $edition][ $version] ([$build, ]$arch)[, installed $installed][, $packages packages][, computer $model][, main board $board][, firmware $bios][, a $case][, Secure Boot $secureboot]"
-        + "[, $cpu][, $physicalcores cores], $cores threads[, $cpuspeed][, now $cpuspeednow][, socket $cpusocket][, $cpubus times $cpumultiplier][, cache $cpucache][, $cpuload busy][, $cputemp][, load average $loadaverage]"
-        + "[, $gpu][, $gpumemory graphics memory][, $gpumemoryused of it in use][, graphics $gpuload busy][, graphics at $gpuspeed][, $gputemp][, $gpupower][, fan at $gpufan][, graphics driver $gpudriver]"
+    private const string Everything = "$os[ $release][ $edition][ $version] ([$build, ]$arch)[, installed $installed][, $packages packages][, computer $model][, main board $board][, firmware $bios][, a $case][, Secure Boot $secureboot][, starts with $bootmode][, TPM $tpm][, a virtual machine of $virtualmachine][, started by $init]"
+        + "[, $cpu][, $physicalcores cores][, $coretypes], $cores threads[, $cpufeatures][, $cpuspeed][, now $cpuspeednow][, socket $cpusocket][, $cpubus times $cpumultiplier][, cache $cpucache][, $cpuload busy][, $cputemp][, load average $loadaverage]"
+        + "[, $gpu][, $gpumemory graphics memory][, $gpumemoryused of it in use][, graphics $gpuload busy][, graphics at $gpuspeed][, $gputemp][, $gpupower][, fan at $gpufan][, graphics driver $gpudriver][, neural processor $npu]"
         + "[, $memory memory][, $memorytype][, $memorymodules modules][, made by $memorymaker][, room for $memorymost][, $memoryused in use][, $memoryload][, $memoryfree free][, page file $swap][, $swapused of it in use]"
-        + "[, storage $storage][, by drive $drivespace][, $storagefree free of $storagetotal on all drives][, drives $disks][, disc drive $opticaldrives][, file system $filesystem][, screens $screens][, monitors $monitors][, scale $scale][, $theme theme][, desktop $desktop][, sound $audio][, microphone $microphone]"
-        + "[, battery $battery][, $batterytime left][, battery health $batteryhealth][, charged $batterycycles times][, power plan $powerplan][, up $uptime][, on since $started][, longest $uptimerecord][, $processes processes][, .NET $dotnet][, AppleCat uses $appmemory][, open for $appuptime]";
+        + "[, storage $storage][, by drive $drivespace][, $storagefree free of $storagetotal on all drives][, drives $disks][, now $diskspeed][, disc drive $opticaldrives][, file system $filesystem][, screens $screens][, monitors $monitors][, HDR $hdr][, brightness $brightness][, scale $scale][, $theme theme][, desktop $desktop][, sound $audio][, microphone $microphone][, camera $camera][, mouse $mouse][, game controller $controller][, Bluetooth $bluetooth]"
+        + "[, battery $battery][, $batterytime left][, battery health $batteryhealth][, charged $batterycycles times][, holds $batterysize][, $batterypower now][, power plan $powerplan][, up $uptime][, longest $uptimerecord][, $processes processes][, $threads threads in all][, $handles handles][, .NET $dotnet][, AppleCat $appversion uses $appmemory][, at most $apppeak][, $appcpu of the processor][, in $terminal][, open for $appuptime]";
     private Func<string> _sizes = static () => "GB";
     private Func<string> _units = static () => "auto";
     private Func<string> _decimals = static () => "0";
@@ -52,9 +52,11 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
                 ("Usual", Usual),
                 ("Short", "[$cpu][, $memory memory][, $gpu]"),
                 ("Memory and storage", "[$memoryused of $memory memory in use][, storage $storage]"),
+                ("How busy it is now", "[Processor $cpuload][ at $cpuspeednow][, graphics $gpuload][, memory $memoryload][, drives $diskspeed][, battery $battery][, $batterypower]"),
+                ("What is connected", "[Screens $monitors][, sound $audio][, microphone $microphone][, camera $camera][, mouse $mouse][, game controller $controller][, Bluetooth $bluetooth]"),
                 ("Everything", Everything),
                 ("Everything, with what says something about you, such as your screen reader and private address", Everything
-                    + "[, screen reader $screenreader][, contrast theme $contrast][, language $language][, online by $connection][, network adapter $networkadapter][, $bandwidth][, traffic $traffic][, by adapter $adaptertraffic][, AppleCat opened $appruns][, open for $appruntime in all][, IRC traffic $apptraffic][, $applines][, computer name $computername][, user $username][, private address $privateaddress]"),
+                    + "[, screen reader $screenreader][, contrast theme $contrast][, language $language][, online by $connection][, network adapter $networkadapter][, $bandwidth][, traffic $traffic][, by adapter $adaptertraffic][, AppleCat opened $appruns][, open for $appruntime in all][, IRC traffic $apptraffic][, $applines][, $applinerate a minute][, in all $apptrafficall][, $applinesall][, open programs $apps][, keyboard $keyboard][, Wi-Fi signal $wifisignal][, $timezone][, $localtime][, computer name $computername][, user $username][, private address $privateaddress]"),
                 ("Only the system and the time since restart", "$os[ $release][, up $uptime]"),
             ],
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $cpu, $memory memory" : null,
@@ -85,6 +87,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             ChoiceLabels = ["The system drive", "All drives in this computer"],
         });
 
+        _app = applecat.App;
         _computer = Ask() ?? _computer;
         foreach (var part in Parts())
         {
@@ -93,7 +96,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         }
 
         ReadRecord(applecat.DataFolder);
-        _usage = new AppUsage(Path.Combine(applecat.DataFolder, "applecat-usage.txt"), Environment.ProcessId, AppUsage.AppStarted(), static () => DateTime.UtcNow);
+        _usage = new AppUsage(Path.Combine(applecat.DataFolder, "applecat-usage.txt"), Environment.ProcessId, AppUsage.AppStarted(), static () => DateTime.UtcNow, traffic: AppTraffic);
         applecat.AddTimer(TimeSpan.FromHours(1), () =>
         {
             KeepRecord();
@@ -106,7 +109,8 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         [
             ("Processor and memory", "[Processor $cpuload][, memory $memoryload]"),
             ("Processor", "[Processor $cpuload]"),
-            ("Memory", "[Memory $memory]"),
+            ("Memory", "[Memory $memoryload]"),
+            ("Drives", "[Drives $diskspeed]"),
             ("Time since restart", "[Up $uptime]"),
         ]);
         applecat.AddCommand(
@@ -254,9 +258,15 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("biosdate", "Firmware date", "the date of its firmware", Once(() => c.FirmwareParts.Date)),
             new("case", "Kind of computer", "laptop, desktop or another kind", Once(() => c.Case)),
             new("secureboot", "Secure Boot", "on or off", Once(() => c.SecureBoot)),
+            new("bootmode", "Starts with", "UEFI or BIOS", Once(() => c.BootMode)),
+            new("tpm", "Security chip", "the version of its TPM, such as 2.0", Once(() => c.SecurityChip)),
+            new("virtualmachine", "Virtual machine", "what it is a virtual machine of, such as VirtualBox or WSL", Once(() => c.VirtualMachine)),
+            new("init", "Startup system", "what starts the services of Linux, such as systemd", Once(() => c.Starter)),
             new("cpu", "Processor", "the computer's processor", Once(() => c.Processor)),
             new("physicalcores", "Cores", "how many cores the processor has", Once(() => Number(c.Cores))),
             new("cores", "Threads", "how many threads the processor runs at once", () => Number(Environment.ProcessorCount)),
+            new("coretypes", "Kinds of cores", "how many of its cores are fast and how many save power, such as 8 fast, 16 saving power", Once(() => c.CoreKinds is ( > 0, _) and var (fast, saving) ? $"{fast} fast, {saving} saving power" : "")),
+            new("cpufeatures", "Processor features", "what it knows for faster programs, such as AVX2, AES", Once(Features)),
             new("cpuspeed", "Processor speed", "its usual speed, such as 3.8 GHz", Once(() => Gigahertz(c.Speed))),
             new("cpuspeednow", "Processor speed now", "how fast it works now, such as 4.6 GHz", () => Gigahertz(c.SpeedNow())),
             new("cpusocket", "Processor socket", "what the processor sits in, such as LGA1700", Once(() => c.Socket)),
@@ -275,6 +285,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("gpupower", "Graphics power", "how much power the graphics use now, such as 35 W", () => Rounded(c.GraphicsPower(), "W")),
             new("gpufan", "Graphics fan", "how fast the fan of the graphics turns, such as 40%", c.GraphicsFan),
             new("gpudriver", "Graphics driver", "the version of the graphics driver", Once(() => c.GraphicsDriver)),
+            new("npu", "Neural processor", "what works out AI, beside the graphics", Once(() => string.Join(" and ", c.NeuralProcessors()))),
             new("memory", "Memory", "how much memory it has", () => Size(c.Memory().Total)),
             new("memoryused", "Memory in use", "how much of its memory is in use", () => c.Memory() is var (total, free) ? Size(total - free) : ""),
             new("memoryfree", "Free memory", "how much of its memory is free", () => Size(c.Memory().Free)),
@@ -292,35 +303,57 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("filesystem", "File system", "how files are kept on the system drive, such as NTFS", () => c.Places() is [var first, ..] ? new DriveInfo(first).DriveFormat : ""),
             new("opticaldrives", "Disc drive", "what reads CDs and DVDs", () => string.Join(", ", c.OpticalDrives())),
             new("disks", "Drives", "its drives by name, such as Samsung SSD 990 PRO (1.8 TB, NVMe SSD)", () => string.Join(", ", c.Disks().Select(d => $"{d.Name} ({Size(d.Size)}, {d.Kind})"))),
+            new("diskspeed", "Drives now", "how much the drives read and write now, such as 12.5 MB/s read, 300 KB/s written", () => Drives() is var (read, written) ? $"{Rate(read)} read, {Rate(written)} written" : ""),
+            new("diskread", "Drives reading now", "how much they read now", () => Drives() is var (read, _) ? Rate(read) : ""),
+            new("diskwrite", "Drives writing now", "how much they write now", () => Drives() is var (_, written) ? Rate(written) : ""),
             new("screen", "Screen", "its main screen, such as 1920x1080 at 60 Hz", () => c.Screens() is [var main, ..] ? main : ""),
             new("screens", "Screens", "all its screens", () => string.Join(", ", c.Screens())),
             new("monitors", "Monitors", "its screens by name and size, such as DELL U2723QE, 27 inch", () => string.Join(" and ", c.Monitors())),
+            new("hdr", "HDR", "on or off, when a screen can show it", c.Hdr),
+            new("brightness", "Brightness", "how bright the screen of a laptop is, such as 60%", () => c.Brightness() is { } level ? $"{level}%" : ""),
             new("scale", "Scale", "how large the system shows things, such as 150%", c.Scale),
             new("theme", "Theme", "dark or light", c.Theme),
             new("desktop", "Desktop", "the desktop of Linux, such as GNOME on Wayland", Once(() => c.Desktop)),
             new("audio", "Sound", "what sound comes out of", c.Audio),
             new("microphone", "Microphone", "what records sound", c.Microphone),
+            new("camera", "Camera", "its cameras", () => string.Join(" and ", c.Cameras())),
+            new("mouse", "Mouse", "what points on the screen", () => string.Join(" and ", c.Mice())),
+            new("controller", "Game controller", "what games are played with", () => string.Join(" and ", c.Controllers())),
+            new("bluetooth", "Bluetooth", "what connects it over Bluetooth", () => string.Join(" and ", c.Bluetooth())),
             new("battery", "Battery", "its battery, such as 80%, charging", () => c.Battery() is { } battery ? $"{battery.Percent}%{(battery.IsCharging ? ", charging" : battery.IsPluggedIn ? ", plugged in" : "")}" : ""),
             new("batterytime", "Battery time left", "how long the battery will last, such as 2h 5m", () => c.Battery()?.Left is { } left ? Length(left, _times()) : ""),
             new("batteryhealth", "Battery health", "how much the battery holds of what it did when it was new, such as 92%", () => c.Battery()?.Health is { } health ? $"{health}%" : ""),
             new("batterycycles", "Battery cycles", "how often the battery was charged", () => Number(c.Battery()?.Cycles ?? 0)),
+            new("batterypower", "Battery power", "how much power goes in or out of the battery now, such as 12.5 W", () => c.Battery()?.Power is { } watts ? watts.ToString("0.0", CultureInfo.InvariantCulture) + " W" : ""),
+            new("batterysize", "Battery size", "how much the battery holds when it is full, such as 54 Wh", () => Rounded(c.Battery()?.Holds, "Wh")),
             new("powerplan", "Power plan", "how it saves power, such as Balanced", c.PowerPlan),
             new("uptime", "Up", "how long the computer has been on", () => Length(TimeSpan.FromMilliseconds(Environment.TickCount64), _times())),
             new("started", "On since", "when the computer was started", () => DateTime.Now.AddMilliseconds(-Environment.TickCount64).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
             new("uptimerecord", "Longest up", "the longest that the computer was on, since System info was installed", () => Length(Record(), _times())),
             new("processes", "Processes", "how many programs and services are running", () => Number(System.Diagnostics.Process.GetProcesses().Length)),
+            new("threads", "Threads of all programs", "how many threads they have together", () => Number(c.Running().Threads)),
+            new("handles", "Open handles", "how many files and the like they have open", () => Number(c.Running().Handles)),
             new("dotnet", ".NET", "the version of .NET that AppleCat runs on", () => Environment.Version.ToString()),
             new("appmemory", "AppleCat's memory", "how much memory AppleCat uses", () => $"{Environment.WorkingSet >> 20} MB"),
+            new("apppeak", "AppleCat's most memory", "the most memory that AppleCat used since it was opened", () => { using var own = System.Diagnostics.Process.GetCurrentProcess(); return $"{own.PeakWorkingSet64 >> 20} MB"; }),
+            new("appcpu", "AppleCat's processor time", "how long AppleCat kept the processor busy since it was opened", () => Length(Environment.CpuUsage.TotalTime, _times())),
+            new("appversion", "AppleCat's version", "the version of AppleCat", () => ChatApp.Version),
+            new("terminal", "Terminal", "what AppleCat runs in, when it is the version for a terminal", Terminal),
             new("appuptime", "AppleCat open for", "how long AppleCat has been open", () => _usage is { } usage ? Length(usage.Now, _times()) : ""),
             new("appruns", "AppleCat opened", "how often AppleCat was opened, since System info was installed", () => _usage is { } usage ? Phrases.Count(usage.Runs, "time") : "", IsPrivate: true),
             new("appruntime", "AppleCat open in all", "how long AppleCat was open in all, since System info was installed", () => _usage is { } usage ? Length(usage.All, _times()) : "", IsPrivate: true),
             new("apptraffic", "AppleCat's traffic", "how much IRC received and sent since AppleCat was opened", () => Written(AppTraffic()), IsPrivate: true),
             new("applines", "AppleCat's lines", "how many lines IRC received and sent since AppleCat was opened", () => WrittenLines(AppTraffic()), IsPrivate: true),
+            new("applinerate", "AppleCat's lines a minute", "how many lines IRC received in a minute, on average since AppleCat was opened", LineRate, IsPrivate: true),
+            new("apptrafficall", "AppleCat's traffic in all", "how much IRC received and sent every time that AppleCat was open, since System info counts it", () => Written(AllTraffic()), IsPrivate: true),
+            new("applinesall", "AppleCat's lines in all", "the same in lines", () => WrittenLines(AllTraffic()), IsPrivate: true),
+            new("apps", "Open programs", "the programs that have a window, such as Firefox and Notepad", () => string.Join(", ", c.OpenPrograms()), IsPrivate: true),
             new("screenreader", "Screen reader", "the screen reader that is running, such as NVDA or Orca", ScreenReader, IsPrivate: true),
             new("contrast", "Contrast theme", "on, when a contrast theme is", c.Contrast, IsPrivate: true),
             new("language", "Language", "the language of the system, such as English (United States)", () => CultureInfo.InstalledUICulture.EnglishName, IsPrivate: true),
             new("connection", "Connection", "how it is online, such as Wi-Fi, 866 Mbps", Connection, IsPrivate: true),
             new("networkadapter", "Network adapter", "what connects it to the network", () => string.Join(" and ", Online().Select(n => n.Description).Distinct()), IsPrivate: true),
+            new("wifisignal", "Wi-Fi signal", "how well Wi-Fi is received, on Linux, such as 80%", () => c.WirelessSignal() is { } signal ? $"{signal}%" : "", IsPrivate: true),
             new("bandwidth", "Traffic now", "how fast it receives and sends now, such as 1.2 MB/s down, 80 KB/s up", () => Flow() is var (down, up) ? $"{Rate(down)} down, {Rate(up)} up" : "", IsPrivate: true),
             new("download", "Receiving now", "how fast it receives now", () => Flow() is var (down, _) ? Rate(down) : "", IsPrivate: true),
             new("upload", "Sending now", "how fast it sends now", () => Flow() is var (_, up) ? Rate(up) : "", IsPrivate: true),
@@ -328,6 +361,9 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("sent", "Sent", "how much was sent since the computer was started, over what connects it now", () => Size(Moved().Sent, 1), IsPrivate: true),
             new("traffic", "Traffic", "what was received and sent since the computer was started, over what connects it now", Traffic, IsPrivate: true),
             new("adaptertraffic", "Traffic by adapter", "the same for each of Ethernet, Wi-Fi and the like", AdapterTraffic, IsPrivate: true),
+            new("keyboard", "Keyboard", "what you type on", () => string.Join(" and ", c.Keyboards()), IsPrivate: true),
+            new("timezone", "Time zone", "how far your time is from UTC, such as UTC-06:00", () => DateTimeOffset.Now.Offset is var from ? $"UTC{(from < TimeSpan.Zero ? "-" : "+")}{from:hh\\:mm}" : "", IsPrivate: true),
+            new("localtime", "Your time", "the time where you are", () => DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture), IsPrivate: true),
             new("computername", "Computer name", "the name that the computer was given", () => Environment.MachineName, IsPrivate: true),
             new("username", "User name", "the name of your account on the computer", () => Environment.UserName, IsPrivate: true),
             new("privateaddress", "Private address", "its address in your own network", () => string.Join(", ", Addresses()), IsPrivate: true),
@@ -498,6 +534,26 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         return string.Join(" and ", running);
     }
 
+    /// <summary>What the processor can do that newer programs ask for.</summary>
+    private static string Features() => string.Join(", ", new[]
+    {
+        (System.Runtime.Intrinsics.X86.Sse42.IsSupported, "SSE4.2"), (System.Runtime.Intrinsics.X86.Avx.IsSupported, "AVX"), (System.Runtime.Intrinsics.X86.Avx2.IsSupported, "AVX2"),
+        (System.Runtime.Intrinsics.X86.Avx512F.IsSupported, "AVX-512"), (System.Runtime.Intrinsics.X86.Aes.IsSupported || System.Runtime.Intrinsics.Arm.Aes.IsSupported, "AES"),
+        (System.Runtime.Intrinsics.Arm.AdvSimd.IsSupported, "NEON"),
+    }.Where(f => f.Item1).Select(f => f.Item2));
+
+    /// <summary>What a terminal says about itself. A window that was started from one has that too, but isn't in it.</summary>
+    private string Terminal()
+    {
+        if (_app?.Kind != ClientKind.Cli)
+        {
+            return "";
+        }
+
+        static string Set(string name) => Environment.GetEnvironmentVariable(name) ?? "";
+        return Set("TERM_PROGRAM") is { Length: > 0 } program ? $"{program} {Set("TERM_PROGRAM_VERSION")}".Trim() : Set("WT_SESSION").Length > 0 ? "Windows Terminal" : Set("STY").Length > 0 ? "screen" : Set("TERM");
+    }
+
     // ---- The network.
 
     private static IEnumerable<NetworkInterface> Online() => NetworkInterface.GetAllNetworkInterfaces().Where(n =>
@@ -546,6 +602,25 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             }
 
             return _flow;
+        }
+    }
+
+    private readonly Lock _measuringDrives = new();
+    private (double Read, double Written)? _drivesNow;
+    private long _drivesAt;
+
+    /// <summary>The same for the drives.</summary>
+    private (double Read, double Written)? Drives()
+    {
+        lock (_measuringDrives)
+        {
+            if (_drivesAt == 0 || TimeProvider.System.GetElapsedTime(_drivesAt) > TimeSpan.FromSeconds(2))
+            {
+                _drivesNow = _computer.DriveSpeed();
+                _drivesAt = TimeProvider.System.GetTimestamp();
+            }
+
+            return _drivesNow;
         }
     }
 

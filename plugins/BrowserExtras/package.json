@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "BrowserExtras",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "about": "Adds /www, which tells others the page that is open in your browser, and /pages, which lists the open tabs of Firefox, Chrome, Brave, Edge and the like, to share or copy one. Nothing is asked of any website, and private windows are never told.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
@@ -10,6 +10,13 @@
     "windows"
   ],
   "changes": [
+    {
+      "version": "1.3.0",
+      "what": [
+        "What /browsers says has the preset Everything too, with the sites and pages",
+        "It knows many more sites, such as Disney+, Paramount+, Peacock and BBC iPlayer"
+      ]
+    },
     {
       "version": "1.2.0",
       "what": [

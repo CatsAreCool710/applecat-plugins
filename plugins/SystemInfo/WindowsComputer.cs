@@ -396,33 +396,25 @@ internal sealed partial class WindowsComputer : Computer, IDisposable
             return null;
         }
 
-        var (health, cycles) = Wear();
+        var (health, cycles, watts, holds) = Wear();
         return new(power.Percent, (power.Battery & 8) != 0, power.IsPluggedIn == 1)
         {
             Left = power.SecondsLeft > 0 ? TimeSpan.FromSeconds(power.SecondsLeft) : null,
             Health = health,
             Cycles = cycles,
+            Power = watts,
+            Holds = holds,
         };
     }
 
-    /// <summary>What the battery itself knows of how it has aged.</summary>
-    private static (int? Health, int? Cycles) Wear()
+    /// <summary>What the battery itself knows of how it has aged, and what it does now.</summary>
+    private static (int? Health, int? Cycles, double? Power, double? Holds) Wear()
     {
         const uint QueryTag = 0x294040;
         const uint QueryInformation = 0x294044;
-        var batteries = new Guid("72631e54-78a4-11d0-bcf7-00aa00b7b32a");
-        if (CM_Get_Device_Interface_List_Size(out var length, batteries, null, 0) != 0 || length <= 1)
-        {
-            return default;
-        }
-
-        var paths = new char[length];
-        if (CM_Get_Device_Interface_List(batteries, null, paths, length, 0) != 0)
-        {
-            return default;
-        }
-
-        foreach (var path in new string(paths).Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        const uint QueryStatus = 0x29404C;
+        const uint OnlyParts = 0x40000000;
+        foreach (var path in Interfaces(new("72631e54-78a4-11d0-bcf7-00aa00b7b32a")))
         {
             const uint ReadAndWrite = 0xC0000000;
             using var battery = CreateFile(path, ReadAndWrite, FileShare.ReadWrite, 0, FileMode.Open, 0, 0);
@@ -431,7 +423,13 @@ internal sealed partial class WindowsComputer : Computer, IDisposable
             if (!battery.IsInvalid && Ask(battery, QueryTag, new byte[4], tag) && Ask(battery, QueryInformation, [.. tag, 0, 0, 0, 0, 0, 0, 0, 0], about))
             {
                 var (made, full, cycles) = (BitConverter.ToUInt32(about, 12), BitConverter.ToUInt32(about, 16), BitConverter.ToUInt32(about, 32));
-                return (made is > 0 and < uint.MaxValue && full is > 0 and < uint.MaxValue ? (int)Math.Min(100, full * 100L / made) : null, cycles is > 0 and < 100_000 ? (int)cycles : null);
+
+                // Some count in parts of what they hold, which is no energy.
+                var state = new byte[16];
+                var isEnergy = (BitConverter.ToUInt32(about, 0) & OnlyParts) == 0;
+                double? watts = isEnergy && Ask(battery, QueryStatus, [.. tag, .. new byte[16]], state) && BitConverter.ToInt32(state, 12) is not (0 or int.MinValue) and var rate ? Math.Abs(rate / 1000.0) : null;
+                return (made is > 0 and < uint.MaxValue && full is > 0 and < uint.MaxValue ? (int)Math.Min(100, full * 100L / made) : null, cycles is > 0 and < 100_000 ? (int)cycles : null,
+                    watts, isEnergy && full is > 0 and < uint.MaxValue ? full / 1000.0 : null);
             }
         }
 

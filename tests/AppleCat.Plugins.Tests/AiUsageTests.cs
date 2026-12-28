@@ -480,7 +480,7 @@ public sealed class AiUsageTests : IDisposable
 
             // Nothing was used yet.
             Assert.False(await Type("/aiusage"));
-            Assert.Equal("! The AI tool that is open wasn't used in the last 7 days", t.Listener.Said[^1]);
+            Assert.Equal("! The AI app that is open wasn't used in the last 7 days", t.Listener.Said[^1]);
             Assert.False(await Type("/aiusage list"));
 
             Write("claude/projects/a/1.jsonl", Claude(_now.AddHours(-1), "one", 1100));
@@ -495,7 +495,7 @@ public sealed class AiUsageTests : IDisposable
             Assert.Equal("Claude Code", Variables.Fill("$aiusage.agent", t.Network));
             Assert.True(await Type("/set AiUsage.tool auto"));
             Assert.True(await Type("/aiusage list"));
-            Assert.Equal("! 2 AI tools listed", t.Listener.Said[^1]);
+            Assert.Equal("! 2 AI apps listed", t.Listener.Said[^1]);
             Assert.Contains(channel.Lines, l => l.Text == "Codex: gpt-6-luna, 40% of this week's limit, starts again in 3 days, 2.5K tokens in 1 answer today, used just now");
             Assert.False(await Type("/aiusage nothing"));
             Assert.Equal("! There is no part nothing. /aiusage parts has them all", t.Listener.Said[^1]);
