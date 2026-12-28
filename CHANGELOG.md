@@ -6,7 +6,7 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Added
 
-- NowPlaying 1.7.0, MediaControl 1.3.0, BrowserExtras 1.2.0 and SystemInfo 1.8.0 work on the Mac. macOS asks once for each player or browser whether AppleCat may, and only when you use a command that needs it.
+- NowPlaying 1.9.0, MediaControl 1.3.0, BrowserExtras 1.3.0 and SystemInfo 1.9.0 work on the Mac. macOS asks once for each player or browser whether AppleCat may, and only when you use a command that needs it.
 - System info: /netstats, /appstats, /diskspace, /sysmem and /screens.
 - Variables of every plugin begin with whose they are, such as `$np.track` and `$sysinfo.cpu`. In the plugin's own formats `$track` is enough.
 - Every plugin has a README and a changelog of its own, and new ones need them.
@@ -49,6 +49,22 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Fixed
 
+- AiUsage 1.2.2, BrowserExtras 1.1.2, NowPlaying 1.7.1, RoomTemps 1.1.2 and SystemInfo 1.8.2: `-me` tells only you beside a comma too, as in `/www link,-me`. Before, that went to the conversation.
+- BrowserExtras 1.1.2 and NowPlaying 1.7.1: links with something like a key anywhere in them are told to nobody.
+- NowPlaying 1.7.1: a title that is only the name of a file isn't told to others unless you allow it, and `/np all` says where it couldn't be told.
+- ChannelGuard 1.1.2: op and voice go only to the account that someone has at that moment, `/autoop remove` takes away exactly what you name, and a channel key that an old version kept is deleted.
+- FileServers 1.1.3: only a file with exactly the name that you asked for is taken by itself, and a file is only asked for where it was offered.
+- RoomTemps 1.1.2: after signing out nothing is told of your rooms any more, and rooms with a comma in their name can be kept private.
+- AiUsage 1.2.2: Codex conversations that go on from another count once, and nothing is lost at midnight.
+- MediaControl 1.2.2: the volume of a site that is installed as an app is never that of another program with the same name.
+- SystemInfo 1.8.2: counts how often AppleCat was open rightly when it is opened twice at once.
+- BrowserExtras 1.1.1: `/pages all` leaves out tabs whose address isn't known, since they could be on your own network, and says how many.
+- ChannelGuard 1.1.1: `/modelock` works again after a quarrel about the modes, and automatic op and voice reach everyone, also when many have to be looked up.
+- FileServers 1.1.2: nobody can offer files in the name of another bot.
+- MediaControl 1.2.1: the volume of a site that is installed as an app can be changed.
+- SystemInfo 1.8.1: drives on Linux are named without your user name.
+- RoomTemps 1.1.1 and AiUsage 1.2.1: Sensibo isn't asked each minute after trouble, and a full limit is told of once.
+- The checks before a push look at exactly what is pushed.
 - NowPlaying 1.4.1 and MediaControl 1.0.1: name the app that plays something, instead of Msedgewebview2, when it shows web pages with a part of Edge.
 - SystemInfo 1.4.0: names a second graphics card that no screen uses, and long names of sound devices in full.
 - NowPlaying 1.4.0: an announcement is about its own track, old answers aren't told as new, and one stuck player doesn't hide the others.

@@ -28,6 +28,16 @@ public sealed class RulesTests : IDisposable
     private static readonly string _root = Root();
     private readonly string _folder = Directory.CreateTempSubdirectory("applecat-test-").FullName;
 
+    /// <summary>Variables that say what others say too, such as the artist, which is in the track.</summary>
+    private static readonly Dictionary<string, string> _twice = new()
+    {
+        ["AiUsage"] = "hours week reset contexttokens",
+        ["BrowserExtras"] = "pages browsers",
+        ["NowPlaying"] = "artist title length position playedon",
+        ["RoomTemps"] = "temps humidities names count rooms climate mode target",
+        ["SystemInfo"] = "boardmaker boardname boardversion biosmaker biosversion biosdate screen download upload received sent",
+    };
+
     public static TheoryData<string> Plugins => [.. Directory.EnumerateDirectories(Path.Combine(_root, "plugins")).Where(d => File.Exists(Path.Combine(d, "package.json"))).Select(d => Path.GetFileName(d)!)];
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
@@ -88,5 +98,36 @@ public sealed class RulesTests : IDisposable
         var missing = it.Commands.Select(c => "/" + c.Command.Name).Concat(it.Variables.Select(v => $"${it.VariableSpace}.{v.Name}")).Concat(it.OwnSettings.Select(s => s.Label.Split(" (")[0].Split(':')[0]))
             .Where(n => !text.Contains(n, StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.True(missing.Count == 0, $"{name}'s README doesn't have {string.Join(", ", missing)}");
+
+        // A preset called Everything has every variable, apart from those that would tell the same twice.
+        var everything = string.Join(' ', it.OwnSettings.SelectMany(s => s.Presets).Where(p => p.Name.StartsWith("Everything", StringComparison.Ordinal)).Select(p => p.Value));
+        if (everything.Length > 0)
+        {
+            var twice = _twice.GetValueOrDefault(name, "").Split(' ');
+            var left = it.Variables.Select(v => v.Name).Except(twice).Where(v => !Regex.IsMatch(everything, $@"\${v}(?![a-z])")).ToList();
+            Assert.True(left.Count == 0, $"Everything in {name} leaves out {string.Join(", ", left)}");
+        }
+
+        // What people have saved goes on working after an update. The library of BrowserExtras that isn't for Windows is for the Mac.
+        CheckNames(it, name, isMac: OperatingSystem.IsMacOS() || (name == "BrowserExtras" && !IsForWindows));
     });
+
+#if WINDOWS
+    private const bool IsForWindows = true;
+#else
+    private const bool IsForWindows = false;
+#endif
+
+    /// <summary>A Mac has a list of its own for the plugins that offer less or more there.</summary>
+    private static void CheckNames(Extension it, string name, bool isMac)
+    {
+        var ofMac = Path.Combine(_root, "tests", "saved-names-mac.txt");
+        SavedNames.Check(isMac && File.ReadLines(ofMac).Any(l => l.StartsWith(name + " ", StringComparison.Ordinal)) ? ofMac : Path.Combine(_root, "tests", "saved-names.txt"), name + " ",
+        [
+            .. it.Commands.Select(c => $"{name} /{c.Command.Name}"),
+            .. it.Variables.Select(v => $"{name} ${it.VariableSpace}.{v.Name}"),
+            .. it.Settings.Select(s => (Name: s.Name.Replace(it.Name + ".", name + ".", StringComparison.Ordinal), s.Choices, s.IsSwitch))
+                .SelectMany(s => s.Choices.Where(_ => !s.IsSwitch).Select(c => $"{name} {s.Name} = {c}").Append($"{name} {s.Name}")),
+        ]);
+    }
 }

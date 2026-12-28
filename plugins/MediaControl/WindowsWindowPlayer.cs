@@ -26,7 +26,7 @@ namespace MediaControl;
 /// A player that Windows itself can't control. Its window gets what a media key would send, or what
 /// it takes from other programs, if that is more.
 /// </summary>
-internal sealed partial class WindowPlayer(nint window, uint process, Playing now, bool isMuted) : IPlayer
+internal sealed partial class WindowPlayer(nint window, uint process, Playing now, bool isMuted, string mixer) : IPlayer
 {
     private const uint Private = 0x400;
     private const uint Command = 0x111;
@@ -62,8 +62,8 @@ internal sealed partial class WindowPlayer(nint window, uint process, Playing no
 
     private bool Do(Order order) => order.Deed switch
     {
-        Deed.Volume => WindowsVolume.Change(now.Player, order.Volume, null),
-        Deed.Mute => WindowsVolume.Change(now.Player, null, order.IsOn),
+        Deed.Volume => WindowsVolume.Change(mixer, order.Volume, null),
+        Deed.Mute => WindowsVolume.Change(mixer, null, order.IsOn),
         _ when IsWinamp => TellWinamp(order),
         _ when IsPot => TellPot(order),
         _ when now.Player == "foobar2000" => TellFoobar(order.Deed),

@@ -22,13 +22,11 @@ namespace SystemInfo;
 /// <summary>What NVIDIA's own driver tells about the first of its cards, through the library that comes with it.</summary>
 internal sealed class Nvidia : IDisposable
 {
-    private readonly nint _library;
-    private readonly nint _card;
-
-    private Nvidia(nint library, nint card) => (_library, _card) = (library, card);
+    /// <summary>The library and the first card. They are looked for when something is asked for the first time.</summary>
+    private readonly Lent<(nint Library, nint Card)> _its = new(Find, LetGo);
 
     /// <summary>Null on a computer without such a card or without its driver.</summary>
-    public static Nvidia? Find()
+    private static (nint Library, nint Card)? Find()
     {
         // Only from where the driver puts it.
         if (!NativeLibrary.TryLoad(OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "nvml.dll") : "libnvidia-ml.so.1", out var library))
@@ -40,7 +38,7 @@ internal sealed class Nvidia : IDisposable
         {
             if (Of<Card>(library, "nvmlDeviceGetHandleByIndex_v2") is { } first && first(0, out var card) == 0)
             {
-                return new(library, card);
+                return (library, card);
             }
 
             _ = Of<Start>(library, "nvmlShutdown")?.Invoke();
@@ -50,33 +48,37 @@ internal sealed class Nvidia : IDisposable
         return null;
     }
 
+    private static void LetGo((nint Library, nint Card) its)
+    {
+        _ = Of<Start>(its.Library, "nvmlShutdown")?.Invoke();
+        NativeLibrary.Free(its.Library);
+    }
+
     /// <summary>In degrees Celsius.</summary>
     public double? Temperature => One("nvmlDeviceGetTemperature", 0);
 
     /// <summary>In watts.</summary>
-    public double? Power => Of<Number>(_library, "nvmlDeviceGetPowerUsage") is { } ask && ask(_card, out var milliwatts) == 0 ? milliwatts / 1000.0 : null;
+    public double? Power => Simple("nvmlDeviceGetPowerUsage") / 1000.0;
 
     /// <summary>In percent of the fastest.</summary>
-    public int? Fan => Of<Number>(_library, "nvmlDeviceGetFanSpeed") is { } ask && ask(_card, out var speed) == 0 ? (int)speed : null;
+    public int? Fan => (int?)Simple("nvmlDeviceGetFanSpeed");
 
     /// <summary>In GHz.</summary>
     public double? Speed => One("nvmlDeviceGetClockInfo", 0) / 1000;
 
     /// <summary>How busy it is, in percent.</summary>
-    public int? Load => Of<Pair>(_library, "nvmlDeviceGetUtilizationRates") is { } ask && ask(_card, out var both) == 0 ? (int)both.First : null;
+    public int? Load => _its.Ask(i => Of<Pair>(i.Library, "nvmlDeviceGetUtilizationRates") is { } ask && ask(i.Card, out var both) == 0 ? (int?)both.First : null);
 
-    public (long Total, long Used) Memory => Of<Sizes>(_library, "nvmlDeviceGetMemoryInfo") is { } ask && ask(_card, out var sizes) == 0 ? ((long)sizes.Total, (long)sizes.Used) : default;
+    public (long Total, long Used) Memory => _its.Ask(i => Of<Sizes>(i.Library, "nvmlDeviceGetMemoryInfo") is { } ask && ask(i.Card, out var sizes) == 0 ? ((long)sizes.Total, (long)sizes.Used) : default);
 
-    private double? One(string name, uint kind) => Of<NumberOf>(_library, name) is { } ask && ask(_card, kind, out var number) == 0 ? number : null;
+    private uint? Simple(string name) => _its.Ask(i => Of<Number>(i.Library, name) is { } ask && ask(i.Card, out var number) == 0 ? (uint?)number : null);
+
+    private double? One(string name, uint kind) => _its.Ask(i => Of<NumberOf>(i.Library, name) is { } ask && ask(i.Card, kind, out var number) == 0 ? (double?)number : null);
 
     private static T? Of<T>(nint library, string name)
         where T : Delegate => NativeLibrary.TryGetExport(library, name, out var at) ? Marshal.GetDelegateForFunctionPointer<T>(at) : null;
 
-    public void Dispose()
-    {
-        _ = Of<Start>(_library, "nvmlShutdown")?.Invoke();
-        NativeLibrary.Free(_library);
-    }
+    public void Dispose() => _its.Dispose();
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Start();

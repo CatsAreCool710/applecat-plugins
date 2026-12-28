@@ -1,0 +1,337 @@
+# Names that people can have in their settings, formats, aliases and keys.
+# Don't take one out because a test fails. CONTRIBUTING.md tells what to do: "Changes that break things".
+AiUsage $aiusage.agent
+AiUsage $aiusage.all
+AiUsage $aiusage.answers
+AiUsage $aiusage.cached
+AiUsage $aiusage.chats
+AiUsage $aiusage.chattokens
+AiUsage $aiusage.context
+AiUsage $aiusage.contexttokens
+AiUsage $aiusage.cost
+AiUsage $aiusage.effort
+AiUsage $aiusage.helpers
+AiUsage $aiusage.hours
+AiUsage $aiusage.hoursreset
+AiUsage $aiusage.last
+AiUsage $aiusage.left
+AiUsage $aiusage.model
+AiUsage $aiusage.models
+AiUsage $aiusage.plan
+AiUsage $aiusage.read
+AiUsage $aiusage.repeated
+AiUsage $aiusage.reset
+AiUsage $aiusage.searches
+AiUsage $aiusage.shortened
+AiUsage $aiusage.thinking
+AiUsage $aiusage.time
+AiUsage $aiusage.tokens
+AiUsage $aiusage.tools
+AiUsage $aiusage.usage
+AiUsage $aiusage.version
+AiUsage $aiusage.week
+AiUsage $aiusage.weekreset
+AiUsage $aiusage.written
+AiUsage /aiusage
+AiUsage AiUsage.announce
+AiUsage AiUsage.announce_every
+AiUsage AiUsage.count_helpers
+AiUsage AiUsage.count_repeated
+AiUsage AiUsage.format
+AiUsage AiUsage.limits
+AiUsage AiUsage.limits = all
+AiUsage AiUsage.limits = fullest
+AiUsage AiUsage.limits = next
+AiUsage AiUsage.numbers
+AiUsage AiUsage.numbers = full
+AiUsage AiUsage.numbers = short
+AiUsage AiUsage.statusbar
+AiUsage AiUsage.statusbar_format
+AiUsage AiUsage.tool
+AiUsage AiUsage.tool = auto
+AiUsage AiUsage.tool = claude
+AiUsage AiUsage.tool = codex
+AiUsage AiUsage.warn_at
+BrowserExtras $www.browser
+BrowserExtras $www.browsers
+BrowserExtras $www.browserswithtabs
+BrowserExtras $www.link
+BrowserExtras $www.links
+BrowserExtras $www.pages
+BrowserExtras $www.site
+BrowserExtras $www.sites
+BrowserExtras $www.tabs
+BrowserExtras $www.title
+BrowserExtras /browsers
+BrowserExtras /pages
+BrowserExtras /www
+BrowserExtras BrowserExtras.browsers_format
+BrowserExtras BrowserExtras.format
+BrowserExtras BrowserExtras.ignored_browsers
+BrowserExtras BrowserExtras.known_only
+BrowserExtras BrowserExtras.pages_format
+BrowserExtras BrowserExtras.pages_most
+BrowserExtras BrowserExtras.skip_media
+ChannelGuard /autoop
+ChannelGuard /autovoice
+ChannelGuard /clones
+ChannelGuard /modelock
+ChannelGuard /protect
+ChannelGuard ChannelGuard.all_words
+ChannelGuard ChannelGuard.ban_minutes
+ChannelGuard ChannelGuard.caps_letters
+ChannelGuard ChannelGuard.caps_percent
+ChannelGuard ChannelGuard.clone_count
+ChannelGuard ChannelGuard.clone_notice
+ChannelGuard ChannelGuard.first
+ChannelGuard ChannelGuard.first = ban
+ChannelGuard ChannelGuard.first = kick
+ChannelGuard ChannelGuard.first = nothing
+ChannelGuard ChannelGuard.first = warn
+ChannelGuard ChannelGuard.flood_lines
+ChannelGuard ChannelGuard.flood_seconds
+ChannelGuard ChannelGuard.forget_minutes
+ChannelGuard ChannelGuard.mode_lock
+ChannelGuard ChannelGuard.ops
+ChannelGuard ChannelGuard.protect
+ChannelGuard ChannelGuard.repeat_seconds
+ChannelGuard ChannelGuard.repeat_times
+ChannelGuard ChannelGuard.second
+ChannelGuard ChannelGuard.second = ban
+ChannelGuard ChannelGuard.second = kick
+ChannelGuard ChannelGuard.second = nothing
+ChannelGuard ChannelGuard.second = warn
+ChannelGuard ChannelGuard.spare_voiced
+ChannelGuard ChannelGuard.third
+ChannelGuard ChannelGuard.third = ban
+ChannelGuard ChannelGuard.third = kick
+ChannelGuard ChannelGuard.third = nothing
+ChannelGuard ChannelGuard.third = warn
+ChannelGuard ChannelGuard.voices
+ChannelGuard ChannelGuard.words
+FileServers /packs
+FileServers FileServers.accept
+FileServers FileServers.at_once
+FileServers FileServers.patience
+FileServers FileServers.per_bot
+FileServers FileServers.quiet
+MediaControl /media
+MediaControl MediaControl.ignored_players
+MediaControl MediaControl.player
+MediaControl MediaControl.says
+MediaControl MediaControl.says = brief
+MediaControl MediaControl.says = nothing
+MediaControl MediaControl.says = track
+MediaControl MediaControl.step
+MediaControl MediaControl.volume_step
+NowPlaying $np.album
+NowPlaying $np.albumartist
+NowPlaying $np.artist
+NowPlaying $np.bitrate
+NowPlaying $np.bpm
+NowPlaying $np.channels
+NowPlaying $np.comment
+NowPlaying $np.composer
+NowPlaying $np.disc
+NowPlaying $np.endsat
+NowPlaying $np.format
+NowPlaying $np.genre
+NowPlaying $np.length
+NowPlaying $np.link
+NowPlaying $np.number
+NowPlaying $np.percent
+NowPlaying $np.place
+NowPlaying $np.playedon
+NowPlaying $np.player
+NowPlaying $np.players
+NowPlaying $np.position
+NowPlaying $np.progress
+NowPlaying $np.publisher
+NowPlaying $np.remaining
+NowPlaying $np.repeat
+NowPlaying $np.samplerate
+NowPlaying $np.shuffle
+NowPlaying $np.site
+NowPlaying $np.speed
+NowPlaying $np.state
+NowPlaying $np.subtitle
+NowPlaying $np.title
+NowPlaying $np.track
+NowPlaying $np.tracks
+NowPlaying $np.type
+NowPlaying $np.volume
+NowPlaying $np.year
+NowPlaying /nowplaying
+NowPlaying /np
+NowPlaying NowPlaying.announce
+NowPlaying NowPlaying.announce_after
+NowPlaying NowPlaying.announce_every
+NowPlaying NowPlaying.file_names
+NowPlaying NowPlaying.format
+NowPlaying NowPlaying.ignored_players
+NowPlaying NowPlaying.ignored_titles
+NowPlaying NowPlaying.paused
+NowPlaying NowPlaying.preferred_players
+NowPlaying NowPlaying.statusbar
+NowPlaying NowPlaying.statusbar_format
+NowPlaying NowPlaying.video_format
+RoomTemps $roomtemp.ac
+RoomTemps $roomtemp.acs
+RoomTemps $roomtemp.average
+RoomTemps $roomtemp.climate
+RoomTemps $roomtemp.climates
+RoomTemps $roomtemp.coldest
+RoomTemps $roomtemp.count
+RoomTemps $roomtemp.fan
+RoomTemps $roomtemp.feel
+RoomTemps $roomtemp.feels
+RoomTemps $roomtemp.high
+RoomTemps $roomtemp.humidities
+RoomTemps $roomtemp.humidity
+RoomTemps $roomtemp.low
+RoomTemps $roomtemp.measured
+RoomTemps $roomtemp.mode
+RoomTemps $roomtemp.names
+RoomTemps $roomtemp.room
+RoomTemps $roomtemp.rooms
+RoomTemps $roomtemp.target
+RoomTemps $roomtemp.temp
+RoomTemps $roomtemp.temps
+RoomTemps $roomtemp.today
+RoomTemps $roomtemp.warmest
+RoomTemps /roomtemp
+RoomTemps RoomTemps.announce
+RoomTemps RoomTemps.announce_every
+RoomTemps RoomTemps.api_key
+RoomTemps RoomTemps.between
+RoomTemps RoomTemps.format
+RoomTemps RoomTemps.hidden
+RoomTemps RoomTemps.room_format
+RoomTemps RoomTemps.statusbar
+RoomTemps RoomTemps.statusbar_format
+RoomTemps RoomTemps.unit
+RoomTemps RoomTemps.unit = C
+RoomTemps RoomTemps.unit = F
+RoomTemps RoomTemps.unit = auto
+RoomTemps RoomTemps.unit = both
+SystemInfo $sysinfo.adaptertraffic
+SystemInfo $sysinfo.applines
+SystemInfo $sysinfo.appmemory
+SystemInfo $sysinfo.appruns
+SystemInfo $sysinfo.appruntime
+SystemInfo $sysinfo.apptraffic
+SystemInfo $sysinfo.appuptime
+SystemInfo $sysinfo.arch
+SystemInfo $sysinfo.audio
+SystemInfo $sysinfo.bandwidth
+SystemInfo $sysinfo.battery
+SystemInfo $sysinfo.batterycycles
+SystemInfo $sysinfo.batteryhealth
+SystemInfo $sysinfo.batterytime
+SystemInfo $sysinfo.bios
+SystemInfo $sysinfo.biosdate
+SystemInfo $sysinfo.biosmaker
+SystemInfo $sysinfo.biosversion
+SystemInfo $sysinfo.board
+SystemInfo $sysinfo.boardmaker
+SystemInfo $sysinfo.boardname
+SystemInfo $sysinfo.boardversion
+SystemInfo $sysinfo.build
+SystemInfo $sysinfo.case
+SystemInfo $sysinfo.computername
+SystemInfo $sysinfo.connection
+SystemInfo $sysinfo.contrast
+SystemInfo $sysinfo.cores
+SystemInfo $sysinfo.cpu
+SystemInfo $sysinfo.cpubus
+SystemInfo $sysinfo.cpucache
+SystemInfo $sysinfo.cpuload
+SystemInfo $sysinfo.cpumultiplier
+SystemInfo $sysinfo.cpusocket
+SystemInfo $sysinfo.cpuspeed
+SystemInfo $sysinfo.cpuspeednow
+SystemInfo $sysinfo.cputemp
+SystemInfo $sysinfo.desktop
+SystemInfo $sysinfo.disks
+SystemInfo $sysinfo.dotnet
+SystemInfo $sysinfo.download
+SystemInfo $sysinfo.drivespace
+SystemInfo $sysinfo.edition
+SystemInfo $sysinfo.filesystem
+SystemInfo $sysinfo.gpu
+SystemInfo $sysinfo.gpudriver
+SystemInfo $sysinfo.gpufan
+SystemInfo $sysinfo.gpuload
+SystemInfo $sysinfo.gpumemory
+SystemInfo $sysinfo.gpumemoryused
+SystemInfo $sysinfo.gpupower
+SystemInfo $sysinfo.gpuspeed
+SystemInfo $sysinfo.gputemp
+SystemInfo $sysinfo.installed
+SystemInfo $sysinfo.language
+SystemInfo $sysinfo.loadaverage
+SystemInfo $sysinfo.memory
+SystemInfo $sysinfo.memoryfree
+SystemInfo $sysinfo.memoryload
+SystemInfo $sysinfo.memorymaker
+SystemInfo $sysinfo.memorymodules
+SystemInfo $sysinfo.memorymost
+SystemInfo $sysinfo.memorytype
+SystemInfo $sysinfo.memoryused
+SystemInfo $sysinfo.microphone
+SystemInfo $sysinfo.model
+SystemInfo $sysinfo.monitors
+SystemInfo $sysinfo.networkadapter
+SystemInfo $sysinfo.opticaldrives
+SystemInfo $sysinfo.os
+SystemInfo $sysinfo.packages
+SystemInfo $sysinfo.physicalcores
+SystemInfo $sysinfo.powerplan
+SystemInfo $sysinfo.privateaddress
+SystemInfo $sysinfo.processes
+SystemInfo $sysinfo.received
+SystemInfo $sysinfo.release
+SystemInfo $sysinfo.scale
+SystemInfo $sysinfo.screen
+SystemInfo $sysinfo.screenreader
+SystemInfo $sysinfo.screens
+SystemInfo $sysinfo.secureboot
+SystemInfo $sysinfo.sent
+SystemInfo $sysinfo.started
+SystemInfo $sysinfo.storage
+SystemInfo $sysinfo.storagefree
+SystemInfo $sysinfo.storagetotal
+SystemInfo $sysinfo.swap
+SystemInfo $sysinfo.swapused
+SystemInfo $sysinfo.theme
+SystemInfo $sysinfo.traffic
+SystemInfo $sysinfo.upload
+SystemInfo $sysinfo.uptime
+SystemInfo $sysinfo.uptimerecord
+SystemInfo $sysinfo.username
+SystemInfo $sysinfo.version
+SystemInfo /appstats
+SystemInfo /diskspace
+SystemInfo /netstats
+SystemInfo /screens
+SystemInfo /sysinfo
+SystemInfo /sysmem
+SystemInfo SystemInfo.decimals
+SystemInfo SystemInfo.drives
+SystemInfo SystemInfo.drives = all
+SystemInfo SystemInfo.drives = system
+SystemInfo SystemInfo.format
+SystemInfo SystemInfo.sizes
+SystemInfo SystemInfo.sizes = GB
+SystemInfo SystemInfo.sizes = GB1000
+SystemInfo SystemInfo.sizes = GiB
+SystemInfo SystemInfo.statusbar
+SystemInfo SystemInfo.statusbar_format
+SystemInfo SystemInfo.units
+SystemInfo SystemInfo.units = G
+SystemInfo SystemInfo.units = T
+SystemInfo SystemInfo.units = auto
+SystemInfo SystemInfo.uptime
+SystemInfo SystemInfo.uptime = long
+SystemInfo SystemInfo.uptime = short
+SystemInfo SystemInfo.uptime = words

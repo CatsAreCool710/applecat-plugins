@@ -136,7 +136,7 @@ public sealed class FileServersPlugin : IPlugin
                     _queue.Heard(network, e.Sender.Name);
                 }
 
-                if (FileOffers.Read(e.Text, e.Sender.Name, isFromList: isPrivate) is { } offer)
+                if (FileOffers.Said(e.Text, e.Sender.Name, isPrivate) is { } offer)
                 {
                     Keep(network, [offer with { Channel = isPrivate ? _lists.GetValueOrDefault((network, e.Sender.Name.ToUpperInvariant())).Channel : e.Conversation }]);
                 }
@@ -145,14 +145,14 @@ public sealed class FileServersPlugin : IPlugin
             return e;
         });
         applecat.OnShowing((where, line) => where.Kind == ConversationKind.Channel && applecat.Read(_quiet, where) == "on"
-            && FileOffers.Read(line.PlainText, line.Sender, isFromList: false) is not null ? Treatment.NotSpoken | Treatment.NoSound | Treatment.NotCounted : Treatment.Usual);
+            && FileOffers.Said(line.PlainText, line.Sender, isPrivate: false) is not null ? Treatment.NotSpoken | Treatment.NoSound | Treatment.NotCounted : Treatment.Usual);
         applecat.OnFile(Come);
         applecat.AddCommand(
             "packs", "[WORDS], [get BOT NUMBERS], [list BOT], [read FILE [from BOT]], [wanted], [stop], [quiet] or [settings]",
             "Searches the files that bots offer, and gets them one after another", c => RunAsync(c),
             (where, words) => words.Count == 1 ? ["get", "list", "read", "wanted", "stop", "quiet", "settings"]
                 : words.Count == 2 && words[1].ToUpperInvariant() is "GET" or "LIST" ? Bots(where.Network) : null);
-        applecat.AddAction("file-offers", "Files that bots offer", "", () => Search(applecat.App.Current?.Network, ""));
+        applecat.AddAction("file_offers", "Files that bots offer", "", () => Search(applecat.App.Current?.Network, ""));
     }
 
     private static bool IsPrivate(ChatNetwork network, MessageEvent e) => e.Conversation is not { } name || !network.Rules.IsChannel(name) || e.IsPrivateInChannel;
@@ -229,7 +229,7 @@ public sealed class FileServersPlugin : IPlugin
             return null;
         }
 
-        if (ChannelWith(wanted.Network, offer.Bot, offer.Channel, out var problem) is not { } channel)
+        if (ChannelWith(wanted.Network, offer.Bot, offer.Channel, isOnlyThere: offer.Channel is not null, out var problem) is not { } channel)
         {
             return problem;
         }
@@ -239,11 +239,13 @@ public sealed class FileServersPlugin : IPlugin
     }
 
     /// <summary>The channel to ask a bot in: where it offered the file, or the only one that it is in. Everyone there reads the request.</summary>
-    private static Conversation? ChannelWith(ChatNetwork network, string bot, string? wanted, out string problem)
+    /// <param name="isOnlyThere">The file was offered there, so nobody in another channel learns of it.</param>
+    private static Conversation? ChannelWith(ChatNetwork network, string bot, string? wanted, bool isOnlyThere, out string problem)
     {
         var all = network.Conversations.Where(c => c is { Kind: ConversationKind.Channel, IsIn: true } && c.FindPerson(bot) is not null).ToList();
-        var found = all.Find(c => network.Names.Equals(c.Name, wanted)) ?? (all.Count == 1 ? all[0] : null);
-        problem = found is not null ? "" : all.Count == 0 ? $"{bot} isn't in any of your channels"
+        var found = all.Find(c => network.Names.Equals(c.Name, wanted)) ?? (all.Count == 1 && !isOnlyThere ? all[0] : null);
+        problem = found is not null ? "" : isOnlyThere ? $"{bot} offered it in {wanted}, and you or the bot aren't there now"
+            : all.Count == 0 ? $"{bot} isn't in any of your channels"
             : $"{bot} is in several of your channels. Open the one to ask in, and use /packs list {bot}";
         return found;
     }
@@ -281,7 +283,7 @@ public sealed class FileServersPlugin : IPlugin
         if (_queue.Find(transfer) is { } wanted)
         {
             // Without a name, there is no telling whether it is the right one, so the user is asked.
-            if (transfer.State == TransferState.Offered && _accepts() == "on" && FileOffers.IsSame(wanted.Offer.Name, transfer.Name))
+            if (transfer.State == TransferState.Offered && _accepts() == "on" && !wanted.Offer.IsUnnamed && FileOffers.IsSame(wanted.Offer.Name, transfer.Name))
             {
                 wanted.Transfer = transfer;
                 _ = _applecat.App.Files.AcceptAsync(transfer);
@@ -326,7 +328,7 @@ public sealed class FileServersPlugin : IPlugin
         {
             _ = network.SendAsync("PRIVMSG", bot, "xdcc list");
         }
-        else if (ChannelWith(network, bot, _applecat.App.Current is { } open && open.Network == network ? open.Name : null, out var problem) is { } channel)
+        else if (ChannelWith(network, bot, _applecat.App.Current is { } open && open.Network == network ? open.Name : null, isOnlyThere: false, out var problem) is { } channel)
         {
             where = channel.Name;
             _ = network.SayAsync(channel, "@" + bot);
@@ -346,7 +348,7 @@ public sealed class FileServersPlugin : IPlugin
     {
         try
         {
-            var offers = await Task.Run(() => FileOffers.ReadListAsync(path, bot));
+            var (offers, isCut) = await Task.Run(() => FileOffers.ReadListAsync(path, bot));
             if (bot.Length == 0 && offers.Any(o => o.Bot.Length == 0))
             {
                 // Packs have only numbers, and don't say whose they are.
@@ -355,7 +357,8 @@ public sealed class FileServersPlugin : IPlugin
             }
 
             Keep(network, offers.Select(o => o with { Channel = channel }));
-            Say(offers.Count == 0 ? $"No files that can be asked for are in {Path.GetFileName(path)}" : $"{offers.Count} files are in {Path.GetFileName(path)}. /packs searches them");
+            Say(offers.Count == 0 ? $"No files that can be asked for are in {Path.GetFileName(path)}" : isCut ? $"{Path.GetFileName(path)} is very long, so only its first {offers.Count} files were read. /packs searches them"
+                : $"{offers.Count} files are in {Path.GetFileName(path)}. /packs searches them");
             return offers.Count > 0;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException)

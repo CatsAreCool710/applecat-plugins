@@ -25,6 +25,9 @@ internal static class Browsers
 {
     public const string About = "The tabs of your browsers. Private windows are counted, but not looked into.";
 
+    /// <summary>The address of a tab in the background is known too, so there is nothing to choose about those without.</summary>
+    public static bool TellEveryAddress => true;
+
     private static readonly MacPages? _mac = OperatingSystem.IsMacOS() ? new(new MacPrograms()) : null;
 
     /// <summary>Safari doesn't tell which of its windows are private, so the user decides.</summary>

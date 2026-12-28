@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+extern alias media;
+
 using NowPlaying;
 
 namespace AppleCat.Plugins.Tests;
@@ -52,6 +54,17 @@ public sealed class WindowsHostTests
         Assert.True(WindowsHosts.IsPart("MSEdgeWebView2.exe"));
         Assert.False(WindowsHosts.IsPart("MSEdge"));
     }
+
+    /// <summary>The volume of a site that is an app is read and changed at its browser.</summary>
+    [Theory]
+    [InlineData("YouTube Music", "Brave", "Brave")]
+    [InlineData("Spotify", "", "spotify")]
+    [InlineData("Spotify", "Brave", "Brave")]
+    [InlineData("Spotify", "Edge", "")]
+    [InlineData("Brave", "308046B0AF4A39CB", "Brave")]
+    [InlineData("foobar2000", "", "")]
+    public void Volumes_have_the_name_of_the_program(string player, string browser, string mixer) =>
+        Assert.Equal(mixer, media::MediaControl.Players.MixerName(new media::NowPlaying.Playing("Song", player) { Browser = browser }, ["spotify", "Brave"]), ignoreCase: true);
 
     /// <summary>This program isn't a part of another, so it is its own.</summary>
     [Fact]

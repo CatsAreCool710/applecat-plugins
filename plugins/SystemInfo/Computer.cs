@@ -131,6 +131,9 @@ internal abstract class Computer
     /// <summary>Where files are: the drives in this computer, each once, that of the system first.</summary>
     public virtual IReadOnlyList<string> Places() => [];
 
+    /// <summary>What a place is called when it is told to others, without the name of the user.</summary>
+    public virtual string PlaceName(string place) => place.TrimEnd('\\');
+
     /// <summary>Whether a place is only a file on another, so its space is counted there.</summary>
     public virtual bool IsWithinAnother(string place) => false;
 

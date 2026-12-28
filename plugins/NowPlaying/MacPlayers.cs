@@ -189,6 +189,9 @@ internal sealed class MacPlayers(IMacPrograms programs, Func<MacProgram, Announc
         return new(its.Program, new(file.Name, NameOf(its.Program.Name))
         {
             Type = file.Type,
+
+            // The document is called what its file is.
+            IsFileName = file.Name.Length > 0,
             IsPlaying = name.Length > 0 && its.Is("play" + It),
             Length = TimeSpan.FromSeconds(Math.Max(0, its.Number("durn" + It))),
             Position = TimeSpan.FromSeconds(Math.Max(0, its.Number("time" + It))),

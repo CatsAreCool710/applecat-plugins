@@ -144,14 +144,14 @@ public sealed class MacTests : IDisposable
         };
         Assert.Equal(
             [
-                new("My cat", "QuickTime Player") { Type = "video", Length = TimeSpan.FromSeconds(12.5), Position = TimeSpan.FromSeconds(1.5), Volume = 50, Speed = 2, Repeat = "repeat track" },
+                new("My cat", "QuickTime Player") { Type = "video", IsFileName = true, Length = TimeSpan.FromSeconds(12.5), Position = TimeSpan.FromSeconds(1.5), Volume = 50, Speed = 2, Repeat = "repeat track" },
                 new("Purr", "Spotify")
                 {
                     Artist = "The Cats", Length = TimeSpan.FromSeconds(200), Position = TimeSpan.FromSeconds(10), Volume = 0, IsPlaying = false, IsShuffled = true, Repeat = "repeat all", Type = "music",
                     Address = "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
                 },
                 new("The Mouse", "Apple TV") { Artist = "Nine Lives", Number = 4, Disc = 2, Type = "video" },
-                new("Meow", "VLC") { Artist = "The Cats", Length = TimeSpan.FromSeconds(100), Position = TimeSpan.FromSeconds(50), Volume = 50, Type = "music" },
+                new("Meow", "VLC") { Artist = "The Cats", Length = TimeSpan.FromSeconds(100), Position = TimeSpan.FromSeconds(50), Volume = 50, Type = "music", IsFileName = true },
             ],
             await Find(programs));
         Assert.Equal(("", ""), (MacPlayers.SpotifyAddress("spotify:local:The+Cats:::200"), MacPlayers.SpotifyAddress("spotify:ad:000")));
@@ -294,7 +294,7 @@ public sealed class MacTests : IDisposable
         static Page Tab(string title, string address, bool isPrivate = false) => new(title, address, "Brave", 0, false, false, isPrivate);
         var video = Tab("(3) Cats at night - YouTube", "https://www.youtube.com/watch?v=abc&t=5");
         var home = Tab("YouTube", "https://www.youtube.com/");
-        Assert.Equal(new("Cats at night", "Brave") { Site = "YouTube", Address = "https://youtu.be/abc", Type = "video" }, MacPages.Choose([Tab("New Tab", "chrome://newtab/"), video, Tab("", "about:blank")]));
+        Assert.Equal(new("Cats at night", "Brave") { Site = "YouTube", Address = "https://www.youtube.com/watch?v=abc", Type = "video" }, MacPages.Choose([Tab("New Tab", "chrome://newtab/"), video, Tab("", "about:blank")]));
 
         // The video can be paused, and any other page be what is heard.
         Assert.All(["https://example.org/news", "https://www.youtube.com/", "https://www.youtube.com/watch?v=def", "https://open.spotify.com/playlist/abc", "", "chrome-extension://abc/player.html"],

@@ -28,7 +28,11 @@ namespace NowPlaying;
 /// </summary>
 public sealed class NowPlayingPlugin : IPlugin, IDisposable
 {
+    /// <summary>How long a variable waits for the players, since that can hold up everything else.</summary>
     private static readonly TimeSpan _patience = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How long a command does, while everything else goes on.</summary>
+    private static readonly TimeSpan _longPatience = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan _fresh = TimeSpan.FromSeconds(1);
 
     /// <summary>What was known this long ago says nothing about now.</summary>
@@ -41,9 +45,23 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     private long _askedAt;
     private long _toldAt;
 
-    /// <summary>The track that is being announced. Another may play by the time that it is told.</summary>
-    private readonly AsyncLocal<Playing?> _announced = new();
+    /// <summary>What is told now, with where it is on the web once that was looked up. Another track may play by the time that it is told.</summary>
+    private sealed record Telling(Playing Playing, string? Address = null, string? Site = null);
+
+    private readonly AsyncLocal<Telling?> _told = new();
+
+    /// <summary>The user asked for it just now, or is the only one to get it, so the name of a file is fine.</summary>
+    private readonly AsyncLocal<bool> _isAskedFor = new();
+    private Func<string> _fileNames = static () => "off";
     private bool _isLate;
+    private bool _isOver;
+
+    /// <summary>What the players and browsers of this computer say. Tests have others.</summary>
+    internal Func<Task<IReadOnlyList<Playing>>> AskPlayers { get; init; } = Players.AskAsync;
+
+    internal Func<Playing, string> AskAddress { get; init; } = Players.AddressOf;
+
+    internal Func<Playing, string> AskSite { get; init; } = Players.SiteOf;
 
     public void Start(Extension applecat)
     {
@@ -51,6 +69,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         applecat.Title = "Now playing";
         applecat.VariableSpace = "np";
         Players.Start();
+        applecat.OnUnload(() => _isOver = true);
         var format = applecat.AddSetting(new ExtensionSetting("format", "What /np says", _presets[0].Value)
         {
             HasVariables = true,
@@ -64,6 +83,8 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         _paused = applecat.AddSetting(new ExtensionSetting("paused", "Include what is paused", "off") { Kind = ExtensionSettingKind.Switch });
 
         _ignoredTitles = applecat.AddSetting(new ExtensionSetting("ignored_titles", "Titles to ignore, one per line (* is a wildcard)", "Advertisement") { Kind = ExtensionSettingKind.Lines });
+
+        _fileNames = applecat.AddSetting(new ExtensionSetting("file_names", "Tell a title that is only the name of a file by itself too", "off") { Kind = ExtensionSettingKind.Switch, Tab = Announcing });
 
         _isAnnounced = applecat.AddConversationSetting(_announcing);
         _after = applecat.AddSetting(new ExtensionSetting("announce_after", "Announce a track once it has played (seconds, so that skipped ones aren't)", "30") { Kind = ExtensionSettingKind.Number, Most = 600, Tab = Announcing });
@@ -133,6 +154,15 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
 
     public void Dispose() => Players.Stop();
 
+    /// <summary>
+    /// All that there is to tell, each thing once: the track has the artist and title, the progress has
+    /// the position and length, and the site and player have where it plays.
+    /// </summary>
+    private static string Everything(string doing) =>
+        $"/me is {doing} $track[ ($subtitle)][ from $album][ by $albumartist][, $year][, disc $disc][, track $number][ of $tracks][, composed by $composer][, $genre][, published by $publisher][, $comment]"
+        + "[ ($progress)][, $percent played][, $remaining left][, over at $endsat][, $state][, $type][, $format][, $bitrate][, $samplerate][, $channels][, $bpm beats a minute][ at $speed]"
+        + "[, $shuffle][, $repeat][, $place in the list][, volume $volume][ on $site][ in $player][, open: $players][ $link]";
+
     /// <summary>What /np can say, to begin with. What is in brackets is left out when the player doesn't tell it.</summary>
     private static readonly ImmutableArray<(string Name, string Value)> _presets =
     [
@@ -142,8 +172,10 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         ("Only the track", "/me is listening to $track"),
         ("Track, album and app", "/me is listening to $track[ from $album][ on $player]"),
         ("Track, app and link", "/me is listening to $track[ on $player][ $link]"),
+        ("Track, site and link", "/me is listening to $track[ on $playedon][ $link]"),
+        ("Only the track and link", "$track[ $link]"),
         ("Track, time and app", "/me is listening to $track[ ($progress)][ on $player]"),
-        ("Everything", "/me is listening to $track[ from $album][, $year][, disc $disc][, track $number][ of $tracks][, by $composer][, $genre][ ($progress)][, $format][, $bitrate][, $samplerate][, $channels][ at $speed][, $shuffle][, $repeat][ on $site][ in $player]"),
+        ("Everything", Everything("listening to")),
     ];
 
     private static readonly ImmutableArray<(string Name, string Value)> _videoPresets =
@@ -153,7 +185,10 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         ("Video, site and app", "/me is watching $track[ on $site][ in $player]"),
         ("Only the video", "/me is watching $track"),
         ("Video and link", "/me is watching $track[ $link]"),
+        ("Video, site and link", "/me is watching $track[ on $playedon][ $link]"),
+        ("Only the video and link", "$track[ $link]"),
         ("Video, time and app", "/me is watching $track[ ($progress)][ on $player]"),
+        ("Everything", Everything("watching")),
     ];
 
     private const string Announcing = "Announcing";
@@ -166,8 +201,10 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
 
     private async Task<bool> RunAsync(CommandCall c, Extension applecat, Func<string> format)
     {
-        var words = c.Rest.ToUpperInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Contains("-ME") && words.Any(w => w is not ("-ME" or "ALL")))
+        // This decides who gets the answer, so -me counts beside a comma too.
+        var words = c.Rest.ToUpperInvariant().Split([' ', '\t', '\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries).ToList();
+        var isOnlyMe = words.RemoveAll(w => w == "-ME") > 0;
+        if (isOnlyMe && words.Exists(w => w != "ALL"))
         {
             return Answer(c, "-me only goes with /np, since the rest is told to nobody", false);
         }
@@ -177,20 +214,26 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
             await Players.AllowAsync();
         }
 
-        switch (words.FirstOrDefault(w => w != "ALL" || !words.Contains("-ME")))
+        switch (isOnlyMe ? null : words.FirstOrDefault())
         {
-            case null or "-ME":
-                if (Now() is not null)
+            case null:
+                await RefreshAsync();
+                _isAskedFor.Value = true;
+                if (Now() is not { } playing)
                 {
-                    return await c.TellAsync(format());
+                    return Answer(c, await NothingAsync(), false);
                 }
 
-                return Answer(c, _isLate ? "The player didn't answer in time. Try again" : await NothingAsync(), false);
+                _told.Value = new(playing);
+                var text = format();
+                _told.Value = await LookUpAsync(playing, text);
+                return !_isOver && await applecat.TellAsync(c.Conversation, text, isOnlyMe);
             case "SETTINGS":
                 applecat.OpenSettings();
                 return true;
             case "LIST":
-                var all = All();
+                await RefreshAsync();
+                var all = _last;
                 foreach (var one in all)
                 {
                     c.Show($"{one.Player}, {(one.IsPlaying ? "playing" : "paused")}: {one.Track}");
@@ -203,7 +246,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
                 var on = Announced(applecat);
                 on.ForEach(w => c.Show(Name(w)));
                 return Answer(c, on.Count switch { 0 => "New tracks are announced nowhere", 1 => "New tracks are announced in 1 place", var count => $"New tracks are announced in {count} places" }, true);
-            case "AUTO" when words.Length > 2 || words.ElementAtOrDefault(1) is not (null or "ON" or "OFF"):
+            case "AUTO" when words.Count > 2 || words.ElementAtOrDefault(1) is not (null or "ON" or "OFF"):
                 return Answer(c, "/np auto is followed by on, off or list, or by nothing to change it", false);
             case "AUTO":
                 return Auto(c, applecat, words.ElementAtOrDefault(1));
@@ -212,13 +255,33 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         }
     }
 
-    private static async Task<string> NothingAsync(string text = "Nothing is playing") => await Task.Run(Players.WhyNot) is { Length: > 0 } why ? why : text;
+    /// <summary>Why there is nothing to tell.</summary>
+    private async Task<string> NothingAsync(string text = "Nothing is playing") => _isLate ? "The player didn't answer in time. Try again" : await Task.Run(Players.WhyNot) is { Length: > 0 } why ? why : text;
+
+    /// <summary>Asks for the site and the address that a text has on another thread. A browser is only asked when it has one, because that makes the browser work for screen readers.</summary>
+    private async Task<Telling> LookUpAsync(Playing playing, string text)
+    {
+        bool Has(string name) => text.Contains(name, StringComparison.OrdinalIgnoreCase);
+        async Task<string> AskFor(Func<Playing, string> how)
+        {
+            var asking = Task.Run(() => how(playing));
+            await WaitAsync(asking);
+            return asking.IsCompletedSuccessfully ? asking.Result : "";
+        }
+
+        return new(playing, playing.Address.Length > 0 ? playing.Address : Has("link") ? await AskFor(AskAddress) : null, Has("site") || Has("playedon") ? await AskFor(AskSite) : null);
+    }
+
+    /// <summary>Until it is done, or a while has passed. Whether it is, and how it went, is for whoever asks.</summary>
+    private static async Task WaitAsync(Task task) => await task.WaitAsync(_longPatience).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
 
     /// <summary>For the status bar. The players are asked on another thread, so that the window never waits for them.</summary>
     private async Task<string?> StatusAsync(Func<string> fill)
     {
-        _announced.Value = Choose(await Task.Run(Players.AskAsync), _ignored(), _paused() == "on", _ignoredTitles(), _preferred());
-        return _announced.Value is null ? null : fill();
+        _isAskedFor.Value = true;
+        var playing = Pick(await Task.Run(AskPlayers));
+        _told.Value = playing is null ? null : new(playing);
+        return playing is null ? null : fill();
     }
 
     private static bool Answer(CommandCall c, string text, bool isDone)
@@ -233,6 +296,9 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
 
     private static string Name(Conversation where) => $"{where.Network.Title}/{where.Name}";
 
+    /// <summary>The same for the plugin itself, since two networks can have one name.</summary>
+    private static string Key(Conversation where) => $"{where.Network.Config.Id}/{where.Name}";
+
     private List<Conversation> Announced(Extension applecat) => [.. applecat.App.Conversations.Where(c => c.IsTalk && _isAnnounced(c) == "on")];
 
     private static bool CanTell(Conversation where) => where.Network.IsConnected && (where.Kind != ConversationKind.Channel || where.IsIn);
@@ -240,23 +306,41 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     /// <summary>What plays now, in every place where new tracks are announced.</summary>
     private async Task<bool> TellAllAsync(CommandCall c, Extension applecat, Func<string> format)
     {
-        if (Now() is null)
+        await RefreshAsync();
+        _isAskedFor.Value = true;
+        if (Now() is not { } playing)
         {
             return Answer(c, await NothingAsync(), false);
         }
 
-        var places = Announced(applecat).FindAll(CanTell);
-        if (places.Count == 0)
+        if (!Announced(applecat).Exists(CanTell))
         {
             return Answer(c, "Announcing is on nowhere that you are in now. /np auto turns it on in a channel or private chat", false);
         }
 
-        foreach (var place in places)
+        _told.Value = new(playing);
+        var text = format();
+        _told.Value = await LookUpAsync(playing, text);
+        if (_isOver)
         {
-            await applecat.TellAsync(place, format());
+            return false;
         }
 
-        return Answer(c, places.Count == 1 ? "Told in 1 place" : $"Told in {places.Count} places", true);
+        var (told, missed) = (0, new List<string>());
+        foreach (var place in Announced(applecat).FindAll(CanTell))
+        {
+            if (await applecat.TellAsync(place, text))
+            {
+                told++;
+            }
+            else
+            {
+                missed.Add(Name(place));
+            }
+        }
+
+        var not = missed.Count > 0 ? $"It couldn't be told in {string.Join(", ", missed)}" : "";
+        return Answer(c, told == 0 ? not.Length > 0 ? not : "Told nowhere" : (told == 1 ? "Told in 1 place" : $"Told in {told} places") + (not.Length > 0 ? ". " + not : ""), told > 0);
     }
 
     private bool Auto(CommandCall c, Extension applecat, string? how)
@@ -278,7 +362,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     /// <summary>Looks what plays now, and tells it where it is time to. They are asked on another thread, and the answer is taken the next time.</summary>
     private void Watch(Extension applecat, Func<string> format)
     {
-        var all = applecat.App.Conversations.Where(c => c.IsTalk).GroupBy(Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var all = applecat.App.Conversations.Where(c => c.IsTalk).GroupBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var places = _watch.Look(all.Select(c => (c.Key, _isAnnounced(c.Value) == "on")));
         if (places.Count == 0)
         {
@@ -292,23 +376,60 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
             return;
         }
 
-        var playing = _asked is { IsCompletedSuccessfully: true } ? Choose(_asked.Result, _ignored(), takesPaused: false, _ignoredTitles(), _preferred()) : null;
+        var playing = _asked is { IsCompletedSuccessfully: true } ? Choose(Tellable(_asked.Result), _ignored(), takesPaused: false, _ignoredTitles(), _preferred()) : null;
         var hasAnswer = _asked is { IsCompletedSuccessfully: true };
-        _asked = Task.Run(Players.AskAsync);
+        _asked = Task.Run(AskPlayers);
         if (!hasAnswer)
         {
             return;
         }
 
+        LookAhead(playing, format);
         var due = _watch.See(playing?.Track, applecat.App.Clock.GetUtcNow(), [.. places.Where(p => CanTell(all[p]))], TimeSpan.FromSeconds(int.Parse(_after(), CultureInfo.InvariantCulture)),
             TimeSpan.FromMinutes(int.Parse(_every(), CultureInfo.InvariantCulture)));
-        _announced.Value = playing;
-        foreach (var place in due)
+        if (due.Count > 0)
         {
-            _ = applecat.TellAsync(all[place], format());
+            _ = AnnounceAsync(applecat, playing!, [.. due.Select(p => all[p])], format);
+        }
+    }
+
+    private string _lookedAt = "";
+
+    /// <summary>
+    /// Only the tab in front tells its address, and by the time that a track is announced it can be
+    /// another. So it is asked once as the track starts, and what it said is remembered.
+    /// </summary>
+    private void LookAhead(Playing? playing, Func<string> format)
+    {
+        if (playing is null || playing.Track == _lookedAt || playing.Address.Length > 0)
+        {
+            return;
         }
 
-        _announced.Value = null;
+        _lookedAt = playing.Track;
+        _told.Value = new(playing);
+        var hasLink = format().Contains("link", StringComparison.OrdinalIgnoreCase);
+        _told.Value = null;
+        if (hasLink)
+        {
+            // How it went doesn't matter, since it is asked again when it is told.
+            _ = WaitAsync(Task.Run(() => AskAddress(playing)));
+        }
+    }
+
+    private async Task AnnounceAsync(Extension applecat, Playing playing, List<Conversation> places, Func<string> format)
+    {
+        _told.Value = new(playing);
+        var text = format();
+        _told.Value = await LookUpAsync(playing, text);
+        foreach (var place in places)
+        {
+            // It can be turned off, or the conversation closed, while the browser was asked.
+            if (!_isOver && applecat.App.Conversations.Contains(place) && _isAnnounced(place) == "on" && CanTell(place))
+            {
+                await applecat.TellAsync(place, text);
+            }
+        }
     }
 
     private static string[] Names(string text) => text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
@@ -332,10 +453,10 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     internal static string Length(TimeSpan time) => time <= TimeSpan.Zero ? "" : Phrases.Duration(time, DurationStyle.Clock);
 
     /// <summary>Its address. A browser is only asked for it when a text has it, because that makes the browser work for screen readers.</summary>
-    private static string Address(Playing playing) => playing.Address.Length > 0 ? playing.Address : Ask(playing, Players.AddressOf);
+    private string Address(Playing playing) => _told.Value?.Address ?? (playing.Address.Length > 0 ? playing.Address : Ask(playing, AskAddress));
 
     /// <summary>The site that it is on. The same goes for it, unless the title of a window tells it.</summary>
-    private static string Site(Playing playing) => Ask(playing, Players.SiteOf);
+    private string Site(Playing playing) => _told.Value?.Site ?? Ask(playing, AskSite);
 
     private static string Ask(Playing playing, Func<Playing, string> how)
     {
@@ -350,7 +471,40 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         }
     }
 
-    private Playing? Now() => _announced.Value ?? Choose(All(), _ignored(), _paused() == "on", _ignoredTitles(), _preferred());
+    private Playing? Now() => _told.Value?.Playing ?? Pick(All());
+
+    private Playing? Pick(IReadOnlyList<Playing> all) => Choose(_isAskedFor.Value ? all : Tellable(all), _ignored(), _paused() == "on", _ignoredTitles(), _preferred());
+
+    /// <summary>What others may hear of by itself, such as in announcements and replies. The name of a file can say something that was never meant for them, so the user decides.</summary>
+    private IReadOnlyList<Playing> Tellable(IReadOnlyList<Playing> all) => _fileNames() == "on" ? all : [.. all.Where(p => !p.IsFileName)];
+
+    /// <summary>Asks the players anew, and lets everything else go on meanwhile.</summary>
+    private async Task RefreshAsync()
+    {
+        var asking = Task.Run(AskPlayers);
+        await WaitAsync(asking);
+        lock (_asking)
+        {
+            Keep(asking);
+        }
+    }
+
+    /// <summary>What there was a moment ago is likelier right than nothing at all, when they are late.</summary>
+    private void Keep(Task<IReadOnlyList<Playing>> asked)
+    {
+        _isLate = !asked.IsCompleted;
+        if (asked.IsCompletedSuccessfully)
+        {
+            (_last, _toldAt) = (asked.Result, TimeProvider.System.GetTimestamp());
+        }
+        else if (!_isLate || TimeProvider.System.GetElapsedTime(_toldAt) > _stale)
+        {
+            // The system can't tell.
+            _last = [];
+        }
+
+        _askedAt = TimeProvider.System.GetTimestamp();
+    }
 
     /// <summary>What every player has open. One question is enough for all the variables in a text.</summary>
     private IReadOnlyList<Playing> All()
@@ -363,27 +517,9 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
             }
 
             // Not on the window's own thread, where waiting for it could wait for itself.
-            var asking = Task.Run(Players.AskAsync);
-            try
-            {
-                // What there was a moment ago is likelier right than nothing at all.
-                _isLate = !asking.Wait(_patience);
-                if (!_isLate)
-                {
-                    (_last, _toldAt) = (asking.Result, TimeProvider.System.GetTimestamp());
-                }
-                else if (TimeProvider.System.GetElapsedTime(_toldAt) > _stale)
-                {
-                    _last = [];
-                }
-            }
-            catch (AggregateException)
-            {
-                // The system can't tell.
-                _last = [];
-            }
-
-            _askedAt = TimeProvider.System.GetTimestamp();
+            var asking = Task.Run(AskPlayers);
+            Task.WaitAny([asking], _patience);
+            Keep(asking);
             return _last;
         }
     }

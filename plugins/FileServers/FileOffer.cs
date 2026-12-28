@@ -46,7 +46,17 @@ internal static partial class FileOffers
     /// <summary>The most text that is read from a list. A small zip file can hold far more than it seems.</summary>
     internal const int MostText = 64 * 1024 * 1024;
 
+    /// <summary>The most files that are taken from one list.</summary>
+    internal const int MostFiles = 90_000;
+
     private const int LongestName = 300;
+
+    /// <summary>
+    /// The offer in what someone wrote, or null. Only their own files count: with another nick in it,
+    /// anyone could make the user ask someone else for something.
+    /// </summary>
+    public static FileOffer? Said(string line, string sender, bool isPrivate) =>
+        Read(line, sender, isFromList: isPrivate) is { } offer && offer.Bot.Equals(sender, StringComparison.OrdinalIgnoreCase) ? offer : null;
 
     /// <summary>
     /// The offer in a line, or null. In a channel, people type a bot's trigger to ask for a file, so
@@ -62,8 +72,7 @@ internal static partial class FileOffers
         var text = FormattedText.Strip(line).Trim();
         if (Pack().Match(text) is { Success: true } pack && Name(pack.Groups["name"].Value) is { } packed)
         {
-            var number = int.Parse(pack.Groups["number"].Value, CultureInfo.InvariantCulture);
-            return number == 0 ? null : new(sender, number, packed, Size(pack.Groups["size"].Value), $"xdcc send #{number.ToString(CultureInfo.InvariantCulture)}", IsToChannel: false);
+            return !int.TryParse(pack.Groups["number"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number == 0 ? null : new(sender, number, packed, Size(pack.Groups["size"].Value), $"xdcc send #{number.ToString(CultureInfo.InvariantCulture)}", IsToChannel: false);
         }
 
         if (Trigger().Match(text) is { Success: true } trigger && Name(trigger.Groups["name"].Value) is { } named)
@@ -77,10 +86,11 @@ internal static partial class FileOffers
         return null;
     }
 
-    /// <summary>Every offer in a list that a bot sent: a text, or a zip file with texts.</summary>
-    public static async Task<IReadOnlyList<FileOffer>> ReadListAsync(string path, string sender, CancellationToken cancellation = default)
+    /// <summary>Every offer in a list that a bot sent: a text, or a zip file with texts. It is cut when there is more than anyone needs.</summary>
+    public static async Task<(IReadOnlyList<FileOffer> Offers, bool IsCut)> ReadListAsync(string path, string sender, int most = MostFiles, CancellationToken cancellation = default)
     {
-        var all = new List<FileOffer>();
+        var all = new OrderedDictionary<string, FileOffer>(StringComparer.OrdinalIgnoreCase);
+        var isCut = false;
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
         var left = MostText;
         async Task ReadAsync(Stream stream)
@@ -93,6 +103,7 @@ internal static partial class FileOffers
                 text.Write(bytes, 0, count);
             }
 
+            isCut = left == 0 && await stream.ReadAsync(bytes.AsMemory(0, 1), cancellation) > 0;
             text.Position = 0;
 
             // Older lists aren't in UTF-8.
@@ -100,10 +111,18 @@ internal static partial class FileOffers
             using var reader = new StreamReader(text, isUtf8 ? Encoding.UTF8 : CodePagesEncodingProvider.Instance.GetEncoding(1252)!);
             while (await reader.ReadLineAsync(cancellation) is { } line)
             {
-                if (Read(line, sender, isFromList: true) is { } offer)
+                if (Read(line, sender, isFromList: true) is not { } offer)
                 {
-                    all.Add(offer);
+                    continue;
                 }
+
+                if (all.Count >= most && !all.ContainsKey(offer.Key))
+                {
+                    isCut = true;
+                    return;
+                }
+
+                all[offer.Key] = offer;
             }
         }
 
@@ -112,6 +131,12 @@ internal static partial class FileOffers
             await using var zip = await ZipArchive.CreateAsync(file, ZipArchiveMode.Read, leaveOpen: true, entryNameEncoding: null, cancellation);
             foreach (var entry in zip.Entries.Where(e => e.Name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)))
             {
+                if (isCut || left == 0)
+                {
+                    isCut = true;
+                    break;
+                }
+
                 await using var stream = await entry.OpenAsync(cancellation);
                 await ReadAsync(stream);
             }
@@ -121,13 +146,16 @@ internal static partial class FileOffers
             await ReadAsync(file);
         }
 
-        return all;
+        return ([.. all.Values], isCut);
     }
 
-    /// <summary>A name as bots change it on the way: spaces become underscores, and signs are left out.</summary>
+    /// <summary>
+    /// A name as it changes on the way: spaces become underscores, and what can't be in the name of a file
+    /// is left out. Anything else, such as another ending, is another file.
+    /// </summary>
     public static bool IsSame(string one, string other)
     {
-        static string Plain(string name) => string.Concat(name.Where(char.IsLetterOrDigit)).ToUpperInvariant();
+        static string Plain(string name) => string.Join('_', string.Concat(name.Where(c => !":*?\"<>|/\\".Contains(c, StringComparison.Ordinal))).ToUpperInvariant().Split([' ', '_'], StringSplitOptions.RemoveEmptyEntries));
         return Plain(one) is { Length: > 0 } plain && plain == Plain(other);
     }
 
@@ -164,10 +192,10 @@ internal static partial class FileOffers
 
     private static string Size(string size) => size.Replace(" ", "", StringComparison.Ordinal).TrimStart('<', '>');
 
-    [GeneratedRegex(@"^#\s?(?<number>\d{1,6})\s+\d+\s?x\s+\[\s*(?<size>[<>]?\s*[\d.,]+\s?[KMGT]?i?B?)\s*\]\s+(?<name>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^#\s?(?<number>[0-9]{1,6})\s+[0-9]+\s?x\s+\[\s*(?<size>[<>]?\s*[0-9.,]+\s?[KMGT]?i?B?)\s*\]\s+(?<name>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Pack();
 
-    [GeneratedRegex(@"^!(?<bot>[^\s!]+)\s+(?<name>\S.*?)(?<info>\s+:{2,}\s*INFO\s*:{2,}\s*(?<size>[\d.,]+\s?[KMGT]?i?B?(?![\w])|)[^:]*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^!(?<bot>[^\s!]+)\s+(?<name>\S.*?)(?<info>\s+:{2,}\s*INFO\s*:{2,}\s*(?<size>[0-9.,]+\s?[KMGT]?i?B?(?![\w])|)[^:]*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Trigger();
 
     [GeneratedRegex(@"\.\w{2,5}$", RegexOptions.CultureInvariant)]

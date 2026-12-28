@@ -28,7 +28,7 @@ namespace SystemInfo;
 internal sealed class LinuxComputer(string root, Func<string, string[], string> ask) : Computer, IDisposable
 {
     /// <summary>Not in tests, which have a computer of their own.</summary>
-    private readonly Lazy<Nvidia?> _nvidia = new(() => root == "/" ? Nvidia.Find() : null);
+    private readonly Nvidia? _nvidia = root == "/" ? new() : null;
 
     /// <summary>Where systems keep the names of all cards.</summary>
     private static readonly string[] _cardLists = ["usr/share/hwdata/pci.ids", "usr/share/misc/pci.ids"];
@@ -201,33 +201,27 @@ internal sealed class LinuxComputer(string root, Func<string, string[], string> 
 
     private static string Maker(string id, string name) => id switch { "10de" => "NVIDIA", "1002" => "AMD", "8086" => "Intel", _ => name.Trim() };
 
-    public override long GraphicsMemory => Cards.Select(c => Number(c + "/mem_info_vram_total")).DefaultIfEmpty().Max() is > 0 and var size ? size : _nvidia.Value?.Memory.Total ?? 0;
+    public override long GraphicsMemory => Cards.Select(c => Number(c + "/mem_info_vram_total")).DefaultIfEmpty().Max() is > 0 and var size ? size : _nvidia?.Memory.Total ?? 0;
 
     public override long GraphicsMemoryUsed() => Cards.OrderByDescending(c => Number(c + "/mem_info_vram_total")).Select(c => Number(c + "/mem_info_vram_used")).FirstOrDefault() is > 0 and var size
-        ? size : _nvidia.Value?.Memory.Used ?? 0;
+        ? size : _nvidia?.Memory.Used ?? 0;
 
-    public override int? GraphicsLoad() => Cards.Select(c => Text(c + "/gpu_busy_percent")).Where(t => t.Length > 0).Select(t => (int?)int.Parse(t, CultureInfo.InvariantCulture)).Max() ?? _nvidia.Value?.Load;
+    public override int? GraphicsLoad() => Cards.Select(c => Text(c + "/gpu_busy_percent")).Where(t => t.Length > 0).Select(t => (int?)int.Parse(t, CultureInfo.InvariantCulture)).Max() ?? _nvidia?.Load;
 
     /// <summary>What the graphics measure about themselves, which is where all measurements are.</summary>
     private string? Sensors => Folders("sys/class/hwmon").FirstOrDefault(s => Text(s + "/name") is "amdgpu" or "radeon" or "nouveau" or "i915" or "xe");
 
     private double? Measured(string name, double unit) => Sensors is { } at && Number($"{at}/{name}") is > 0 and var value ? value / unit : null;
 
-    public override double? GraphicsTemperature() => Measured("temp1_input", 1000) ?? _nvidia.Value?.Temperature;
+    public override double? GraphicsTemperature() => Measured("temp1_input", 1000) ?? _nvidia?.Temperature;
 
-    public override double? GraphicsPower() => Measured("power1_average", 1e6) ?? Measured("power1_input", 1e6) ?? _nvidia.Value?.Power;
+    public override double? GraphicsPower() => Measured("power1_average", 1e6) ?? Measured("power1_input", 1e6) ?? _nvidia?.Power;
 
-    public override string GraphicsFan() => Measured("fan1_input", 1) is { } turns ? $"{turns} rpm" : _nvidia.Value?.Fan is { } fan ? $"{fan}%" : "";
+    public override string GraphicsFan() => Measured("fan1_input", 1) is { } turns ? $"{turns} rpm" : _nvidia?.Fan is { } fan ? $"{fan}%" : "";
 
-    public override double GraphicsSpeed() => Measured("freq1_input", 1e9) ?? _nvidia.Value?.Speed ?? 0;
+    public override double GraphicsSpeed() => Measured("freq1_input", 1e9) ?? _nvidia?.Speed ?? 0;
 
-    public void Dispose()
-    {
-        if (_nvidia.IsValueCreated)
-        {
-            _nvidia.Value?.Dispose();
-        }
-    }
+    public void Dispose() => _nvidia?.Dispose();
 
     public override string GraphicsDriver => Text("sys/module/nvidia/version") is { Length: > 0 } version ? "nvidia " + version
         : string.Join(" and ", Cards.Select(c => Of(Pairs(Lines(c + "/uevent"), '='), "DRIVER")).Where(d => d.Length > 0 && !d.StartsWith("faux", StringComparison.Ordinal)).Distinct());
@@ -304,6 +298,18 @@ internal sealed class LinuxComputer(string root, Func<string, string[], string> 
 
         return found.Count == 0 ? ["/"] : [.. found.Values.Order(StringComparer.Ordinal)];
     }
+
+    /// <summary>Drives that are put in, and folders of people, are in places such as /run/media/jane/Photos.</summary>
+    public override string PlaceName(string place) => place.Split('/', StringSplitOptions.RemoveEmptyEntries) switch
+    {
+        ["run", "media", _, .., var name] => name,
+        ["run", "media", _] => "/run/media",
+        ["media", _, .., var name] => name,
+        ["home", _, .., var name] => name,
+        ["var", "home", _, .., var name] => name,
+        ["home", _] or ["var", "home", _] => "/home",
+        _ => place,
+    };
 
     // ---- Screens and the desktop.
 

@@ -20,6 +20,18 @@
       ]
     },
     {
+      "version": "1.2.2",
+      "what": [
+        "The volume of a site that is installed as an app is never that of another program with the same name"
+      ]
+    },
+    {
+      "version": "1.2.1",
+      "what": [
+        "The volume of a site that is installed as an app can be changed, and not only read"
+      ]
+    },
+    {
       "version": "1.2.0",
       "what": [
         "/media unmute leaves the volume alone when the sound is on already",

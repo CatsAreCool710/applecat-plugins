@@ -1,0 +1,22 @@
+# Names that people can have in their settings, formats, aliases and keys on a Mac, for the plugins that offer other ones there than in saved-names.txt.
+# Don't take one out because a test fails. CONTRIBUTING.md tells what to do: "Changes that break things".
+BrowserExtras $www.browser
+BrowserExtras $www.browsers
+BrowserExtras $www.browserswithtabs
+BrowserExtras $www.link
+BrowserExtras $www.links
+BrowserExtras $www.pages
+BrowserExtras $www.site
+BrowserExtras $www.sites
+BrowserExtras $www.tabs
+BrowserExtras $www.title
+BrowserExtras /browsers
+BrowserExtras /pages
+BrowserExtras /www
+BrowserExtras BrowserExtras.browsers_format
+BrowserExtras BrowserExtras.format
+BrowserExtras BrowserExtras.ignored_browsers
+BrowserExtras BrowserExtras.pages_format
+BrowserExtras BrowserExtras.pages_most
+BrowserExtras BrowserExtras.skip_media
+BrowserExtras BrowserExtras.safari

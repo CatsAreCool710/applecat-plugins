@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "BrowserExtras",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "about": "Adds /www, which tells others the page that is open in your browser, and /pages, which lists the open tabs of Firefox, Chrome, Brave, Edge and the like, to share or copy one. Nothing is asked of any website, and private windows are never told.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
@@ -12,10 +12,32 @@
   ],
   "changes": [
     {
-      "version": "1.2.0",
+      "version": "1.3.0",
       "what": [
         "Works on the Mac with Chrome, Brave, Edge, Vivaldi, Opera and Chromium, with the link of every tab. macOS asks you once for each of them whether AppleCat may, when you first use a command",
         "Safari can be included on the Mac. It is left out at first, since it doesn't tell which of its windows are private"
+      ]
+    },
+    {
+      "version": "1.2.0",
+      "what": [
+        "A YouTube video is told as its link and nothing after it, without the time too",
+        "Presets called Everything, for /www and /pages all"
+      ]
+    },
+    {
+      "version": "1.1.2",
+      "what": [
+        "Links with something like a key anywhere in them, such as in a link to reset a password, an invitation or behind the #, are told to nobody",
+        "A YouTube video is told without the list that it is in",
+        "-me tells only you beside a comma too, as in /www link,-me"
+      ]
+    },
+    {
+      "version": "1.1.1",
+      "what": [
+        "With the setting known_only on, /pages all leaves out tabs whose address the browser doesn't tell, since they could be on your own network",
+        "Pages such as localhost:3000 or router/ count as your own network, also when no screen reader runs"
       ]
     },
     {

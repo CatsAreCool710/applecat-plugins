@@ -48,6 +48,14 @@ public sealed class FileServersTests : IDisposable
     }
 
     [Theory]
+    [InlineData("!Ann Cat Song.mp3 ::INFO:: 5MB", "ann", false, true)]
+    [InlineData("!Ann Cat Song.mp3 ::INFO:: 5MB", "eve", false, false)]
+    [InlineData("!Ann Cat Song.mp3", "eve", true, false)]
+    [InlineData("!Ann Cat Song.mp3", "Ann", true, true)]
+    [InlineData("#1 2x [1M] a.txt", "eve", false, true)]
+    public void Bots_only_offer_files_of_their_own(string line, string sender, bool isPrivate, bool isOffer) => Assert.Equal(isOffer, FileOffers.Said(line, sender, isPrivate) is not null);
+
+    [Theory]
     [InlineData("#1 fan of cats")]
     [InlineData("#cats is a good channel")]
     [InlineData("!Ann Cat Song.mp3")]
@@ -80,12 +88,120 @@ public sealed class FileServersTests : IDisposable
 
         foreach (var path in new[] { plain, zipped })
         {
-            Assert.Equal(["Cat Song.mp3", "Dog Song.mp3"], (await FileOffers.ReadListAsync(path, "Ann", cancel)).Select(o => o.Name));
+            Assert.Equal(["Cat Song.mp3", "Dog Song.mp3"], (await FileOffers.ReadListAsync(path, "Ann", cancellation: cancel)).Offers.Select(o => o.Name));
         }
 
         await File.WriteAllTextAsync(zipped, "not a zip file", cancel);
-        await Assert.ThrowsAsync<InvalidDataException>(() => FileOffers.ReadListAsync(zipped, "Ann", cancel));
+        await Assert.ThrowsAsync<InvalidDataException>(() => FileOffers.ReadListAsync(zipped, "Ann", cancellation: cancel));
     }
+
+    /// <summary>A line that can't be read is skipped, and so is what is there twice.</summary>
+    [Fact]
+    public async Task Lists_that_are_odd_or_long_are_read_as_far_as_that_makes_sense()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        var (plain, zipped) = (Path.Combine(_folder, "list.txt"), Path.Combine(_folder, "list.zip"));
+        await File.WriteAllTextAsync(plain, string.Concat(Enumerable.Repeat("#\u0661  2x [1M] cat.txt\n#1  2x [1M] cat.txt\n#2  \u0662x [1M] dog.txt\n#3  2x [1M] bird.txt\n", 1000)), cancel);
+        var (offers, isCut) = await FileOffers.ReadListAsync(plain, "Bot", cancellation: cancel);
+        Assert.Equal([(1, "cat.txt"), (3, "bird.txt")], offers.Select(o => (o.Number, o.Name)));
+        Assert.False(isCut);
+        Assert.False((await FileOffers.ReadListAsync(plain, "Bot", most: 2, cancel)).IsCut);
+        (offers, isCut) = await FileOffers.ReadListAsync(plain, "Bot", most: 1, cancel);
+        Assert.Equal((1, true), (offers.Count, isCut));
+
+        await using (var zip = await ZipFile.OpenAsync(zipped, ZipArchiveMode.Create, cancel))
+        {
+            for (var i = 1; i <= 3; i++)
+            {
+                await using var entry = await zip.CreateEntry($"{i}.txt").OpenAsync(cancel);
+                await entry.WriteAsync(Encoding.UTF8.GetBytes($"#{i}  1x [1M] cat{i}.txt\n#{i + 10}  1x [1M] dog{i}.txt\n"), cancel);
+            }
+        }
+
+        (offers, isCut) = await FileOffers.ReadListAsync(zipped, "Bot", most: 3, cancel);
+        Assert.Equal([1, 11, 2], offers.Select(o => o.Number));
+        Assert.True(isCut);
+    }
+
+    [Theory]
+    [InlineData("cat song.txt", "Cat_Song.txt", true)]
+    [InlineData("Cat: a song?.mp3", "Cat_a_song.mp3", true)]
+    [InlineData("readme-exe", "readme.exe", false)]
+    [InlineData("cat.txt", "cat.txt.exe", false)]
+    [InlineData("song (1).mp3", "song 1.mp3", false)]
+    [InlineData("??", "**", false)]
+    public void Another_ending_is_another_file(string wanted, string sent, bool isSame) => Assert.Equal(isSame, FileOffers.IsSame(wanted, sent));
+
+    /// <summary>A program that shows a list.</summary>
+    private sealed class Shown : IClientActions
+    {
+        public ListContent? List { get; private set; }
+
+        public IReadOnlyList<ClientAction> Actions => [];
+
+        public string Input { get; set; } = "";
+
+        public string? Bind(string action, string? keys) => null;
+
+        public Task<IReadOnlyList<string>?> AskAsync(Question question) => Task.FromResult<IReadOnlyList<string>?>(null);
+
+        public bool ShowList(ListContent list)
+        {
+            List = list;
+            return true;
+        }
+    }
+
+    /// <summary>What is asked for in a channel is read by everyone there.</summary>
+    [Fact]
+    public void A_file_is_asked_for_only_where_it_was_offered() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a", "#b"), folder: Path.Combine(_folder, "data")) { Server = server };
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        t.App.Files.AllowsThisComputer = true;
+        t.App.Preferences.FileFolder = Path.Combine(_folder, "files");
+        var client = new Shown();
+        t.App.Client = client;
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me Bot", ":s 366 me #a :End", ":me!u@h JOIN #b", ":s 353 me = #b :me Bot", ":s 366 me #b :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("Bot") is not null && t.Network.Find("#b")?.FindPerson("Bot") is not null, "the channels");
+        t.App.Current = t.Conversation("#b");
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Conversation("#b"), text);
+        t.Network.Handle(Said("Bot", "!Bot Cat Song.mp3  ::INFO:: 5.2MB"));
+        t.Network.Handle(Said("Bot", "!Bot Dog Song.mp3  ::INFO:: 5.2MB"));
+        Assert.True(await Type("/packs cat"));
+        var get = client.List!.Buttons[0];
+        get.Run(client.List.Rows);
+        Assert.Equal("PRIVMSG #a :!Bot Cat Song.mp3", await server.Expect("PRIVMSG"));
+        Assert.True(await Type("/packs stop"));
+        await server.Send(":me!u@h PART #a");
+        await t.Until(() => t.Network.Find("#a") is not { IsIn: true }, "leaving");
+        Assert.True(await Type("/packs dog"));
+        get.Run(client.List.Rows);
+        Assert.True(await Type("/packs wanted"));
+        Assert.EndsWith("failed: Bot offered it in #a, and you or the bot aren't there now", Assert.Single(client.List.Rows).Text, StringComparison.Ordinal);
+
+        // Nobody knows the name of a pack that is asked for by its number, whatever the bot calls it.
+        Assert.True(await Type("/packs get Bot 3"));
+        await server.Expect("PRIVMSG Bot :xdcc send #3");
+        await server.Send(":Bot!u@h PRIVMSG me :\u0001DCC SEND pack3 2130706433 1 6\u0001", ":Bot!u@h PRIVMSG me :\u0001DCC SEND pack_3 2130706433 1 6\u0001");
+        await t.Until(() => t.App.Files.All.Count == 2, "two files");
+        Assert.All(t.App.Files.All, f => Assert.Equal(TransferState.Offered, f.State));
+        Assert.True(await Type("/packs stop"));
+
+        // A list that comes after stopping isn't taken any more.
+        Assert.True(await Type("/packs list Bot"));
+        Assert.Equal("PRIVMSG #b @Bot", await server.Expect("PRIVMSG #b"));
+        Assert.True(await Type("/packs stop"));
+        await server.Send(":Bot!u@h PRIVMSG me :\u0001DCC SEND list.txt 2130706433 1 6\u0001");
+        await t.Until(() => t.App.Files.All.Any(f => f.Name == "list.txt"), "the list");
+        Assert.Equal(TransferState.Offered, t.App.Files.All.Single(f => f.Name == "list.txt").State);
+        Assert.DoesNotContain(server.Received, l => l.StartsWith("PRIVMSG #b", StringComparison.Ordinal) && l.Contains("Song", StringComparison.Ordinal));
+    });
 
     private static MessageEvent Said(string nick, string text) => new() { Sender = new IrcSource(nick, "u", "h"), Conversation = "#a", Text = text, Kind = MessageKind.Message };
 

@@ -1,9 +1,25 @@
 # Changes in BrowserExtras
 
-## 1.2.0
+## 1.3.0
 
 - Works on the Mac with Chrome, Brave, Edge, Vivaldi, Opera and Chromium, with the link of every tab. macOS asks you once for each of them whether AppleCat may, when you first use a command
 - Safari can be included on the Mac. It is left out at first, since it doesn't tell which of its windows are private
+
+## 1.2.0
+
+- A YouTube video is told as its link and nothing after it, without the time too
+- Presets called Everything, for /www and /pages all
+
+## 1.1.2
+
+- Links with something like a key anywhere in them, such as in a link to reset a password, an invitation or behind the #, are told to nobody
+- A YouTube video is told without the list that it is in
+- -me tells only you beside a comma too, as in /www link,-me
+
+## 1.1.1
+
+- With the setting known_only on, /pages all leaves out tabs whose address the browser doesn't tell, since they could be on your own network
+- Pages such as localhost:3000 or router/ count as your own network, also when no screen reader runs
 
 ## 1.1.0
 

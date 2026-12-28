@@ -1,5 +1,22 @@
 # Changes in AiUsage
 
+## 1.2.3
+
+- It is only for Windows for now
+- The preset Everything has everything now, such as what is left of your limits, the tokens in detail, your plan and every tool that you used today
+
+## 1.2.2
+
+- The tokens of today are right for Codex conversations that go on from another, whichever is read first, also at midnight and when a file gets shorter
+- -me tells only you beside a comma too, as in /aiusage tokens,-me
+- $aiusage.all is empty while no tool is open, like the others
+- Codex counts as used as soon as it answered, and what was only read again isn't lost
+- $aiusage.hours and $aiusage.week go by how long a limit is, and $aiusage.chattokens counts what was read again when the tokens of today do
+
+## 1.2.1
+
+- You are told only once when a limit gets full, also when the tool gives a slightly different time for when it starts again
+
 ## 1.2.0
 
 - Your AI usage can be in the status bar, in a format of your own. Turn it on under Status bar in the Extras menu, or with /set AiUsage.statusbar on

@@ -29,7 +29,7 @@ Keep the key to yourself: whoever has it can control your air conditioners. Appl
 - **How $rooms tells each room**: your own words for one room, such as `$room: $temp[, $humidity humidity]`. It counts where you have `$rooms` in what /roomtemp says.
 - **Between the rooms in $rooms**: such as `|`. Without anything it is commas, and "and" before the last.
 - **Temperatures in**: what the Sensibo app uses, Celsius, Fahrenheit or both.
-- **Rooms never to tell about, with commas between them**: their names. Only `/roomtemp list` shows them.
+- **Rooms never to tell about, with commas between them**: their names. Only `/roomtemp list` shows them, and it tells you when one of these names is no room of yours. A name with a comma in it is written as it is.
 - **When announcing is turned on, minutes between announcements**: 60 at first, and 10 at least. It announces nothing until you turn that on in a conversation. After AppleCat starts, the first one comes when that time is over.
 - **Sensibo API key**: the key itself, which `/set` doesn't show.
 - **Room temperatures in the status bar**, on the tab Status bar: off at first. **What the status bar shows** is its format, and Say status reads it. Sensibo is asked every 15 minutes for it.
@@ -48,7 +48,7 @@ All your rooms:
 - `$roomtemp.climates`: both
 - `$roomtemp.feels`: how warm they feel
 - `$roomtemp.acs`: what the air conditioners are set to
-- `$roomtemp.rooms`: each in your own words
+- `$roomtemp.rooms`: each in your own words. With several networks, it is empty in a message when those words have something about the network in them, such as `$network` or `$N`
 - `$roomtemp.names` and `$roomtemp.count`: their names, and how many there are
 - `$roomtemp.average`, `$roomtemp.coldest` and `$roomtemp.warmest`: the average, and the coldest and warmest when there are several
 

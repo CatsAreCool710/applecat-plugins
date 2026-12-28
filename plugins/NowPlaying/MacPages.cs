@@ -174,7 +174,7 @@ internal sealed partial class MacPages(IMacPrograms programs)
     /// <summary>The address is that of one song, video or stream, and not of a page about them.</summary>
     private static bool IsPiece(string address) => Pieces().IsMatch(WebAddresses.Clean(address));
 
-    [GeneratedRegex(@"^https?://(www\.)?(youtu\.be/[\w-]+$|music\.youtube\.com/watch\?v=|youtube\.com/(shorts|live)/[\w-]+|tv\.youtube\.com/watch/|netflix\.com/watch/\d|vimeo\.com/\d+"
+    [GeneratedRegex(@"^https?://(www\.)?((music\.)?youtube\.com/watch\?v=|tv\.youtube\.com/watch/|netflix\.com/watch/\d|vimeo\.com/\d+"
         + @"|dailymotion\.com/video/|twitch\.tv/(videos/\d+|(?!(directory|downloads|drops|friends|inventory|jobs|prime|search|settings|store|subscriptions|turbo|videos|wallet)$)\w+$)|kick\.com/[\w-]+/videos/\w"
         + @"|hulu\.com/watch/|disneyplus\.com/([\w-]+/)?(play|video)/|(play\.)?(hbo)?max\.com/(video/)?watch/|crunchyroll\.com/([\w-]+/)?watch/|nebula\.tv/videos/|rumble\.com/v[\w-]+\.html"
         + @"|odysee\.com/@[^/]+/[^/]+|bilibili\.com/video/|nicovideo\.jp/watch/|ted\.com/talks/\w|tiktok\.com/@[^/]+/video/\d|[\w-]+\.bandcamp\.com/track/)")]

@@ -6,6 +6,17 @@
 - Knows VoiceOver as a screen reader
 - The time since restart counts the time that a Mac was asleep
 
+## 1.8.2
+
+- -me tells only you beside a comma too, as in /sysinfo cpu,-me, and the short commands refuse words that they don't know
+- How often AppleCat was open is right when it is opened twice at once
+- Unloading the plugin while the graphics card is being asked can't close AppleCat any more
+- AppleCat goes on while the computer is measured for a command
+
+## 1.8.1
+
+- On Linux, the names of drives such as /run/media/jane/Photos are told without your user name
+
 ## 1.8.0
 
 - How busy the computer is can be in the status bar, in a format of your own. Turn it on under Status bar in the Extras menu, or with /set SystemInfo.statusbar on

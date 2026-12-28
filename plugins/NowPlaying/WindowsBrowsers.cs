@@ -25,41 +25,74 @@ namespace NowPlaying;
 /// </summary>
 internal static class WindowsBrowsers
 {
-    /// <summary>What was found before, for when another tab is shown while it plays on.</summary>
-    private static readonly ConcurrentDictionary<(string Player, string Track), string> _addresses = new();
-    private static readonly ConcurrentDictionary<(string Player, string Track), string> _sites = new();
+    /// <summary>What a page told while it was shown, for when another tab is shown and it plays on.</summary>
+    internal sealed record Seen(nint Window, string Address, DateTimeOffset At);
+
+    /// <summary>How long that is likely to be the same page, besides the length of what plays.</summary>
+    private static readonly TimeSpan _likely = TimeSpan.FromMinutes(10);
+    private static readonly ConcurrentDictionary<(string Player, string Track), Seen> _seen = new();
+    private static readonly ConcurrentDictionary<(string Player, string Track), (string Site, long At)> _sites = new();
 
     /// <summary>The address, or nothing when it can't be known. Only the tab that a window shows tells it.</summary>
-    public static string AddressOf(Playing playing) => Once(_addresses, playing, static p =>
+    public static string AddressOf(Playing playing)
     {
-        // When one that keeps no history has the same title, it can be that one that plays.
-        var its = WindowsOf(p).Where(w => Has(w.Title, p)).ToList();
-        if (its.Exists(w => WindowsPages.IsPrivate(w.Window, w.Title)))
+        if (playing.Title.Length == 0)
         {
             return "";
         }
 
-        foreach (var (window, _, program) in its)
+        var windows = WindowsOf(playing);
+        var shown = windows.Where(w => Has(w.Title, playing)).Select(w => WindowsPages.IsPrivate(w.Window, w.Title) ? (w.Window, (string?)null) : (w.Window, WindowsPages.AddressOf(w.Window, w.Program))).ToList();
+        var key = (playing.Player, playing.Track);
+        var its = Decide(shown, _seen.GetValueOrDefault(key), playing, [.. windows.Select(w => w.Window)], () => WindowsPages.All(Players.Name, program => IsPlayer(playing, program)), DateTimeOffset.UtcNow);
+        if (its is null)
         {
-            if (WebAddresses.Clean(WindowsPages.AddressOf(window, program)) is { Length: > 0 } address)
-            {
-                return address;
-            }
+            _seen.TryRemove(key, out _);
+            return "";
         }
 
-        return "";
-    });
+        if (_seen.Count > 100)
+        {
+            _seen.Clear();
+        }
+
+        _seen[key] = its;
+        return its.Address;
+    }
+
+    /// <summary>
+    /// The page that plays, or null when it can't be told for sure: of several with the same title it can
+    /// be any. One that isn't shown now is taken for the one that was seen, while there is just one like it.
+    /// </summary>
+    /// <param name="shown">The windows that show a page with its title, and the address of that page, or null for a private one.</param>
+    /// <param name="open">Every window of the browser.</param>
+    internal static Seen? Decide(IReadOnlyList<(nint Window, string? Address)> shown, Seen? before, Playing playing, IReadOnlyList<nint> open, Func<IReadOnlyList<Page>> tabs, DateTimeOffset now)
+    {
+        // When one that keeps no history has the same title, it can be that one that plays.
+        if (shown.Any(w => w.Address is null))
+        {
+            return null;
+        }
+
+        if (shown.Count > 0)
+        {
+            var addresses = shown.Select(w => WebAddresses.Clean(w.Address!)).Distinct().ToList();
+            return addresses is [{ Length: > 0 } one] ? new(shown[0].Window, one, now) : null;
+        }
+
+        return before is not null && open.Contains(before.Window) && now - before.At < playing.Length + _likely && tabs().Where(t => Has(t.Title, playing)).ToList() is [{ IsPrivate: false }] ? before : null;
+    }
 
     /// <summary>The name of the site, when it is one that is known for what it plays.</summary>
-    public static string SiteOf(Playing playing) => WebSites.IsName(playing.Player) && playing.Browser.Length > 0 ? playing.Player : Once(_sites, playing, Find);
+    public static string SiteOf(Playing playing) => WebSites.IsName(playing.Player) && playing.Browser.Length > 0 ? playing.Player : Once(playing);
 
     private static string Find(Playing playing)
     {
         // The titles of windows are there for the asking.
         var windows = WindowsOf(playing);
-        foreach (var (window, title, program) in windows)
+        foreach (var (_, title, _) in windows)
         {
-            if (Has(title, playing) && !WindowsPages.IsPrivate(window, title) && WebSites.OfTitle(WindowsPages.WithoutBrowser(title)) is { Length: > 0 } site)
+            if (Has(title, playing) && WebSites.OfTitle(WindowsPages.WithoutBrowser(title)) is { Length: > 0 } site)
             {
                 return site;
             }
@@ -91,23 +124,29 @@ internal static class WindowsBrowsers
 
     private static IReadOnlyList<(nint Window, string Title, string Program)> WindowsOf(Playing playing) => WindowsPages.Windows(program => IsPlayer(playing, program));
 
-    private static string Once(ConcurrentDictionary<(string, string), string> known, Playing playing, Func<Playing, string> find)
+    /// <summary>It is looked for again after a minute, since the same can play somewhere else then. Looking through all tabs takes a while.</summary>
+    private static string Once(Playing playing)
     {
-        var key = (playing.Player, playing.Track);
-        if (known.TryGetValue(key, out var before))
+        if (WindowsOf(playing).Any(w => Has(w.Title, playing) && WindowsPages.IsPrivate(w.Window, w.Title)))
         {
-            return before;
+            return "";
         }
 
-        var found = playing.Title.Length == 0 ? "" : find(playing);
+        var key = (playing.Player, playing.Track);
+        if (_sites.TryGetValue(key, out var before) && TimeProvider.System.GetElapsedTime(before.At) < TimeSpan.FromMinutes(1))
+        {
+            return before.Site;
+        }
+
+        var found = playing.Title.Length == 0 ? "" : Find(playing);
+        if (_sites.Count > 100)
+        {
+            _sites.Clear();
+        }
+
         if (found.Length > 0)
         {
-            if (known.Count > 100)
-            {
-                known.Clear();
-            }
-
-            known[key] = found;
+            _sites[key] = (found, TimeProvider.System.GetTimestamp());
         }
 
         return found;

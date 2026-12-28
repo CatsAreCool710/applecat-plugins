@@ -26,6 +26,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace AppleCat.Plugins.Tests;
 
 /// <summary>All of it with made-up files, and never those of the tools on this computer.</summary>
+[Collection(Apart.Folders)]
 public sealed class AiUsageTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("applecat-test-").FullName;
@@ -194,6 +195,101 @@ public sealed class AiUsageTests : IDisposable
         Assert.Equal((_now.AddHours(-1), "gpt-6-sol", "8% of this week's limit"), (usage.UsedAt, usage.Model, Words.Of(usage.Limits)));
     }
 
+    private static string Begin(string id, string source = "\"cli\"") => $$$"""{"type":"session_meta","payload":{"id":"{{{id}}}","source":{{{source}}}}}""" + "\n";
+
+    private static string Record(DateTimeOffset time, string id, int input, string thread = "", int again = 0) =>
+        $$$$"""{"type":"token_usage_record","timestamp":"{{{{Text(time)}}}}","payload":{"thread_id":"{{{{thread}}}}","response_id":"{{{{id}}}}","model":"gpt-6-luna","usage":{"input_tokens":{{{{input}}}},"cached_input_tokens":{{{{again}}}}}}}""" + "\n";
+
+    private const string Helper = """{"subagent":{"other":"review"}}""";
+
+    /// <summary>One that goes on from another begins with a copy of what that one had, whether there are records in it or only totals.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void Copied_totals_of_Codex_count_once(bool isParentLast, bool isHelper)
+    {
+        var first = Codex(_now.AddHours(-3), 100, 100);
+        Write("sessions/1.jsonl", Begin("one") + first, isParentLast ? _now : _now.AddHours(-2));
+        Write("sessions/2.jsonl", Begin("two", isHelper ? Helper : "\"cli\"") + Begin("one") + first + Codex(_now.AddHours(-1), 150, 50), _now.AddHours(-1));
+
+        // This one wrote the copy down with a time of its own.
+        Write("sessions/3.jsonl", Begin("three", isHelper ? Helper : "\"cli\"") + Begin("one") + Codex(_now.AddHours(-1), 100, 100) + Codex(_now.AddHours(-1), 107, 7), _now.AddHours(-1));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((157, 3), (usage.Today.Count.Tokens, usage.Today.Answers));
+        Assert.Equal(isHelper ? (100, 57, 1) : (157, 0, 3), (usage.Own.Count.Tokens, usage.Helpers.Count.Tokens, usage.Conversations));
+    }
+
+    /// <summary>A record without a conversation belongs to the one that began first, and what only the totals have isn't lost behind a copy.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Copied_records_of_Codex_count_where_they_come_from(bool isParentLast)
+    {
+        var a = Record(_now.AddHours(-3), "a", 100);
+        Write("sessions/1.jsonl", Begin("one") + a, isParentLast ? _now : _now.AddHours(-2));
+        Write("sessions/2.jsonl", Begin("two") + Begin("one") + a + Codex(_now.AddHours(-1), 150, 50), _now.AddHours(-1));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((150, 2, 2, 50), (usage.Today.Count.Tokens, usage.Today.Answers, usage.Conversations, usage.Conversation.Tokens));
+    }
+
+    [Fact]
+    public void A_record_of_Codex_is_enough_to_know_that_it_was_used()
+    {
+        Write("sessions/1.jsonl", Begin("one") + Model("gpt-6-sol") + Record(_now, "a", 100));
+        var codex = new Codex(_folder);
+        var usage = codex.Read(_now)!;
+        Assert.Equal((_now, "gpt-6-sol", 100, "", 1), (usage.UsedAt, usage.Model, usage.Today.Count.Tokens, Words.Context(usage), usage.Conversations));
+
+        // Its totals come later, and only limits after that.
+        Write("sessions/1.jsonl", Codex(_now, 100, 100));
+        Assert.Equal(100, codex.Read(_now)!.Today.Count.Tokens);
+        Write("sessions/1.jsonl", $$$"""{"type":"event_msg","timestamp":"{{{Text(_now.AddHours(1))}}}","payload":{"type":"token_count","info":null,"rate_limits":{{{Primary(8, 10080, _now.AddDays(3))}}}}}""" + "\n");
+        Assert.Equal(_now, codex.Read(_now.AddHours(1))!.UsedAt);
+    }
+
+    [Fact]
+    public void What_was_only_read_again_counts_too()
+    {
+        static string Again(string line, int again) => line.Replace("\"cached_input_tokens\":0", $"\"cached_input_tokens\":{again}", StringComparison.Ordinal);
+        Write("sessions/1.jsonl", Begin("one") + Record(_now.AddHours(-1), "a", 100) + Codex(_now.AddHours(-1), 100, 100) + Again(Codex(_now, 180, 80), 80));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((new Count(100, 0, 0, 80), 2), (usage.Today.Count, usage.Today.Answers));
+        Assert.Equal(80, usage.Conversation.Repeated);
+    }
+
+    /// <summary>A read that takes until after midnight already sees what is of the next day.</summary>
+    [Fact]
+    public void The_first_answer_of_a_day_is_never_lost()
+    {
+        var (late, early) = (new DateTimeOffset(DateTime.Today.AddDays(1).AddSeconds(-1)), new DateTimeOffset(DateTime.Today.AddDays(1).AddSeconds(5)));
+        Write("sessions/1.jsonl", Begin("one") + Codex(late, 100, 100) + Codex(early, 130, 30) + Record(early, "a", 7), early);
+        Write("projects/a/1.jsonl", Claude(late, "one", 100) + Claude(early, "two", 30), early);
+        var codex = new Codex(_folder);
+        var claude = new ClaudeCode(_folder, Plan());
+        Assert.Equal((100, 200), (codex.Read(late)!.Today.Count.Tokens, claude.Read(late)!.Today.Count.Tokens));
+        Assert.Equal((30, 130), (codex.Read(early)!.Today.Count.Tokens, claude.Read(early)!.Today.Count.Tokens));
+    }
+
+    /// <summary>What another file still has of it stays, and it is the same as if all were read anew.</summary>
+    [Fact]
+    public void A_file_that_gets_shorter_takes_only_its_own_along()
+    {
+        var a = Record(_now.AddHours(-3), "a", 100, "one") + $$$"""{"type":"response_item","timestamp":"{{{Text(_now)}}}","payload":{"type":"function_call","call_id":"c"}}""" + "\n";
+        var file = Write("sessions/1.jsonl", Begin("one") + a + Record(_now.AddHours(-2), "b", 30, "one"));
+        Write("sessions/2.jsonl", Begin("two") + Begin("one") + a);
+        var codex = new Codex(_folder);
+        Assert.Equal((130, 1), (codex.Read(_now)!.Today.Count.Tokens, codex.Read(_now)!.Tools));
+        File.Delete(file);
+        Write("sessions/1.jsonl", Begin("one"));
+        foreach (var one in new[] { codex, new Codex(_folder) })
+        {
+            var usage = one.Read(_now)!;
+            Assert.Equal((100, 1, 1), (usage.Today.Count.Tokens, usage.Today.Answers, usage.Tools));
+        }
+    }
+
     /// <summary>The newest file can be of a helper, and then an older one tells which model the user talks with.</summary>
     [Fact]
     public void Helpers_are_counted_and_not_taken_for_the_model_of_the_user()
@@ -305,20 +401,6 @@ public sealed class AiUsageTests : IDisposable
         Assert.Equal(["first", "last"], seen);
     }
 
-    /// <summary>Prints what the tools on this computer say, to compare. Only numbers, and only when asked for.</summary>
-    [Fact]
-    public void What_is_here_is_read()
-    {
-        if (Environment.GetEnvironmentVariable("AIUSAGE_REAL") is not { Length: > 0 } file)
-        {
-            return;
-        }
-
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        File.WriteAllLines(file, new IAgent[] { ClaudeCode.OfUser(), global::AiUsage.Codex.OfUser() }.Select(a => a.Read(DateTimeOffset.Now)).OfType<Usage>().Select(u =>
-            $"{u.Agent}|{u.Model}|{u.Effort}|{u.Plan}|{u.Today}|{Words.Context(u)}|{u.Today.Answers} answers, {u.Helpers.Answers} of helpers|{u.Conversations} chats|{Words.Cost(u.Today.Cost)}|{u.Tools} tools, {u.Searches} searches, {u.Shortened} shortened|{string.Join(", ", u.Models)}|{Words.Time(u.Worked)}|{u.Version}|{Words.Of(u.Limits)}|{watch.Elapsed.TotalSeconds:0.0} s"));
-    }
-
     [Theory]
     [InlineData(0, "")]
     [InlineData(950, "950")]
@@ -337,6 +419,21 @@ public sealed class AiUsageTests : IDisposable
     public void Models_are_named_as_people_do(string id, string name) => Assert.Equal(name, Words.Model(id));
 
     [Fact]
+    public void A_full_limit_is_told_of_once_until_it_starts_again()
+    {
+        var warned = new Dictionary<(string, string), DateTimeOffset?>();
+        bool Told(double percent, DateTimeOffset? resets) => AiUsagePlugin.IsNews(warned, "codex", new("limit", percent, resets), 80);
+        Assert.False(Told(79, _now));
+        Assert.Equal([true, false, false, false], new[] { 0, 2, -3, 60 }.Select(s => Told(81, _now.AddSeconds(s))));
+        Assert.False(Told(79, _now));
+        Assert.False(Told(82, null));
+        Assert.False(Told(10, _now.AddHours(5)));
+        Assert.True(Told(80, _now.AddHours(5).AddSeconds(1)));
+        warned.Clear();
+        Assert.Equal([true, false, false, true], new[] { 80, 90, 5, 85 }.Select(p => Told(p, null)));
+    }
+
+    [Fact]
     public void Lengths_of_time_are_in_words() => Assert.Equal(["a moment", "1 minute", "59 minutes", "1 hour", "23 hours", "5 days"],
         new[] { 0.5, 1, 59.9, 60, 1439, 7300 }.Select(m => Words.Of(TimeSpan.FromMinutes(m))));
 
@@ -344,6 +441,8 @@ public sealed class AiUsageTests : IDisposable
     [Fact]
     public void It_is_told_when_asked_and_announced_only_where_wanted_and_while_working() => OneThread.Run(async () =>
     {
+        string[] folders = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AIUSAGE_HOME"];
+        var before = folders.Select(Environment.GetEnvironmentVariable).ToList();
         Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", Path.Combine(_folder, "claude"));
         Environment.SetEnvironmentVariable("CODEX_HOME", Path.Combine(_folder, "codex"));
         Environment.SetEnvironmentVariable("AIUSAGE_HOME", _folder);
@@ -353,6 +452,14 @@ public sealed class AiUsageTests : IDisposable
             var clock = new FakeTimeProvider(_now);
             using var server = new ScriptedServer();
             await using var t = new TestApp(server.Config("#a", "#b"), clock: clock, folder: Path.Combine(_folder, "data")) { Server = server };
+            if (!OperatingSystem.IsWindows())
+            {
+                // There it can't be had at all.
+                var refused = Assert.ThrowsAny<Exception>(() => PluginTests.Install(t, typeof(AiUsagePlugin), _folder));
+                Assert.Contains("AiUsage works only on Windows", refused.Message, StringComparison.Ordinal);
+                return;
+            }
+
             var it = PluginTests.Install(t, typeof(AiUsagePlugin), _folder);
 
             // AppleCat loads a copy of its own, and what is really open here mustn't count.
@@ -404,8 +511,22 @@ public sealed class AiUsageTests : IDisposable
             Assert.Equal("! Codex doesn't tell that", t.Listener.Said[^1]);
             Assert.True(await Type("/aiusage parts"));
             Assert.Contains(channel.Lines, l => l.Text == "left, Limits left: 60% of this week's limit");
+            foreach (var (part, isRepeated) in new[] { ("tokens", "on"), ("chattokens", "on"), ("tokens", "off"), ("chattokens", "off") })
+            {
+                Assert.True(await Type("/set AiUsage.count_repeated " + isRepeated));
+                Assert.True(await Type($"/aiusage claude {part},-ME"));
+                Assert.EndsWith(isRepeated == "on" ? ": 6,200" : ": 1,200", t.Listener.Said[^1], StringComparison.Ordinal);
+            }
+
             Assert.True(await Type("/set AiUsage.numbers short"));
-            Assert.True(await Type("/set AiUsage.count_repeated off"));
+            Assert.Equal("Codex (2.5K tokens) and Claude Code (1.2K tokens)", Variables.Fill("$aiusage.all", t.Network));
+
+            // The length of a limit tells which one it is, and not its name or when it starts again.
+            var limits = $$$"""{"primary":{"used_percent":1,"window_minutes":7,"resets_at":{{{_now.AddMinutes(5).ToUnixTimeSeconds()}}}},"secondary":{"used_percent":40,"window_minutes":10080,"resets_at":{{{_now.AddDays(3).AddMinutes(1).ToUnixTimeSeconds()}}}}}""";
+            Write("codex/sessions/1.jsonl", Codex(_now, 2500, 2500, limits));
+            Assert.True(await Type("/aiusage hours week weekreset, -me"));
+            Assert.Equal("! Codex. Hourly limit: 1%, Weekly limit: 40%, Weekly limit starts again in: 3 days", t.Listener.Said[^1]);
+            Write("codex/sessions/1.jsonl", Codex(_now, 2500, 2500, Primary(40, 10080, _now.AddDays(3).AddMinutes(1))));
 
             // Every preset only has variables that there are.
             var names = it.Variables.Select(v => v.Name).ToHashSet();
@@ -416,6 +537,8 @@ public sealed class AiUsageTests : IDisposable
             open.Clear();
             Assert.False(await Type("/aiusage"));
             Assert.Equal("! Neither Codex nor Claude Code is open", t.Listener.Said[^1]);
+            Assert.Equal("", Variables.Fill("$aiusage.all$aiusage.tokens", t.Network));
+            Assert.True(await Type("/aiusage list"));
             open.Add("claude");
             Assert.False(await Type("/aiusage codex"));
             Assert.Equal("! Codex isn't open", t.Listener.Said[^1]);
@@ -481,9 +604,11 @@ public sealed class AiUsageTests : IDisposable
         }
         finally
         {
-            Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", null);
-            Environment.SetEnvironmentVariable("CODEX_HOME", null);
-            Environment.SetEnvironmentVariable("AIUSAGE_HOME", null);
+            // Never back to the folders of the user of this computer, since other tests load it too.
+            for (var i = 0; i < folders.Length; i++)
+            {
+                Environment.SetEnvironmentVariable(folders[i], before[i]);
+            }
         }
     });
 }

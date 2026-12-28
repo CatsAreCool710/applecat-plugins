@@ -1,0 +1,263 @@
+// Plugins for AppleCat
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Core;
+using AppleCat.Core.Tests;
+using Microsoft.Extensions.Time.Testing;
+using NowPlaying;
+
+namespace AppleCat.Plugins.Tests;
+
+/// <summary>With pretend players only. What is really open on this computer is neither asked nor told.</summary>
+public sealed class NowPlayingTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("applecat-test-").FullName;
+    private readonly List<Playing> _open = [new("Song", "Spotify") { Artist = "Ann" }];
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    private NowPlayingPlugin Plugin(Func<Playing, string>? address = null) => new()
+    {
+        AskPlayers = () => Task.FromResult<IReadOnlyList<Playing>>([.. _open]),
+        AskAddress = address ?? (static _ => "https://example.org/song"),
+        AskSite = static _ => "YouTube",
+    };
+
+    private static async Task JoinAsync(TestApp t, ScriptedServer server, params string[] channels)
+    {
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send([.. channels.SelectMany(c => new[] { $":me!u@h JOIN {c}", $":s 353 me = {c} :me ann", $":s 366 me {c} :End" })]);
+        await connecting;
+        await t.Until(() => channels.All(c => t.Network.Find(c) is { IsIn: true }), "the channels");
+    }
+
+    [Fact]
+    public void It_answers_whatever_plays() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var it = Apart.Start(t, Plugin());
+        Assert.Equal("Now playing", it.Title);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/np -me"));
+        Assert.EndsWith("me is listening to Ann - Song on YouTube", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Equal("Ann - Song https://example.org/song", Variables.Fill("$np.track $np.link", t.Network));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/np list"));
+        _open.Clear();
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/np"));
+        Assert.Equal("Nothing is playing", t.App.Announcer.Last);
+    });
+
+    [Fact]
+    public void New_tracks_are_announced_where_the_user_wants_it() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var it = Apart.Start(t, Plugin());
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+        Assert.False(await Type("/np auto on"));
+        var ann = t.Network.OpenChat("ann");
+        Assert.True(await Commands.TypedAsync(t.App, ann, "/np auto"));
+        var here = Assert.Single(it.SettingsOf(ann));
+        Assert.Equal("on", it.Read(here, ann));
+        Assert.Equal("off", it.Read(here, t.Network.OpenChat("bob")));
+        Assert.True(await Commands.TypedAsync(t.App, ann, "/np auto list"));
+        Assert.EndsWith("in 1 place", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, ann, "/np auto off"));
+        Assert.Equal("off", it.Read(here, ann));
+        Assert.False(await Commands.TypedAsync(t.App, ann, "/np all"));
+        Assert.False(await Commands.TypedAsync(t.App, ann, "/np auto of"));
+        Assert.Equal("off", it.Read(here, ann));
+        Assert.False(await Type("/np dance"));
+        Assert.Contains("dance", t.Listener.Said[^1], StringComparison.OrdinalIgnoreCase);
+    });
+
+    /// <summary>By the time that a track is announced, another tab can be in front.</summary>
+    [Fact]
+    public void The_link_is_looked_up_as_a_track_starts() => OneThread.Run(async () =>
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"), clock: clock);
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        Apart.Start(t, Plugin(p =>
+        {
+            asked.Enqueue(p.Track);
+            return "https://example.org/song";
+        }));
+        var ann = t.Network.OpenChat("ann");
+        Assert.True(await Commands.TypedAsync(t.App, ann, "/np auto on"));
+        async Task PassAsync()
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                clock.Advance(TimeSpan.FromSeconds(5));
+                t.App.Tick();
+                await Task.Delay(30, TestContext.Current.CancellationToken);
+            }
+        }
+
+        // The usual words have no link.
+        await PassAsync();
+        Assert.Empty(asked);
+        Assert.True(await Commands.TypedAsync(t.App, ann, "/set standin.format /me is listening to $track[ $link]"));
+        _open[0] = new("Other", "Spotify") { Artist = "Ann" };
+        await PassAsync();
+        await t.Until(() => !asked.IsEmpty, "the question");
+        Assert.Equal(["Ann - Other"], asked);
+    });
+
+    [Fact]
+    public void Only_what_went_out_counts_as_told() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a", "#b"), folder: Path.Combine(_folder, "data")) { Server = server };
+        var it = Apart.Start(t, Plugin());
+        await JoinAsync(t, server, "#a", "#b");
+        var (a, b) = (t.Conversation("#a"), t.Conversation("#b"));
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, a, text);
+        Assert.True(await Type("/np auto on"));
+        Assert.True(await Commands.TypedAsync(t.App, b, "/np auto on"));
+
+        // Something else refuses what goes to one of them.
+        var refused = new HashSet<Conversation> { b };
+        it.OnSending((where, text) => refused.Contains(where) ? "" : text);
+        foreach (var text in new[] { "/np all -me", "/np all,-me", "/np -ME", "/np ,-me" })
+        {
+            Assert.True(await Type(text), text);
+        }
+
+        Assert.DoesNotContain(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+        Assert.True(await Type("/np all"));
+        Assert.EndsWith("Told in 1 place. It couldn't be told in Net/#b", t.App.Announcer.Last, StringComparison.Ordinal);
+        refused.Add(a);
+        Assert.False(await Type("/np all"));
+        Assert.EndsWith("It couldn't be told in Net/#a, Net/#b", t.App.Announcer.Last, StringComparison.Ordinal);
+        await server.Expect("PRIVMSG #a");
+        Assert.Single(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+    });
+
+    /// <summary>The name of a file can say something that was never meant for others.</summary>
+    [Fact]
+    public void The_name_of_a_file_is_told_when_the_user_asks_and_not_by_itself() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(_folder, "data")) { Server = server };
+        Apart.Start(t, Plugin());
+        await JoinAsync(t, server, "#a");
+        var a = t.Conversation("#a");
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, a, text);
+        _open[0] = WindowTitles.Read("vlc", "my_holiday_with_eve.mkv - VLC media player")!;
+        Assert.True(_open[0].IsFileName);
+        Assert.True(await Type("/np"));
+        Assert.Contains("watching my holiday with eve", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
+        Assert.True(await Type("/np auto on"));
+        Assert.True(await Type("/np all"));
+        Assert.Contains("watching my holiday with eve", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
+        Assert.Equal("[]", Variables.Fill("[$np.track$np.title]", t.Network));
+        var before = server.Received.Count(l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+        Assert.True(await Type("/np -me"));
+        Assert.EndsWith("my holiday with eve on YouTube", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Equal(before, server.Received.Count(l => l.Contains("PRIVMSG", StringComparison.Ordinal)));
+
+        // Another that plays too is told by itself instead.
+        _open.Add(new("Song", "Spotify"));
+        await Type("/np list");
+        Assert.Equal("[Song]", Variables.Fill("[$np.title]", t.Network));
+        _open.RemoveAt(1);
+        Assert.True(await Type("/set standin.file_names on"));
+        await Type("/np list");
+        Assert.Equal("[my holiday with eve]", Variables.Fill("[$np.title]", t.Network));
+    });
+
+    [Theory]
+    [InlineData("vlc", "Ann - Song - VLC media player", false)]
+    [InlineData("vlc", "ann - song.mp3 - VLC media player", true)]
+    [InlineData("mpv", "clip.webm - mpv", true)]
+    [InlineData("foobar2000", "Ann - [Album #03] Song  [foobar2000]", false)]
+    public void Names_of_files_are_known(string program, string title, bool isFile) => Assert.Equal(isFile, WindowTitles.Read(program, title)!.IsFileName);
+
+    [Fact]
+    public async Task A_file_with_a_title_isnt_known_by_its_name()
+    {
+        Assert.Equal((true, false, false), (FileNames.IsOne("clip.webm"), FileNames.IsOne("Learn main.ts"), FileNames.IsOne("Song")));
+        var file = Path.Combine(_folder, "a_quiet_song.mp3");
+        File.WriteAllText(file, "not music");
+        Assert.True((await AudioFiles.CompleteAsync(new("a quiet song", "Winamp") { File = file })).IsFileName);
+        Assert.True((await AudioFiles.CompleteAsync(new("quiet song", "Winamp") { Artist = "a", File = Path.Combine(_folder, "a - quiet song.mp3") })).IsFileName);
+        Assert.False((await AudioFiles.CompleteAsync(new("Song", "Winamp") { File = file })).IsFileName);
+        var facts = new Playing("Quiet", "") { Album = "Mine" };
+        Assert.Equal(("a quiet song", false), (AudioFiles.Join(new("a quiet song", "Winamp") { File = file }, facts).Title, AudioFiles.Join(new("a quiet song", "Winamp") { File = file }, facts).IsFileName));
+        Assert.Equal(("Quiet", false), (AudioFiles.Join(new("a quiet song", "vlc") { File = file, IsFileName = true }, facts).Title, AudioFiles.Join(new("x", "vlc") { File = file, IsFileName = true }, facts).IsFileName));
+    }
+
+    /// <summary>Two networks that have the same name are still two.</summary>
+    [Fact]
+    public void Each_network_has_its_own_places() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var server = new ScriptedServer();
+        var other = new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" };
+        await using var t = new TestApp(clock: clock, settings: new Settings { Networks = [other, server.Config("#a")] }, folder: Path.Combine(_folder, "data")) { Server = server };
+        Apart.Start(t, Plugin());
+        var network = t.App.Networks[1];
+        t.App.Networks[0].Open("#a", ConversationKind.Channel);
+        var connecting = network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me ann", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => network.Find("#a") is { IsIn: true }, "the channel");
+        Assert.True(await Commands.TypedAsync(t.App, network.Find("#a")!, "/np auto on"));
+        for (var i = 0; i < 20 && !server.Received.Any(l => l.Contains("PRIVMSG", StringComparison.Ordinal)); i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(5));
+            t.App.Tick();
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+            _open[0] = _open[0] with { Title = i < 3 ? "Song" : "Next" };
+        }
+
+        Assert.Contains("listening to Ann - Next", await server.Expect("PRIVMSG #a"), StringComparison.Ordinal);
+    });
+
+#if WINDOWS
+    [Fact]
+    public void The_page_that_plays_is_told_only_when_it_is_sure()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var song = new Playing("Song", "Brave") { Length = TimeSpan.FromMinutes(3) };
+        Page Tab(string title, bool isPrivate = false) => new(title, "", "Brave", 0, false, false, isPrivate);
+        WindowsBrowsers.Seen? Decide((nint, string?)[] shown, WindowsBrowsers.Seen? before, Page[] tabs, int minutes = 0) =>
+            WindowsBrowsers.Decide(shown, before, song, [1, 2], () => tabs, now.AddMinutes(minutes));
+        var seen = Decide([(1, "https://example.org/one")], null, [])!;
+        Assert.Equal("https://example.org/one", seen.Address);
+
+        // It plays on behind another tab.
+        Assert.Equal(seen, Decide([], seen, [Tab("Mail"), Tab("Song - Cats")], 12));
+
+        // Another page with the same title, a private one, or nothing like it any more.
+        Assert.Equal("https://example.org/two", Decide([(1, "https://example.org/two")], seen, [])!.Address);
+        Assert.Null(Decide([(1, "https://example.org/one"), (2, "https://example.org/two")], seen, []));
+        Assert.Null(Decide([(1, "https://example.org/one"), (2, null)], seen, []));
+        Assert.Null(Decide([(1, "")], seen, []));
+        Assert.Null(Decide([], seen, [Tab("Song - Cats", isPrivate: true)]));
+        Assert.Null(Decide([], seen, [Tab("Song - Cats"), Tab("Song - Dogs")]));
+        Assert.Null(Decide([], seen, [Tab("Mail")]));
+        Assert.Null(Decide([], seen, [Tab("Song - Cats")], 14));
+        Assert.Null(Decide([], seen with { Window = 3 }, [Tab("Song - Cats")]));
+        Assert.Null(Decide([], null, [Tab("Song - Cats")]));
+    }
+#endif
+}

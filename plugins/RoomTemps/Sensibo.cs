@@ -115,7 +115,12 @@ internal sealed class Sensibo(Func<HttpRequestMessage, Task<HttpResponseMessage>
     {
         using var all = JsonDocument.Parse(text);
         var rooms = new List<Room>();
-        foreach (var it in all.RootElement.GetProperty("result").EnumerateArray())
+        if (!all.RootElement.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Array)
+        {
+            throw new JsonException("There is no list of rooms.");
+        }
+
+        foreach (var it in result.EnumerateArray())
         {
             if (Part(it, "measurements") is not { } measured || Number(measured, "temperature") is not { } temperature)
             {
@@ -150,7 +155,7 @@ internal sealed class Sensibo(Func<HttpRequestMessage, Task<HttpResponseMessage>
 
     private static string? Text(JsonElement of, string name) => of.TryGetProperty(name, out var it) && it.ValueKind == JsonValueKind.String ? it.GetString() : null;
 
-    private static double? Number(JsonElement of, string name) => of.TryGetProperty(name, out var it) && it.ValueKind == JsonValueKind.Number ? it.GetDouble() : null;
+    private static double? Number(JsonElement of, string name) => of.TryGetProperty(name, out var it) && it.ValueKind == JsonValueKind.Number && it.GetDouble() is var value && double.IsFinite(value) ? value : null;
 
     /// <summary>The user chose the name, but it still goes into a message, so it has no control codes and an end.</summary>
     private static string Clean(string name)

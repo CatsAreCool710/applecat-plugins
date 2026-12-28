@@ -5,6 +5,14 @@
 - Works on the Mac with Apple Music, Spotify, Apple TV, VLC and QuickTime Player. macOS asks you once for each of them whether AppleCat may, when you first use /media
 - A player can be named by any part of its name, such as /media next -player music
 
+## 1.2.2
+
+- The volume of a site that is installed as an app is never that of another program with the same name
+
+## 1.2.1
+
+- The volume of a site that is installed as an app can be changed, and not only read
+
 ## 1.2.0
 
 - /media unmute leaves the volume alone when the sound is on already

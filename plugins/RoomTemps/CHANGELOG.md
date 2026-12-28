@@ -1,5 +1,21 @@
 # Changes in RoomTemps
 
+## 1.2.0
+
+- A preset called Everything for all rooms, and the one for each room has the lowest and highest of today too
+
+## 1.1.2
+
+- After signing out, or with another key, nothing is told of the rooms any more, also when Sensibo was being asked
+- Rooms with a comma in their name can be kept private, and you are told of names on that list that are no room of yours
+- Your own words for each room are about the network that they go to
+- -me tells only you beside a comma too, as in /roomtemp office,-me
+- An answer of Sensibo that isn't complete is told of as such
+
+## 1.1.1
+
+- When Sensibo can't be reached, the status bar asks it again after 5 minutes, and not each minute
+
 ## 1.1.0
 
 - Your room temperatures can be in the status bar, in a format of your own. Turn them on under Status bar in the Extras menu, or with /set RoomTemps.statusbar on

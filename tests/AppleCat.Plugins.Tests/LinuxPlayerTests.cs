@@ -134,7 +134,7 @@ public sealed class LinuxPlayerTests
                 all[0]);
 
             // Where the file is stays out of it.
-            Assert.Equal(new Playing("A Film", "vlc") { Type = "video", File = "/home/ann/A Film.mkv" }, all[1]);
+            Assert.Equal(new Playing("A Film", "vlc") { Type = "video", IsFileName = true, File = "/home/ann/A Film.mkv" }, all[1]);
             Assert.Equal(2, all.Count);
 
             // The same players, told what to do.

@@ -25,6 +25,9 @@ internal static class Browsers
 {
     public const string About = "The tabs of your browsers. Browsers only tell the address of the tab that each window shows.";
 
+    /// <summary>Only that of the tab that each window shows.</summary>
+    public static bool TellEveryAddress => false;
+
     public static ExtensionSetting? Safari => null;
 
     /// <summary>Every browser tells here, so the page that was used last is always among them.</summary>

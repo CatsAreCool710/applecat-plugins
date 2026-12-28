@@ -6,7 +6,7 @@
   </PropertyGroup>
   <!-- How browsers are asked is the same as in Now playing. -->
   <ItemGroup>
-    <Compile Include="../NowPlaying/Page.cs;../NowPlaying/Playing.cs;../NowPlaying/WebSites.cs" LinkBase="Shared" />
+    <Compile Include="../NowPlaying/Page.cs;../NowPlaying/Playing.cs;../NowPlaying/WebSites.cs;../NowPlaying/SafeLinks.cs" LinkBase="Shared" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <Compile Remove="Windows*.cs" />
