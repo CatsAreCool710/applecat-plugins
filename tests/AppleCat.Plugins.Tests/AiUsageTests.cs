@@ -305,20 +305,6 @@ public sealed class AiUsageTests : IDisposable
         Assert.Equal(["first", "last"], seen);
     }
 
-    /// <summary>Prints what the tools on this computer say, to compare. Only numbers, and only when asked for.</summary>
-    [Fact]
-    public void What_is_here_is_read()
-    {
-        if (Environment.GetEnvironmentVariable("AIUSAGE_REAL") is not { Length: > 0 } file)
-        {
-            return;
-        }
-
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        File.WriteAllLines(file, new IAgent[] { ClaudeCode.OfUser(), global::AiUsage.Codex.OfUser() }.Select(a => a.Read(DateTimeOffset.Now)).OfType<Usage>().Select(u =>
-            $"{u.Agent}|{u.Model}|{u.Effort}|{u.Plan}|{u.Today}|{Words.Context(u)}|{u.Today.Answers} answers, {u.Helpers.Answers} of helpers|{u.Conversations} chats|{Words.Cost(u.Today.Cost)}|{u.Tools} tools, {u.Searches} searches, {u.Shortened} shortened|{string.Join(", ", u.Models)}|{Words.Time(u.Worked)}|{u.Version}|{Words.Of(u.Limits)}|{watch.Elapsed.TotalSeconds:0.0} s"));
-    }
-
     [Theory]
     [InlineData(0, "")]
     [InlineData(950, "950")]
