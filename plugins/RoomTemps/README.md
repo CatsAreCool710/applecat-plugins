@@ -32,6 +32,7 @@ Keep the key to yourself: whoever has it can control your air conditioners. Appl
 - **Rooms never to tell about, with commas between them**: their names. Only `/roomtemp list` shows them.
 - **When announcing is turned on, minutes between announcements**: 60 at first, and 10 at least. It announces nothing until you turn that on in a conversation. After AppleCat starts, the first one comes when that time is over.
 - **Sensibo API key**: the key itself, which `/set` doesn't show.
+- **Room temperatures in the status bar**, on the tab Status bar: off at first. **What the status bar shows** is its format, and Say status reads it. Sensibo is asked every 15 minutes for it.
 
 What your air conditioner is set to can show others whether you are at home. It is only told when you choose a format with it.
 

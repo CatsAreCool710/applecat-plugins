@@ -30,7 +30,7 @@ public sealed partial class SystemInfoPlugin
     private void AddFigures(Extension applecat)
     {
         _app = applecat.App;
-        const string Me = ". With -me, only you hear it";
+        const string Me = ". With -me, only you get it";
         applecat.AddCommand(
             "netstats", "[applecat] [-me]", "Tells how much the network received and sent since the computer was started, and how fast it does now. applecat tells how much of it was IRC" + Me,
             NetworkFiguresAsync, static (_, words) => words.Count == 1 ? ["applecat", "-me"] : ["-me"]);

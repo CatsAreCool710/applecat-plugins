@@ -1,5 +1,10 @@
 # Changes in SystemInfo
 
+## 1.8.0
+
+- How busy the computer is can be in the status bar, in a format of your own. Turn it on under Status bar in the Extras menu, or with /set SystemInfo.statusbar on
+- With -me, the answer is a line in the message list too, and no longer only spoken
+
 ## 1.7.0
 
 - /netstats tells how much the network received and sent since the computer was started, for each of Ethernet, Wi-Fi and the like, and how fast it does now. /netstats applecat tells how much of it was IRC

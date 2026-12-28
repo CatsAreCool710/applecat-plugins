@@ -128,7 +128,8 @@ public sealed class WindowsBrowserTests : IDisposable
         var count = here.Lines.Count;
         Assert.False(await Commands.TypedAsync(t.App, here, "/www"));
         Assert.Contains("private window", t.App.Announcer.Last, StringComparison.Ordinal);
-        Assert.Equal(count, here.Lines.Count);
+        Assert.Equal(count + 1, here.Lines.Count);
+        Assert.DoesNotContain("Cats", here.Lines[^1].Text, StringComparison.Ordinal);
         Assert.Equal("[]", Variables.Fill("[$www.title$www.link$www.site$www.browser]", t.Network));
         pages.Clear();
         await Commands.TypedAsync(t.App, here, "/pages");

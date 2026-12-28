@@ -1,5 +1,10 @@
 # Changes in NowPlaying
 
+## 1.7.0
+
+- What is playing can be in the status bar, in a format of your own. Turn it on under Status bar in the Extras menu, or with /set NowPlaying.statusbar on
+- With -me, the answer is a line in the message list too, and no longer only spoken
+
 ## 1.6.0
 
 - Its variables are $np.track, $np.artist and so on now, and only $track in its own formats. $trackurl is $link, $trackyear $year, $tracknumber $number, $trackcomment $comment, $audiochannels $channels, $audioformat $format, $mediatype $type, $playstate $state and $listposition $place

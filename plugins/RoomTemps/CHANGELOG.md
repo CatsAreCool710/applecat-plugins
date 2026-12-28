@@ -1,5 +1,10 @@
 # Changes in RoomTemps
 
+## 1.1.0
+
+- Your room temperatures can be in the status bar, in a format of your own. Turn them on under Status bar in the Extras menu, or with /set RoomTemps.statusbar on
+- With -me, the answer is a line in the message list too, and no longer only spoken
+
 ## 1.0.0
 
 - The first version: /roomtemp, for all rooms or one, in one of seven formats or your own
