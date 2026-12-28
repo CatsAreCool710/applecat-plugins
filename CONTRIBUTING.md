@@ -89,6 +89,10 @@ Some sites want an API key of the user's own. AppleCat asks for it in the same w
 - Only code that you wrote or may pass on. Other people's code keeps their name and license.
 - Text in English, with no other IRC client named in it.
 
+## Files that come with it
+
+A plugin can bring data, such as a list of words, instead of asking a site each time. Name each file under `files` in `package.json`: what it is, where it is from, and its license. `FileOf("words.txt")` finds it. Only bring what its license lets you pass on, and say thank you in the `README.md`.
+
 ## Updating your plugin
 
 People get your plugin from here, so a new version is a pull request too. A new version anywhere else doesn't reach them.
