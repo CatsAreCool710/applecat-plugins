@@ -166,7 +166,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         ]);
         applecat.AddCommand(
             "sysinfo", "[PART…, list or settings] [-me]",
-            "Tells this conversation about your computer, or only one part, such as cpu. list shows you every part. With -me, only you get it",
+            "Tells this channel or chat about your computer, or only one part, such as cpu. list shows you every part. With -me, only you get it",
             c => RunAsync(c, applecat, format),
             (_, words) => _parts.Select(p => p.Name).Concat(words.Count == 1 ? ["list", "settings", "-me"] : ["-me"]));
     }

@@ -116,7 +116,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
             HasFilter = true,
             Buttons =
             [
-                new("_Tell this conversation", rows => Tell(PageOf(rows[0]))) { IsFor = r => !PageOf(r).IsPrivate, Closes = true },
+                new("_Tell this channel or chat", rows => Tell(PageOf(rows[0]))) { IsFor = r => !PageOf(r).IsPrivate, Closes = true },
                 new("_Copy link", rows => _applecat.Copy(SafeLinks.Clean(PageOf(rows[0]).Address).Address ?? PageOf(rows[0]).Address)) { IsFor = HasLink },
                 new("Copy t_itle", rows => _applecat.Copy(PageOf(rows[0]).Title)),
                 new("_Refresh", rows => { _ = FillAsync(""); }) { NeedsRow = false },
@@ -175,10 +175,10 @@ public sealed class BrowserExtrasPlugin : IPlugin
         applecat.AddVariable("pages", "the titles of your open pages, such as Cats, Dogs and 3 more", () => Some(p => p.Title));
         applecat.AddVariable("links", "the same, with the link of each that has one", () => Some(p => SafeLinks.Clean(p.Address).Address is { } link ? $"{p.Title} {link}" : p.Title));
         applecat.AddVariable("sites", "the sites of your open pages, as far as they are known", () => Some(SiteOf));
-        applecat.AddCommand("www", "[BROWSER] [title, link, site, browser or tabs] [-me]", "Tells this conversation which page is open in the browser window that you used last, or in one browser, or only a part of that. With -me, only you get it",
+        applecat.AddCommand("www", "[BROWSER] [title, link, site, browser or tabs] [-me]", "Tells this channel or chat which page is open in the browser window that you used last, or in one browser, or only a part of that. With -me, only you get it",
             WwwAsync, (_, words) => [.. _parts.Keys, .. _last.Where(p => !p.IsPrivate).Select(p => p.Browser).Distinct(), "-me"]);
-        applecat.AddCommand("browsers", "[-me]", "Tells this conversation which browsers are open, with how many tabs. With -me, only you get it", BrowsersAsync, static (_, words) => words.Count == 1 ? ["-me"] : null);
-        applecat.AddCommand("pages", "[WORDS] or all [-me]", "Lists the tabs that are open in your browsers, or only those with some words in their title, to tell others about one or copy its link. Only you see the list. all tells this conversation what is open, and with -me only you", List,
+        applecat.AddCommand("browsers", "[-me]", "Tells this channel or chat which browsers are open, with how many tabs. With -me, only you get it", BrowsersAsync, static (_, words) => words.Count == 1 ? ["-me"] : null);
+        applecat.AddCommand("pages", "[WORDS] or all [-me]", "Lists the tabs that are open in your browsers, or only those with some words in their title, to tell others about one or copy its link. Only you see the list. all tells this channel or chat what is open, and with -me only you", List,
             static (_, words) => words.Count == 1 ? ["all"] : words[1].Equals("all", StringComparison.OrdinalIgnoreCase) ? ["-me"] : null);
         applecat.AddAction(new ExtensionAction("tell_page", "Tell the open page", t => _ = Commands.DoAsync(applecat.App, t.Conversation!, "/www")) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
         applecat.AddAction(new ExtensionAction("tell_browsers", "Tell the open browsers", t => _ = Commands.DoAsync(applecat.App, t.Conversation!, "/browsers")) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });

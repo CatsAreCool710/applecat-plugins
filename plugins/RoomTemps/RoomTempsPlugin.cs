@@ -204,7 +204,7 @@ public sealed partial class RoomTempsPlugin : IPlugin
         ]);
         applecat.AddCommand(
             "roomtemp", "[room, list, auto on, auto off, auto list, signin, signout, or settings] [-me]",
-            "Tells this conversation how warm your rooms are, from your Sensibo controllers. With -me, only you get it. auto announces it here, list shows all that is known about every room, and signin opens the page of Sensibo where you get the key that it needs, and signout deletes that key here",
+            "Tells this channel or chat how warm your rooms are, from your Sensibo controllers. With -me, only you get it. auto announces it here, list shows all that is known about every room, and signin opens the page of Sensibo where you get the key that it needs, and signout deletes that key here",
             c => RunAsync(c, applecat, format),
             (_, words) => words.Count == 1 ? [.. _known.Where(r => !IsHidden(r)).Select(r => r.Name), "list", "auto", "settings", "-me"]
                 : words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? ["on", "off", "list"] : ["-me"]);

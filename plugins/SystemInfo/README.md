@@ -1,6 +1,6 @@
 # SystemInfo
 
-`/sysinfo` tells the conversation about your computer. `/sysinfo -me` tells only you.
+`/sysinfo` tells this channel or chat about your computer. `/sysinfo -me` tells only you.
 
 - `/sysinfo cpu memory` tells only those parts, and `/sysinfo list` shows you every part with its name.
 - Some parts say something about you, such as your screen reader or the name of the computer. The list marks them, and none of them is in what it says at first.

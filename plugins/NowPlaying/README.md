@@ -1,8 +1,8 @@
 # NowPlaying
 
-`/np` tells the conversation what is playing in Spotify, Brave, VLC or nearly any other player or browser. On the Mac there are fewer, [which are named below](#on-the-mac). `/np -me` tells only you.
+`/np` tells this channel or chat what is playing in Spotify, Brave, VLC or nearly any other player or browser. On the Mac there are fewer, [which are named below](#on-the-mac). `/np -me` tells only you.
 
-- `/np auto` announces each new track in this channel or private chat, until you type it again. **Announce new tracks here**, in Conversation settings, does the same. `/np auto list` shows where it is on.
+- `/np auto` announces each new track in this channel or private chat, until you type it again. **Announce new tracks here**, in Buffer settings, does the same. `/np auto list` shows where it is on.
 - `/np all` tells every place where announcing is on.
 - A track is only announced once it has played for 30 seconds, so none that you skip is, and in each place at most every 3 minutes. The Announcing tab in its settings changes both.
 - `/np list` shows what every player has open.

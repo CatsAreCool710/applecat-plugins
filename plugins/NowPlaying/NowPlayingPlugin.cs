@@ -156,7 +156,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         {
             applecat.AddCommand(
                 name, "[all, auto on, auto off, auto list, list or settings] [-me]",
-                "Tells this conversation what is playing. With -me, only you get it. auto tells it each new track, auto list says where that is on, all tells every place where it is on, and list shows what every player has open",
+                "Tells this channel or chat what is playing. With -me, only you get it. auto tells it each new track, auto list says where that is on, all tells every place where it is on, and list shows what every player has open",
                 c => RunAsync(c, applecat, Format),
                 (_, words) => words.Count == 1 ? ["all", "auto", "list", "settings", "-me"] : words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? ["on", "off", "list"] : null);
         }

@@ -4,11 +4,11 @@ Tells others how much you have used the AI coding app that you work with. It kno
 
 ## Commands
 
-- `/aiusage` tells this conversation the app, its model, how much of your limits you have used, and how many tokens it read and wrote today. `/aiusage -me` tells only you. When neither is open, you are told so, and nothing is sent.
+- `/aiusage` tells this channel or chat the app, its model, how much of your limits you have used, and how many tokens it read and wrote today. `/aiusage -me` tells only you. When neither is open, you are told so, and nothing is sent.
 - `/aiusage codex` and `/aiusage claude` are about that one, when it is open.
 - `/aiusage context answers` tells only those parts, and `/aiusage claude context` those of one app. A part has the name of its variable without "ai", and `/aiusage parts` shows you all of them with their values.
 - `/aiusage list` shows every AI app that you used in the last 7 days. Only you see it.
-- `/aiusage auto on` announces it in this channel or private chat while you work, at most once an hour and only when you used the app since. `/aiusage auto off` ends it, and `/aiusage auto list` shows where it is on. **Announce your AI usage here while you work**, in Conversation settings, does the same.
+- `/aiusage auto on` announces it in this channel or private chat while you work, at most once an hour and only when you used the app since. `/aiusage auto off` ends it, and `/aiusage auto list` shows where it is on. **Announce your AI usage here while you work**, in Buffer settings, does the same.
 - `/aiusage settings` opens its settings.
 
 **Hear your AI usage** and **Tell your AI usage** are in the Extras menu, and can have keys.
