@@ -53,6 +53,9 @@ public sealed class RoomTempsTests : IDisposable
 
         public Exception? Trouble { get; set; }
 
+        /// <summary>It answers once this is done.</summary>
+        public Task Wait { get; set; } = Task.CompletedTask;
+
         /// <summary>What it says to a question about the last day of a room.</summary>
         public string Day { get; set; } = "{}";
 
@@ -62,12 +65,13 @@ public sealed class RoomTempsTests : IDisposable
 
         public List<(HttpMethod Method, string Address, string Key)> Asked { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Asked.Add((request.Method, request.RequestUri!.ToString(), string.Join(",", request.Headers.GetValues("X-Api-Key"))));
+            await Wait;
             if (Trouble is not null)
             {
-                return Task.FromException<HttpResponseMessage>(Trouble);
+                throw Trouble;
             }
 
             var isDay = request.RequestUri.AbsolutePath.Contains("/pods/id", StringComparison.Ordinal);
@@ -77,7 +81,7 @@ public sealed class RoomTempsTests : IDisposable
                 answer.Headers.RetryAfter = new(TimeSpan.FromSeconds(wait));
             }
 
-            return Task.FromResult(answer);
+            return answer;
         }
     }
 
@@ -278,6 +282,87 @@ public sealed class RoomTempsTests : IDisposable
     });
 
     [Fact]
+    public void Rooms_with_commas_in_their_names_can_be_kept_private() => OneThread.Run(async () =>
+    {
+        var site = new Pretended { Body = All(Pod("Office, upstairs", "21"), Pod("Upstairs", "20"), Pod("Lounge room", "24")) };
+        await WithRoomsAsync(site, async (t, channel, _) =>
+        {
+            Task<bool> Type(string text) => Commands.TypedAsync(t.App, channel, text);
+            Assert.True(await Type("/set RoomTemps.hidden shed, Office, upstairs, garage"));
+            Assert.True(await Type("/roomtemp ,-me"));
+            Assert.Equal("! me has 24°C in Lounge room", t.Listener.Said[^1]);
+            Assert.True(await Type("/roomtemp list"));
+            Assert.Contains(channel.Lines, l => l.Text == "Office, upstairs: 21°C, air conditioning cooling to 25°C, never told");
+            Assert.Contains(channel.Lines, l => l.Text == "Among the rooms never to tell about, shed and garage are no room of yours");
+            Assert.True(await Type("/set RoomTemps.hidden Office"));
+            Assert.True(await Type("/roomtemp office,\t-ME"));
+            Assert.Equal("! me has 21°C in Office, upstairs", t.Listener.Said[^1]);
+            Assert.True(await Type("/roomtemp auto on"));
+            Assert.Contains(channel.Lines, l => l.Text == "Among the rooms never to tell about, Office is no room of yours");
+            Assert.DoesNotContain(channel.Lines, l => l.Kind == LineKind.Action);
+        });
+    });
+
+    [Fact]
+    public void After_signing_out_nothing_is_told_any_more() => OneThread.Run(async () =>
+    {
+        var site = new Pretended { Body = All(Pod("Office", "21")), Day = Readings(("2026-12-28T03:00:00Z", "18")) };
+        await WithRoomsAsync(site, async (t, channel, clock) =>
+        {
+            Task<bool> Type(string text) => Commands.TypedAsync(t.App, channel, text);
+            Assert.True(await Type("/roomtemp -me"));
+            Assert.Equal("21°C in Office", Variables.Fill("$roomtemp.temps", t.Network));
+            Assert.True(await Type("/set RoomTemps.format $today"));
+
+            // Once while the rooms are asked for, and once while the last day of one is.
+            foreach (var minutes in new[] { 2, 0 })
+            {
+                clock.Advance(TimeSpan.FromMinutes(minutes));
+                var wait = new TaskCompletionSource();
+                site.Wait = wait.Task;
+                var before = site.Asked.Count;
+                var asking = Type("/roomtemp");
+                await t.Until(() => site.Asked.Count > before, "the question");
+                Assert.True(await Type("/roomtemp signout"));
+                Assert.Equal("", Variables.Fill("$roomtemp.temps$roomtemp.names", t.Network));
+                wait.SetResult();
+                Assert.False(await asking);
+                Assert.Equal("! " + NoKey, t.Listener.Said[^1]);
+                Assert.Equal(before + 1, site.Asked.Count);
+                Assert.Equal("", Variables.Fill("$roomtemp.temps", t.Network));
+                Assert.True(await Type("/set RoomTemps.api_key " + Key));
+                Assert.True(await Type("/set RoomTemps.format $temps"));
+                Assert.True(await Type("/roomtemp -me"));
+                Assert.True(await Type("/set RoomTemps.format $today"));
+            }
+
+            Assert.DoesNotContain(channel.Lines, l => l.Text.Contains("Office is", StringComparison.Ordinal));
+        });
+    });
+
+    /// <summary>The words for each room are about the network that gets them.</summary>
+    [Fact]
+    public void Each_network_gets_its_own_nick() => OneThread.Run(async () =>
+    {
+        var site = new Pretended { Body = All(Pod("Office", "21")) };
+        await WithRoomsAsync(site, async (t, channel, _) =>
+        {
+            Task<bool> Type(string text) => Commands.TypedAsync(t.App, channel, text);
+            t.App.Networks[0].Config.RealName = "First";
+            var other = t.App.AddNetwork(new NetworkConfig { Name = "Other", Host = "irc.test", Nick = "me", RealName = "Second" });
+            Assert.True(await Type("/set RoomTemps.format $rooms"));
+            Assert.True(await Type("/set RoomTemps.room_format $Y in $network: $temp"));
+            Assert.True(await Commands.TypedAsync(t.App, other.Server, "/roomtemp -me"));
+            Assert.Equal("! Second in Other: 21°C", t.Listener.Said[^1]);
+            Assert.True(await Type("/roomtemp -me"));
+            Assert.Equal("! First in Net: 21°C", t.Listener.Said[^1]);
+            Assert.Equal("", Variables.Fill("$roomtemp.rooms", other));
+            Assert.True(await Type("/set RoomTemps.room_format $room $temp"));
+            Assert.Equal("Office 21°C", Variables.Fill("$roomtemp.rooms", other));
+        });
+    });
+
+    [Fact]
     public void After_trouble_the_site_has_a_rest() => OneThread.Run(async () =>
     {
         var site = new Pretended { Trouble = new HttpRequestException("no") };
@@ -464,8 +549,12 @@ public sealed class RoomTempsTests : IDisposable
         await Refused("/roomtemp", "Sensibo couldn't tell the temperatures. Its answer was 500");
         (site.Status, site.Body) = (HttpStatusCode.OK, "<html>");
         await Refused("/roomtemp", "Sensibo's answer wasn't understood");
-        site.Body = "[]";
-        await Refused("/roomtemp", "Sensibo's answer wasn't understood");
+        foreach (var body in new[] { "[]", "{}", """{"result":{}}""", """{"result":null}""", """{"result":[1]}""" })
+        {
+            site.Body = body;
+            await Refused("/roomtemp", "Sensibo's answer wasn't understood");
+        }
+
         site.Trouble = new HttpRequestException("no");
         await Refused("/roomtemp", "Sensibo can't be reached");
         (site.Trouble, site.Status, site.RetryAfter) = (null, HttpStatusCode.TooManyRequests, 100);

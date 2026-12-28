@@ -79,6 +79,7 @@ public sealed partial class RoomTempsPlugin : IPlugin
     private string? _toldAbout;
     private bool _isWatching;
     private bool _hasBegun;
+    private bool _isOver;
 
     /// <summary>The lowest and highest of today by the room's id. It takes a question for each room, so it is only asked for when something tells it.</summary>
     private volatile ImmutableDictionary<string, Extremes> _today = ImmutableDictionary<string, Extremes>.Empty;
@@ -94,6 +95,9 @@ public sealed partial class RoomTempsPlugin : IPlugin
     private readonly AsyncLocal<string?> _chosen = new();
     private readonly AsyncLocal<bool> _isAtEach = new();
 
+    /// <summary>The conversation that is told, for what the words of each room say about it.</summary>
+    private readonly AsyncLocal<Conversation?> _place = new();
+
     public void Start(Extension applecat)
     {
         ArgumentNullException.ThrowIfNull(applecat);
@@ -106,6 +110,20 @@ public sealed partial class RoomTempsPlugin : IPlugin
             Command = "roomtemp",
             About = "Whoever has the key can control your air conditioners, so give it to nobody.",
             Check = typed => TryAsync(typed, applecat.App.Clock),
+        });
+
+        // Whoever signs out, or takes another account, wants nothing told of the rooms that were known.
+        applecat.OnSettingChanged((_, _) =>
+        {
+            if (_key.Value != _keyOfKnown)
+            {
+                Forget();
+            }
+        });
+        applecat.OnUnload(() =>
+        {
+            _isOver = true;
+            Forget();
         });
         var format = applecat.AddSetting(new ExtensionSetting("format", "What /roomtemp says", _presets[0].Value)
         {
@@ -201,7 +219,13 @@ public sealed partial class RoomTempsPlugin : IPlugin
     private string EachIn(Extension applecat, IReadOnlyList<Room> rooms, string format, string between)
     {
         // $rooms in the words for one of them would never end.
-        if (_isAtEach.Value || applecat.App.Networks.FirstOrDefault() is not { } network)
+        if (_isAtEach.Value || (_place.Value?.Network ?? applecat.App.Networks.FirstOrDefault()) is not { } network)
+        {
+            return "";
+        }
+
+        // In a message with $roomtemp.rooms nobody says where it goes, and another network's nick or account mustn't go there.
+        if (_place.Value is null && applecat.App.Networks.Count > 1 && OfNetwork().IsMatch(format))
         {
             return "";
         }
@@ -213,7 +237,7 @@ public sealed partial class RoomTempsPlugin : IPlugin
             var told = rooms.Select(r =>
             {
                 _chosen.Value = r.Id;
-                return Variables.Compose(format, network, null, applecat.VariableSpace).Text;
+                return Variables.Compose(format, network, _place.Value, applecat.VariableSpace).Text;
             }).Where(t => t.Length > 0).ToList();
             return between.Length > 0 ? string.Join(between.Trim() is "," or ";" ? between.Trim() + " " : $" {between.Trim()} ", told) : Phrases.Join(told);
         }
@@ -229,10 +253,37 @@ public sealed partial class RoomTempsPlugin : IPlugin
 
     private string Climate(Room room) => Degrees(room, room.Temperature) + (room.Humidity is { } humidity ? $" with {Phrases.Percent(humidity)} humidity" : "");
 
-    private bool IsHidden(Room room) => _hidden().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Contains(room.Name, StringComparer.OrdinalIgnoreCase);
+    private static string[] Parts(string names) => names.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>Where a name is in the list of those never to tell about. It can have commas itself, so it takes several places then.</summary>
+    private static IEnumerable<int> PlacesOf(string[] name, string[] hidden) =>
+        name.Length == 0 ? [] : Enumerable.Range(0, Math.Max(0, hidden.Length - name.Length + 1)).Where(i => hidden.Skip(i).Take(name.Length).SequenceEqual(name, StringComparer.OrdinalIgnoreCase));
+
+    private bool IsHidden(Room room) => PlacesOf(Parts(room.Name), Parts(_hidden())).Any();
+
+    /// <summary>Tells the user of names that hide nothing, since one that is spelled another way would be told.</summary>
+    private void WarnOfNames(CommandCall c)
+    {
+        var hidden = Parts(_hidden());
+        var known = _known.Select(r => Parts(r.Name)).SelectMany(n => PlacesOf(n, hidden).SelectMany(i => Enumerable.Range(i, n.Length))).ToHashSet();
+        var others = hidden.Where((_, i) => !known.Contains(i)).ToList();
+        if (_known.Count > 0 && others.Count > 0)
+        {
+            c.Show($"Among the rooms never to tell about, {Phrases.Join(others)} {(others.Count == 1 ? "is" : "are")} no room of yours");
+        }
+    }
+
+    private void Forget()
+    {
+        (_known, _keyOfKnown, _readAt) = ([], "", default);
+        _today = ImmutableDictionary<string, Extremes>.Empty;
+    }
+
+    /// <summary>What is known is still of the account that the user is signed in to.</summary>
+    private bool IsCurrent => !_isOver && _keyOfKnown.Length > 0 && _key.Value == _keyOfKnown;
 
     /// <summary>The rooms that are told about now: those that the user doesn't keep to themselves, with a reading that still counts.</summary>
-    private IEnumerable<Room> Told(DateTimeOffset now) => _known.Where(r => r.IsNow(now) && !IsHidden(r) && (_chosen.Value is not { } chosen || r.Id == chosen));
+    private IEnumerable<Room> Told(DateTimeOffset now) => !IsCurrent ? [] : _known.Where(r => r.IsNow(now) && !IsHidden(r) && (_chosen.Value is not { } chosen || r.Id == chosen));
 
     /// <summary>What is known of today in a room. Whoever asks from outside gets it, and keeps it current for a while.</summary>
     private Extremes? Today(Extension applecat, Room room)
@@ -256,6 +307,14 @@ public sealed partial class RoomTempsPlugin : IPlugin
     [GeneratedRegex(@"\$\{?(roomtemp\.)?rooms\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex EveryRoom();
 
+    /// <summary>What is about one network, and not about another.</summary>
+    [GeneratedRegex(@"\$\{?(N|Y|account|usermode|A|network|S|lag|R|connected|bouncer|awaytime)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex OfNetwork();
+
+    /// <summary>It counts beside a comma too, since it decides who gets the answer.</summary>
+    [GeneratedRegex(@"(?:^|[\s,]+)-me(?=$|[\s,])[\s,]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OnlyMe();
+
     /// <summary>Asks for the lowest and highest of today in the rooms that are told about, unless it did lately. Returns what went wrong. The rooms are told without it then.</summary>
     private async Task<string?> ReadTodayAsync(Extension applecat)
     {
@@ -268,7 +327,7 @@ public sealed partial class RoomTempsPlugin : IPlugin
             }
 
             var (today, problem, isRefused) = await _sensibo.AskTodayAsync(room.Id, key, applecat.App.Clock);
-            if (key != _keyOfKnown)
+            if (key != _keyOfKnown || !IsCurrent)
             {
                 return null;
             }
@@ -324,6 +383,16 @@ public sealed partial class RoomTempsPlugin : IPlugin
             }
 
             var (rooms, problem) = await _sensibo.AskAsync(key, applecat.App.Clock);
+            if (_key.Value != key)
+            {
+                return _key.IsThere ? "The Sensibo key was changed meanwhile. Try again" : _key.Missing;
+            }
+
+            if (_isOver)
+            {
+                return "The plugin was unloaded meanwhile";
+            }
+
             if (rooms is not null)
             {
                 (_known, _readAt) = (rooms, applecat.App.Clock.GetUtcNow());
@@ -349,9 +418,8 @@ public sealed partial class RoomTempsPlugin : IPlugin
 
     private async Task<bool> RunAsync(CommandCall c, Extension applecat, Func<string> format)
     {
-        var words = c.Rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var isOnlyMe = words.Contains("-me", StringComparer.OrdinalIgnoreCase);
-        var rest = string.Join(' ', words.Where(w => !w.Equals("-me", StringComparison.OrdinalIgnoreCase)));
+        var isOnlyMe = OnlyMe().IsMatch(c.Rest);
+        var rest = string.Join(' ', OnlyMe().Replace(c.Rest, " ").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         switch (rest.ToLowerInvariant())
         {
             case "settings":
@@ -413,7 +481,13 @@ public sealed partial class RoomTempsPlugin : IPlugin
             c.Show($"Today's lowest and highest are missing. {missing}");
         }
 
+        if (!IsCurrent)
+        {
+            return !_isOver && Answer(c, _key.IsThere ? "The Sensibo key was changed meanwhile. Try again" : _key.Missing, false);
+        }
+
         // Nothing goes to the conversation when there is nothing to tell.
+        _place.Value = c.Conversation;
         return Told(c.App.Clock.GetUtcNow()).Any() ? await applecat.TellAsync(c.Conversation, format(), isOnlyMe)
             : Answer(c, _known.All(IsHidden) ? "All of your rooms are ones never to tell about" : "None of your controllers is connected", false);
     }
@@ -434,12 +508,16 @@ public sealed partial class RoomTempsPlugin : IPlugin
             c.Show($"{room.Name}: {string.Join(", ", parts.Append(IsHidden(room) ? "never told" : "").Where(p => p.Length > 0))}");
         }
 
+        WarnOfNames(c);
         return Answer(c, $"{Phrases.Count(_known.Count, "room")} listed", true);
     }
 
     // ---- Announcing it, where the user wants that.
 
     private static string NameOf(Conversation where) => $"{where.Network.Title}/{where.Name}";
+
+    /// <summary>The same for the plugin itself, since two networks can have one name.</summary>
+    private static string KeyOf(Conversation where) => $"{where.Network.Config.Id}/{where.Name}";
 
     private bool Auto(CommandCall c, Extension applecat, string? how)
     {
@@ -455,6 +533,11 @@ public sealed partial class RoomTempsPlugin : IPlugin
             return Answer(c, _key.Missing, false);
         }
 
+        if (isWanted)
+        {
+            WarnOfNames(c);
+        }
+
         return applecat.Change(_announcing, where, isWanted ? "on" : "off") is { } problem ? Answer(c, problem, false)
             : Answer(c, isWanted ? $"Your room temperatures are announced in {where.Title} every {_every()} minutes" : $"Your room temperatures are not announced in {where.Title}", true);
     }
@@ -467,7 +550,7 @@ public sealed partial class RoomTempsPlugin : IPlugin
             var now = applecat.App.Clock.GetUtcNow();
             var every = TimeSpan.FromMinutes(int.Parse(_every(), CultureInfo.InvariantCulture));
             return [.. applecat.App.Conversations.Where(c => c.IsTalk && _isAnnounced(c) == "on" && c.Network.IsConnected && (c.Kind != ConversationKind.Channel || c.IsIn)
-                && (!_told.TryGetValue(NameOf(c), out var before) || now - before >= every))];
+                && (!_told.TryGetValue(KeyOf(c), out var before) || now - before >= every))];
         }
 
         if (_isWatching || _key.Value is not { Length: > 0 } key)
@@ -481,7 +564,7 @@ public sealed partial class RoomTempsPlugin : IPlugin
             _hasBegun = true;
             foreach (var where in applecat.App.Conversations.Where(w => w.IsTalk && _isAnnounced(w) == "on"))
             {
-                _told[NameOf(where)] = applecat.App.Clock.GetUtcNow();
+                _told[KeyOf(where)] = applecat.App.Clock.GetUtcNow();
             }
         }
 
@@ -509,14 +592,16 @@ public sealed partial class RoomTempsPlugin : IPlugin
                 await ReadTodayAsync(applecat);
             }
 
-            if (applecat.App.Clock.GetUtcNow() is var now && (now - _readAt > _lately || !Told(now).Any()))
+            // The user can sign out while Sensibo is asked.
+            if (applecat.App.Clock.GetUtcNow() is var now && (!IsCurrent || now - _readAt > _lately || !Told(now).Any()))
             {
                 return;
             }
 
             foreach (var where in Due())
             {
-                _told[NameOf(where)] = now;
+                _told[KeyOf(where)] = now;
+                _place.Value = where;
                 _ = applecat.TellAsync(where, format());
             }
         }

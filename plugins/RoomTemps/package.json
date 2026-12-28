@@ -1,12 +1,22 @@
 {
   "kind": "plugin",
   "name": "RoomTemps",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "about": "Adds /roomtemp, which tells others how warm your rooms are, from your Sensibo air conditioner controllers. It can announce it by itself where you want that. It needs an API key of your Sensibo account, asks only Sensibo's own site, and never changes anything there.",
   "author": "Apple, Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
   "needs": "0.1.0, API 4",
   "changes": [
+    {
+      "version": "1.1.2",
+      "what": [
+        "After signing out, or with another key, nothing is told of the rooms any more, also when Sensibo was being asked",
+        "Rooms with a comma in their name can be kept private, and you are told of names on that list that are no room of yours",
+        "Your own words for each room are about the network that they go to",
+        "-me tells only you beside a comma too, as in /roomtemp office,-me",
+        "An answer of Sensibo that isn't complete is told of as such"
+      ]
+    },
     {
       "version": "1.1.1",
       "what": [
