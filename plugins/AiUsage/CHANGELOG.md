@@ -1,5 +1,9 @@
 # Changes in AiUsage
 
+## 1.2.4
+
+- Codex and Claude Code are called AI apps, since what they use while they work is called tools too
+
 ## 1.2.3
 
 - It is only for Windows for now

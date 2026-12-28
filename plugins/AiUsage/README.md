@@ -1,14 +1,14 @@
 # AiUsage
 
-Tells others how much you have used the AI coding tool that you work with. It knows Codex and Claude Code, and takes the one that is open, or that you used last when both are. It is only for Windows.
+Tells others how much you have used the AI coding app that you work with. It knows Codex and Claude Code, and takes the one that is open, or that you used last when both are. It is only for Windows.
 
 ## Commands
 
-- `/aiusage` tells this conversation the tool, its model, how much of your limits you have used, and how many tokens it read and wrote today. `/aiusage -me` tells only you. When neither is open, you are told so, and nothing is sent.
+- `/aiusage` tells this conversation the app, its model, how much of your limits you have used, and how many tokens it read and wrote today. `/aiusage -me` tells only you. When neither is open, you are told so, and nothing is sent.
 - `/aiusage codex` and `/aiusage claude` are about that one, when it is open.
-- `/aiusage context answers` tells only those parts, and `/aiusage claude context` those of one tool. A part has the name of its variable without "ai", and `/aiusage parts` shows you all of them with their values.
-- `/aiusage list` shows every tool that you used in the last 7 days. Only you see it.
-- `/aiusage auto on` announces it in this channel or private chat while you work, at most once an hour and only when you used the tool since. `/aiusage auto off` ends it, and `/aiusage auto list` shows where it is on. **Announce your AI usage here while you work**, in Conversation settings, does the same.
+- `/aiusage context answers` tells only those parts, and `/aiusage claude context` those of one app. A part has the name of its variable without "ai", and `/aiusage parts` shows you all of them with their values.
+- `/aiusage list` shows every AI app that you used in the last 7 days. Only you see it.
+- `/aiusage auto on` announces it in this channel or private chat while you work, at most once an hour and only when you used the app since. `/aiusage auto off` ends it, and `/aiusage auto list` shows where it is on. **Announce your AI usage here while you work**, in Conversation settings, does the same.
 - `/aiusage settings` opens its settings.
 
 **Hear your AI usage** and **Tell your AI usage** are in the Extras menu, and can have keys.
@@ -16,21 +16,21 @@ Tells others how much you have used the AI coding tool that you work with. It kn
 ## Settings
 
 - **What /aiusage says**: choose one of the 12 presets, such as **The work of today**, **What is left of the limits** or **Everything**, or write your own. Put a part in brackets to leave it out when there is nothing to fill in.
-- **Which AI tool to tell about**: whichever is open, or always the same.
+- **Which AI app to tell about**: whichever is open, or always the same.
 - **Tell me when I have used this much of a limit**: only you are told, once for each limit until it starts again. It is off at first.
 - **Limits to tell**: all of them, only the one that is used most, or only the one that starts again first.
 - **Tokens are written**: short, such as 12.4K, or in full.
 - **Count what it read again in the tokens of today**: off at first, since that counts for much less. It holds for the tokens of a conversation too.
-- **Count the helpers that a tool starts by itself**: on at first.
+- **Count the helpers that an AI app starts by itself**: on at first.
 - **Announce at most once every (minutes)**: 60 at first, and 10 at least.
-- **Your AI usage in the status bar**, on the tab Status bar: off at first. **What the status bar shows** is its format, and Say status reads it. It is only there while a tool is open.
+- **Your AI usage in the status bar**, on the tab Status bar: off at first. **What the status bar shows** is its format, and Say status reads it. It is only there while one is open.
 
 ## Variables
 
-They work in aliases, messages and scripts too. They are at most 5 minutes old, and empty when no tool is open.
+They work in aliases, messages and scripts too. They are at most 5 minutes old, and empty when none is open.
 
-- `$aiusage.agent`: the tool that is open, such as Codex
-- `$aiusage.all`: every tool that you used today, with its tokens
+- `$aiusage.agent`: the app that is open, such as Codex
+- `$aiusage.all`: every AI app that you used today, with its tokens
 - `$aiusage.model`: the model that it used
 - `$aiusage.models`: every model that answered today, with those of helpers
 - `$aiusage.effort`: how hard the model was told to think, such as high
@@ -59,14 +59,14 @@ They work in aliases, messages and scripts too. They are at most 5 minutes old, 
 - `$aiusage.shortened`: how often a conversation got too long today and was made shorter, such as 3 times
 - `$aiusage.cost`: what today would cost if you paid by use instead of a plan, such as $12.40. Only Claude Code keeps the prices
 - `$aiusage.plan`: the plan that you have, such as Pro
-- `$aiusage.version`: the version of the tool
+- `$aiusage.version`: the version of the app
 - `$aiusage.last`: how long ago it answered last, such as 5 minutes
 
-Some are blank when the tool doesn't write them down: Codex tells no prices, and Claude Code not always its limits.
+Some are blank when the app doesn't write them down: Codex tells no prices, and Claude Code not always its limits.
 
 ## What it reads
 
-The files that these tools keep in your own folder, and whether one of them is open. From them it takes only numbers, times, the names of the model and the plan, and the ids of answers, conversations and the account, which it needs to count nothing twice. What you say to a tool and the names of your folders are never told or kept. It never starts a tool, and asks no website or service.
+The files that these apps keep in your own folder, and whether one of them is open. From them it takes only numbers, times, the names of the model and the plan, and the ids of answers, conversations and the account, which it needs to count nothing twice. What you say to a tool and the names of your folders are never told or kept. It never starts a tool, and asks no website or service.
 
 The numbers are of this computer. Only the limits also count what you used elsewhere.
 

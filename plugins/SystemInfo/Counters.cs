@@ -25,7 +25,12 @@ namespace SystemInfo;
 /// <param name="PageFile">How much of it is in use, in percent.</param>
 /// <param name="Graphics">How busy the graphics are, in percent.</param>
 /// <param name="GraphicsMemory">In use, in bytes.</param>
-internal sealed record CounterValues(double? Speed, double? PageFile, double? Graphics, double? GraphicsMemory);
+/// <param name="DriveRead">All drives together, in bytes a second.</param>
+/// <param name="DriveWritten">The same.</param>
+internal sealed record CounterValues(double? Speed, double? PageFile, double? Graphics, double? GraphicsMemory, double? DriveRead, double? DriveWritten)
+{
+    public static CounterValues None { get; } = new(null, null, null, null, null, null);
+}
 
 /// <summary>Reads them all at once, and again only after a moment, since each reading takes one.</summary>
 [SupportedOSPlatform("windows")]
@@ -33,7 +38,7 @@ internal sealed partial class Counters
 {
     private static readonly TimeSpan _fresh = TimeSpan.FromSeconds(2);
     private readonly Lock _reading = new();
-    private CounterValues _last = new(null, null, null, null);
+    private CounterValues _last = CounterValues.None;
     private long _readAt;
 
     public CounterValues Read()
@@ -54,7 +59,7 @@ internal sealed partial class Counters
     {
         if (PdhOpenQuery(0, 0, out var query) != 0)
         {
-            return new(null, null, null, null);
+            return CounterValues.None;
         }
 
         try
@@ -65,10 +70,14 @@ internal sealed partial class Counters
             var graphics = Add(@"\GPU Engine(*engtype_3D)\Utilization Percentage");
             var memory = Add(@"\GPU Adapter Memory(*)\Dedicated Usage");
 
+            var read = Add(@"\PhysicalDisk(_Total)\Disk Read Bytes/sec");
+            var written = Add(@"\PhysicalDisk(_Total)\Disk Write Bytes/sec");
+
             // How busy something is shows only between two readings.
             _ = PdhCollectQueryData(query);
             Thread.Sleep(150);
-            return PdhCollectQueryData(query) != 0 ? new(null, null, null, null) : new(Sum(speed), Sum(file), Sum(graphics), Sum(memory));
+            return PdhCollectQueryData(query) != 0 ? CounterValues.None
+                : new(Sum(speed), Sum(file), Sum(graphics), Sum(memory), Sum(read), Sum(written));
         }
         finally
         {

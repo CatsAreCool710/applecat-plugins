@@ -294,7 +294,7 @@ public sealed class MacTests : IDisposable
         static Page Tab(string title, string address, bool isPrivate = false) => new(title, address, "Brave", 0, false, false, isPrivate);
         var video = Tab("(3) Cats at night - YouTube", "https://www.youtube.com/watch?v=abc&t=5");
         var home = Tab("YouTube", "https://www.youtube.com/");
-        Assert.Equal(new("Cats at night", "Brave") { Site = "YouTube", Address = "https://www.youtube.com/watch?v=abc", Type = "video" }, MacPages.Choose([Tab("New Tab", "chrome://newtab/"), video, Tab("", "about:blank")]));
+        Assert.Equal(new("Cats at night", "Brave") { Site = "YouTube", Address = "https://www.youtube.com/watch?v=abc" }, MacPages.Choose([Tab("New Tab", "chrome://newtab/"), video, Tab("", "about:blank")]));
 
         // The video can be paused, and any other page be what is heard.
         Assert.All(["https://example.org/news", "https://www.youtube.com/", "https://www.youtube.com/watch?v=def", "https://open.spotify.com/playlist/abc", "", "chrome-extension://abc/player.html"],
@@ -552,6 +552,7 @@ public sealed class MacTests : IDisposable
         Assert.Equal(("macOS", "26.6.2", "Tahoe", "25G83"), (c.System, c.Release, c.Version, c.Build));
         Assert.Equal(("Apple MacBook Air (MacBookAir10,1)", "laptop", "18000.161.10"), (c.Model, c.Case, c.Firmware));
         Assert.Equal(("Apple M1", 8, 0.0, "1.30, 1.52, 1.83"), (c.Processor, c.Cores, c.Speed, c.LoadAverage()));
+        Assert.Equal((4, 4), c.CoreKinds);
         Assert.Equal((2L << 20, 16L << 20, 0L), c.Caches);
         Assert.InRange(c.Up().TotalHours, 49.9, 50.1);
         Assert.Equal(["Apple M1 with 8 cores"], c.Graphics);
@@ -583,6 +584,7 @@ public sealed class MacTests : IDisposable
         Assert.Equal(new Battery(95, true, true), c.Battery());
 
         var none = Mac([]);
+        Assert.Equal((0, 0), none.CoreKinds);
         Assert.Equal(("", "", 0, "light", ""), (none.Release, none.Model, none.Cores, none.Theme(), none.PowerPlan()));
         Assert.Null(none.Battery());
         Assert.Equal(["/"], none.Places());

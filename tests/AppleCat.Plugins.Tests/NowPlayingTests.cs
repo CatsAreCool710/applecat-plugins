@@ -62,6 +62,61 @@ public sealed class NowPlayingTests : IDisposable
         Assert.Equal("Nothing is playing", t.App.Announcer.Last);
     });
 
+    [Theory]
+    [InlineData("Ann - Song - VLC media player", "listening to Ann - Song")]
+    [InlineData("Ann - Song.mp3 - VLC media player", "listening to Ann - Song")]
+    [InlineData("A Film.mkv - VLC media player", "watching A Film")]
+    public void A_player_of_both_is_told_by_the_file(string title, string words) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        Apart.Start(t, new NowPlayingPlugin { AskPlayers = () => Task.FromResult<IReadOnlyList<Playing>>([WindowTitles.Read("vlc", title)!]), AskAddress = static _ => "", AskSite = static _ => "" });
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/np -me"));
+        Assert.Contains("me is " + words, t.App.Announcer.Last, StringComparison.Ordinal);
+    });
+
+    /// <summary>Browsers call everything music, so the site tells whether something is watched.</summary>
+    [Fact]
+    public void Films_are_watched_and_songs_are_heard() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var site = "";
+        Apart.Start(t, new NowPlayingPlugin { AskPlayers = () => Task.FromResult<IReadOnlyList<Playing>>([.. _open]), AskAddress = static _ => "", AskSite = _ => site });
+        async Task Says(string on, Playing playing, string words)
+        {
+            (site, _open[0]) = (on, playing with { Type = "music" });
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/np -me"));
+            Assert.EndsWith("me is " + words, t.App.Announcer.Last, StringComparison.Ordinal);
+        }
+
+        await Says("Disney+", new("A Film", "Edge"), "watching A Film on Disney+");
+        await Says("", new("A Film", "Prime Video"), "watching A Film on Prime Video");
+        await Says("", new("A Show | Hulu", "Chrome") { Artist = "hulu.com", AlbumArtist = "hulu.com" }, "watching A Show on Hulu");
+        await Says("Netflix", new("Netflix", "Brave"), "watching Netflix on Brave");
+        await Says("Spotify", new("Song", "Brave") { Artist = "Ann" }, "listening to Ann - Song on Spotify");
+        await Says("YouTube", new("Cats", "Brave") { Artist = "Ann" }, "listening to Ann - Cats on YouTube");
+        await Says("YouTube", new("Song", "Brave") { Artist = "Ann - Topic" }, "listening to Ann - Song on YouTube");
+        await Says("YouTube", new("Ann - Song (Official Video)", "Brave") { Artist = "Ann" }, "listening to Ann - Song (Official Video) on YouTube");
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set standin.watched_sites youtube, Twitch"));
+        await Says("YouTube", new("Cats", "Brave") { Artist = "Ann" }, "watching Ann - Cats on YouTube");
+
+        // With nothing of its own for videos, all is told the same way.
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set -clear standin.video_format"));
+        await Says("Hulu", new("A Show", "Brave"), "listening to A Show on Hulu");
+    });
+
+    [Theory]
+    [InlineData("https://www.disneyplus.com/play/1", "Disney+", true)]
+    [InlineData("https://play.hbomax.com/video/1", "HBO Max", true)]
+    [InlineData("https://www.amazon.co.uk/gp/video/detail/1", "Prime Video", true)]
+    [InlineData("https://www.amazon.com/dp/1", "", false)]
+    [InlineData("https://www.bbc.co.uk/iplayer/episode/1", "BBC iPlayer", true)]
+    [InlineData("https://www.bbc.co.uk/sounds/play/1", "BBC Sounds", false)]
+    [InlineData("https://gem.cbc.ca/show", "CBC Gem", true)]
+    [InlineData("https://music.youtube.com/watch?v=1", "YouTube Music", false)]
+    [InlineData("https://notnetflix.com/", "", false)]
+    public void Sites_are_known_by_their_address(string address, string site, bool isWatched) =>
+        Assert.Equal((site, isWatched), (WebSites.OfAddress(address), WebSites.IsWatched(WebSites.OfAddress(address))));
+
     [Fact]
     public void New_tracks_are_announced_where_the_user_wants_it() => OneThread.Run(async () =>
     {
@@ -233,6 +288,12 @@ public sealed class NowPlayingTests : IDisposable
     });
 
 #if WINDOWS
+    [Theory]
+    [InlineData("4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App", "Netflix")]
+    [InlineData("AmazonVideo.PrimeVideo_pwbj9vvecjh7j!App", "Prime Video")]
+    [InlineData("Disney.37853FC22B2CE_6rarf9sa4v8jt!App", "Disney+")]
+    public void Streaming_apps_have_their_own_names(string id, string name) => Assert.Equal(name, WindowsNames.Of(id));
+
     [Fact]
     public void The_page_that_plays_is_told_only_when_it_is_sure()
     {

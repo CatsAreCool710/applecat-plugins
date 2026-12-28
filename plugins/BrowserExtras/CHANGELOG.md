@@ -1,9 +1,14 @@
 # Changes in BrowserExtras
 
-## 1.3.0
+## 1.4.0
 
 - Works on the Mac with Chrome, Brave, Edge, Vivaldi, Opera and Chromium, with the link of every tab. macOS asks you once for each of them whether AppleCat may, when you first use a command
 - Safari can be included on the Mac. It is left out at first, since it doesn't tell which of its windows are private
+
+## 1.3.0
+
+- What /browsers says has the preset Everything too, with the sites and pages
+- It knows many more sites, such as Disney+, Paramount+, Peacock and BBC iPlayer
 
 ## 1.2.0
 

@@ -1,11 +1,22 @@
 # Changes in SystemInfo
 
-## 1.9.0
+## 1.10.0
 
 - Works on the Mac: the system, model, processor, graphics, screens, memory, drives, sound, battery, theme and packages of Homebrew. macOS tells all of it without a permission
 - Knows VoiceOver as a screen reader
 - The time since restart counts the time that a Mac was asleep
-- The Mac isn't offered what it doesn't tell, such as the main board, temperatures and the edition
+- The Mac isn't offered what it doesn't tell, such as the main board, temperatures, what is connected and /apps
+
+## 1.9.0
+
+- /apps tells which programs are open. Like the other short commands, it tells only you with -me
+- /appstats has the most memory and the processor time that AppleCat used, and /netstats applecat has the IRC traffic and lines of every time that AppleCat was open, not only since it was opened
+- New parts for what is connected: camera, mouse, keyboard, game controller, Bluetooth, HDR, brightness and the Wi-Fi signal on Linux
+- New parts for the computer: UEFI or BIOS, its security chip, the kinds of cores, processor features, a neural processor, and what it is a virtual machine of
+- New parts for how busy it is: how fast the drives read and write, threads, open handles, and the battery's power and size
+- New parts for you: your time and time zone, AppleCat's version, and the terminal that it runs in
+- The presets How busy it is now and What is connected
+- The preset Everything says how long the computer has been on, and no longer since when by your clock
 
 ## 1.8.2
 

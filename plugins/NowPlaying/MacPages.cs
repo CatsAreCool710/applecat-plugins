@@ -164,8 +164,6 @@ internal sealed partial class MacPages(IMacPrograms programs)
 
     // ---- What a browser plays, for Now playing.
 
-    private static readonly HashSet<string> _videos = new(StringComparer.Ordinal) { "YouTube", "YouTube TV", "Netflix", "Twitch", "Kick", "Vimeo", "Dailymotion", "Apple TV", "Disney+", "Hulu", "HBO Max", "Prime Video" };
-
     /// <summary>Pages of the browser itself, such as a new tab, which make no sound.</summary>
     private static readonly HashSet<string> _quiet = new(StringComparer.OrdinalIgnoreCase) { "about", "chrome", "chrome-search", "brave", "edge", "vivaldi", "opera" };
 
@@ -209,7 +207,7 @@ internal sealed partial class MacPages(IMacPrograms programs)
         }
 
         var site = WebSites.OfAddress(page.Address);
-        return new(Bare(page.Title, site), page.Browser) { Site = site, Address = WebAddresses.Clean(page.Address), Type = _videos.Contains(site) ? "video" : "" };
+        return new(Bare(page.Title, site), page.Browser) { Site = site, Address = WebAddresses.Clean(page.Address), Type = WebSites.IsWatched(site) ? "video" : "" };
     }
 
     /// <summary>A title without the number of messages before it and the site after it.</summary>

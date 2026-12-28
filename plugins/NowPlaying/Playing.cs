@@ -94,5 +94,6 @@ internal sealed record Playing(string Title, string Player)
 
     public string Repeat { get; init; } = "";
 
-    public string Track => Artist.Length > 0 ? $"{Artist} - {Title}" : Title;
+    /// <summary>Many videos have the artist in their title already.</summary>
+    public string Track => Artist.Length > 0 && !Title.StartsWith(Artist + " - ", StringComparison.OrdinalIgnoreCase) ? $"{Artist} - {Title}" : Title;
 }

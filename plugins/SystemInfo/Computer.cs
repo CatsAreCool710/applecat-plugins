@@ -165,6 +165,56 @@ internal abstract class Computer
 
     public virtual bool IsWireless(string network) => false;
 
+    /// <summary>How well Wi-Fi is received, in percent.</summary>
+    public virtual int? WirelessSignal() => null;
+
+    /// <summary>UEFI or BIOS.</summary>
+    public virtual string BootMode => "";
+
+    /// <summary>The version of the chip that keeps keys, called TPM.</summary>
+    public virtual string SecurityChip => "";
+
+    /// <summary>What starts everything else, such as systemd.</summary>
+    public virtual string Starter => "";
+
+    /// <summary>What this is a virtual machine of.</summary>
+    public virtual string VirtualMachine => VirtualOf(Model);
+
+    /// <summary>How many cores are fast ones and how many save power, on a processor that has both.</summary>
+    public virtual (int Fast, int Saving) CoreKinds => default;
+
+    /// <summary>How many threads all programs have, and how many files and the like are open.</summary>
+    public virtual (int Threads, int Handles) Running() => default;
+
+    /// <summary>How much all drives read and write now, in bytes a second.</summary>
+    public virtual (double Read, double Written)? DriveSpeed() => null;
+
+    /// <summary>On, off, or empty when no screen can.</summary>
+    public virtual string Hdr() => "";
+
+    /// <summary>Of the screen of a laptop, in percent.</summary>
+    public virtual int? Brightness() => null;
+
+    public virtual IReadOnlyList<string> Cameras() => [];
+
+    public virtual IReadOnlyList<string> Bluetooth() => [];
+
+    public virtual IReadOnlyList<string> NeuralProcessors() => [];
+
+    public virtual IReadOnlyList<string> Keyboards() => [];
+
+    public virtual IReadOnlyList<string> Mice() => [];
+
+    public virtual IReadOnlyList<string> Controllers() => [];
+
+    /// <summary>The programs that have a window.</summary>
+    public virtual IReadOnlyList<string> OpenPrograms() => [];
+
+    internal static string VirtualOf(string model) => new[]
+    {
+        ("VMware", "VMware"), ("VirtualBox", "VirtualBox"), ("Parallels", "Parallels"), ("QEMU", "QEMU"), ("KVM", "KVM"), ("Xen", "Xen"), ("Bochs", "Bochs"), ("Microsoft Corporation Virtual Machine", "Hyper-V"),
+    }.FirstOrDefault(k => model.Contains(k.Item1, StringComparison.OrdinalIgnoreCase)).Item2 ?? "";
+
     /// <summary>A maker and a name, without what makers forgot to fill in, and without the maker twice.</summary>
     internal static string Named(string maker, string name)
     {
@@ -189,4 +239,10 @@ internal sealed record Battery(int Percent, bool IsCharging, bool IsPluggedIn)
     public int? Health { get; init; }
 
     public int? Cycles { get; init; }
+
+    /// <summary>How much it gives or takes now, in watts.</summary>
+    public double? Power { get; init; }
+
+    /// <summary>How much it holds when it is full, in watt-hours.</summary>
+    public double? Holds { get; init; }
 }

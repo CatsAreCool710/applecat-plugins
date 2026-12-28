@@ -1,8 +1,8 @@
 {
   "kind": "plugin",
   "name": "SystemInfo",
-  "version": "1.9.0",
-  "about": "Adds /sysinfo, which tells others about your computer, or only about one part of it, and /netstats for how much the network was used. Its variables, such as $sysinfo.cpu and $sysinfo.memory, work in aliases, messages and scripts.",
+  "version": "1.10.0",
+  "about": "Adds /sysinfo, which tells others about your computer, or only about one part of it, /netstats for how much the network was used, and on Windows and Linux /apps for the programs that are open. Its variables, such as $sysinfo.cpu and $sysinfo.memory, work in aliases, messages and scripts.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
   "needs": "0.1.0, API 4",
@@ -13,12 +13,25 @@
   ],
   "changes": [
     {
-      "version": "1.9.0",
+      "version": "1.10.0",
       "what": [
         "Works on the Mac: the system, model, processor, graphics, screens, memory, drives, sound, battery, theme and packages of Homebrew. macOS tells all of it without a permission",
         "Knows VoiceOver as a screen reader",
         "The time since restart counts the time that a Mac was asleep",
-        "The Mac isn't offered what it doesn't tell, such as the main board, temperatures and the edition"
+        "The Mac isn't offered what it doesn't tell, such as the main board, temperatures, what is connected and /apps"
+      ]
+    },
+    {
+      "version": "1.9.0",
+      "what": [
+        "/apps tells which programs are open. Like the other short commands, it tells only you with -me",
+        "/appstats has the most memory and the processor time that AppleCat used, and /netstats applecat has the IRC traffic and lines of every time that AppleCat was open, not only since it was opened",
+        "New parts for what is connected: camera, mouse, keyboard, game controller, Bluetooth, HDR, brightness and the Wi-Fi signal on Linux",
+        "New parts for the computer: UEFI or BIOS, its security chip, the kinds of cores, processor features, a neural processor, and what it is a virtual machine of",
+        "New parts for how busy it is: how fast the drives read and write, threads, open handles, and the battery's power and size",
+        "New parts for you: your time and time zone, AppleCat's version, and the terminal that it runs in",
+        "The presets How busy it is now and What is connected",
+        "The preset Everything says how long the computer has been on, and no longer since when by your clock"
       ]
     },
     {

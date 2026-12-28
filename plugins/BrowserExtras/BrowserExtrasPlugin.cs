@@ -53,6 +53,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
         ("Browsers with their tabs", "/me has $tabs open: $browserswithtabs"),
         ("How many tabs", "/me has $tabs open"),
         ("Only the browsers", "/me is using $browsers"),
+        ("Everything", "/me has $tabs open: $browserswithtabs[, on $sites][, reading $links]"),
     ];
 
     private static readonly ImmutableArray<(string Name, string Value)> _pagesPresets =

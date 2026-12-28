@@ -75,6 +75,9 @@ internal sealed partial class MacComputer(string root, Func<string, string[], st
 
     public override int Cores => (int)Count("hw.physicalcpu");
 
+    /// <summary>Those of Apple's own processors are in levels, the fastest first. One of Intel has only one kind.</summary>
+    public override (int Fast, int Saving) CoreKinds => ((int)Count("hw.perflevel0.physicalcpu"), (int)Count("hw.perflevel1.physicalcpu")) is ( > 0, > 0) and var kinds ? kinds : default;
+
     /// <summary>Only those from Intel tell it.</summary>
     public override double Speed => Count("hw.cpufrequency") / 1e9;
 

@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "AiUsage",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "about": "Adds /aiusage, which tells others how much you have used the AI coding tool that you work with: Codex or Claude Code, whichever is open. It can announce it by itself while you work. It reads only numbers that these tools keep on this computer, never what you say to them.",
   "author": "Apple",
   "license": "GPL-3.0-or-later",
@@ -10,6 +10,12 @@
     "windows"
   ],
   "changes": [
+    {
+      "version": "1.2.4",
+      "what": [
+        "Codex and Claude Code are called AI apps, since what they use while they work is called tools too"
+      ]
+    },
     {
       "version": "1.2.3",
       "what": [

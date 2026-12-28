@@ -44,6 +44,11 @@ internal static class WindowsNames
             "MSEdge" or "msedge" => "Edge",
             "ZuneMusic" => "Media Player",
             "ZuneVideo" => "Movies & TV",
+            "PrimeVideo" => "Prime Video",
+            "HULUPLUS" => "Hulu",
+
+            // Disney only has letters and digits in the store.
+            "37853FC22B2CE" => "Disney+",
             { Length: > 0 } => char.ToUpperInvariant(name[0]) + name[1..],
             _ => "",
         };

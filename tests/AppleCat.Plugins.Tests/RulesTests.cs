@@ -35,9 +35,9 @@ public sealed class RulesTests : IDisposable
     {
         ["AiUsage"] = "hours week reset contexttokens",
         ["BrowserExtras"] = "pages browsers",
-        ["NowPlaying"] = "artist title length position playedon",
+        ["NowPlaying"] = "artist title length position playedon players endsat",
         ["RoomTemps"] = "temps humidities names count rooms climate mode target",
-        ["SystemInfo"] = "boardmaker boardname boardversion biosmaker biosversion biosdate screen download upload received sent",
+        ["SystemInfo"] = "boardmaker boardname boardversion biosmaker biosversion biosdate screen download upload received sent diskread diskwrite started",
     };
 
     public static TheoryData<string> Plugins => [.. Directory.EnumerateDirectories(Path.Combine(_root, "plugins")).Where(d => File.Exists(Path.Combine(d, "package.json"))).Select(d => Path.GetFileName(d)!)];
@@ -103,6 +103,11 @@ public sealed class RulesTests : IDisposable
         var missing = it.Commands.Select(c => "/" + c.Command.Name).Concat(it.Variables.Select(v => $"${it.VariableSpace}.{v.Name}")).Concat(it.OwnSettings.Select(s => s.Label.Split(" (")[0].Split(':')[0]))
             .Where(n => !text.Contains(n, StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.True(missing.Count == 0, $"{name}'s README doesn't have {string.Join(", ", missing)}");
+
+        // These have it wherever there are presets for a message. A plugin with little to tell needs none.
+        var lacking = it.OwnSettings.Where(s => _twice.ContainsKey(name) && s.HasVariables && s.Name != "statusbar_format" && s.Presets.Length > 0
+            && !s.Presets.Any(p => p.Name.StartsWith("Everything", StringComparison.Ordinal))).Select(s => s.Label).ToList();
+        Assert.True(lacking.Count == 0, $"{name} has no preset called Everything for {string.Join(", ", lacking)}");
 
         // A preset called Everything has every variable, apart from those that would tell the same twice.
         var everything = string.Join(' ', it.OwnSettings.SelectMany(s => s.Presets).Where(p => p.Name.StartsWith("Everything", StringComparison.Ordinal)).Select(p => p.Value));

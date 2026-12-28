@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "BrowserExtras",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "about": "Adds /www, which tells others the page that is open in your browser, and /pages, which lists the open tabs of Firefox, Chrome, Brave, Edge and the like, to share or copy one. On the Mac, Firefox can't be asked. Nothing is asked of any website, and private windows are never told.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
@@ -12,10 +12,17 @@
   ],
   "changes": [
     {
-      "version": "1.3.0",
+      "version": "1.4.0",
       "what": [
         "Works on the Mac with Chrome, Brave, Edge, Vivaldi, Opera and Chromium, with the link of every tab. macOS asks you once for each of them whether AppleCat may, when you first use a command",
         "Safari can be included on the Mac. It is left out at first, since it doesn't tell which of its windows are private"
+      ]
+    },
+    {
+      "version": "1.3.0",
+      "what": [
+        "What /browsers says has the preset Everything too, with the sites and pages",
+        "It knows many more sites, such as Disney+, Paramount+, Peacock and BBC iPlayer"
       ]
     },
     {

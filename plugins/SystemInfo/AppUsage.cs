@@ -18,6 +18,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using AppleCat.Irc;
 
 namespace SystemInfo;
 
@@ -34,10 +35,13 @@ internal sealed class AppUsage
     private readonly Func<int, DateTime, bool> _isOpen;
     private long _runs = 1;
     private long _others;
+    private IrcTraffic _othersMoved;
+    private readonly Func<IrcTraffic> _traffic;
 
     /// <param name="Process">0 when it is from before this was kept.</param>
     /// <param name="Seconds">How long it has been open.</param>
-    private sealed record Run(int Process, long Began, long Seconds)
+    /// <param name="Moved">What it received and sent on IRC.</param>
+    private sealed record Run(int Process, long Began, long Seconds, IrcTraffic Moved)
     {
         /// <summary>The time can be told a little differently each time that it is asked for.</summary>
         public bool Is(Run other) => (Process == other.Process || Process == 0) && Math.Abs(Began - other.Began) < TimeSpan.TicksPerSecond * 2;
@@ -45,12 +49,13 @@ internal sealed class AppUsage
 
     /// <param name="Runs">How many there were, with those that may still be open.</param>
     /// <param name="Seconds">How long those were open that are over.</param>
-    private sealed record Known(long Runs, long Seconds, List<Run> Open);
+    /// <param name="Moved">What those moved.</param>
+    private sealed record Known(long Runs, long Seconds, List<Run> Open, IrcTraffic Moved);
 
     /// <param name="isOpen">Whether a process that was started then still runs.</param>
-    public AppUsage(string file, int process, DateTime started, Func<DateTime> now, Func<int, DateTime, bool>? isOpen = null)
+    public AppUsage(string file, int process, DateTime started, Func<DateTime> now, Func<int, DateTime, bool>? isOpen = null, Func<IrcTraffic>? traffic = null)
     {
-        (_file, _own, _now, _isOpen) = (file, new(process, started.Ticks, 0), now, isOpen ?? IsOpen);
+        (_file, _own, _now, _isOpen, _traffic) = (file, new(process, started.Ticks, 0, default), now, isOpen ?? IsOpen, traffic ?? (static () => default));
         Keep();
     }
 
@@ -66,6 +71,16 @@ internal sealed class AppUsage
     public TimeSpan Now => _now() - new DateTime(_own.Began, DateTimeKind.Utc) is var time && time > TimeSpan.Zero ? time : TimeSpan.Zero;
 
     public TimeSpan All => TimeSpan.FromSeconds(_others) + Now;
+
+    /// <summary>What every run received and sent on IRC, with this one.</summary>
+    public IrcTraffic AllTraffic => Sum([_othersMoved, _traffic()]);
+
+    private static IrcTraffic Sum(IEnumerable<IrcTraffic> all) =>
+        all.Aggregate(default(IrcTraffic), (a, b) => new(a.LinesReceived + b.LinesReceived, a.BytesReceived + b.BytesReceived, a.LinesSent + b.LinesSent, a.BytesSent + b.BytesSent));
+
+    /// <summary>The larger of two of the same run, since a network that is removed takes its own with it.</summary>
+    private static IrcTraffic Most(IrcTraffic a, IrcTraffic b) =>
+        new(Math.Max(a.LinesReceived, b.LinesReceived), Math.Max(a.BytesReceived, b.BytesReceived), Math.Max(a.LinesSent, b.LinesSent), Math.Max(a.BytesSent, b.BytesSent));
 
     /// <summary>Writes down how long this one is open, beside what the others wrote.</summary>
     public void Keep()
@@ -87,13 +102,15 @@ internal sealed class AppUsage
             var over = others.FindAll(r => r.Process == 0 || !_isOpen(r.Process, new(r.Began, DateTimeKind.Utc)));
             var open = others.Except(over).ToList();
             var seconds = known.Seconds + over.Sum(r => r.Seconds);
+            var moved = Sum([known.Moved, .. over.Select(r => r.Moved)]);
+            _othersMoved = Sum([moved, .. open.Select(r => r.Moved)]);
             (_runs, _others) = (Math.Max(1, mine is not null ? known.Runs : known.Runs + 1), seconds + open.Sum(r => r.Seconds));
-            open.Add(_own with { Seconds = Math.Max(mine?.Seconds ?? 0, (long)Now.TotalSeconds) });
+            open.Add(_own with { Seconds = Math.Max(mine?.Seconds ?? 0, (long)Now.TotalSeconds), Moved = Most(mine?.Moved ?? default, _traffic()) });
             string Line(params long[] numbers) => string.Join(' ', numbers.Select(n => n.ToString(CultureInfo.InvariantCulture)));
 
             // In one go, so that nobody ever finds half of it.
             var fresh = _file + ".new";
-            File.WriteAllLines(fresh, [Line(_runs, seconds), .. open.Select(r => Line(r.Process, r.Began, r.Seconds))]);
+            File.WriteAllLines(fresh, [Line([_runs, seconds, .. Numbers(moved)]), .. open.Select(r => Line([r.Process, r.Began, r.Seconds, .. Numbers(r.Moved)]))]);
             File.Move(fresh, _file, overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -101,6 +118,11 @@ internal sealed class AppUsage
             // There is another time in an hour.
         }
     }
+
+    private static long[] Numbers(IrcTraffic moved) => [moved.LinesReceived, moved.BytesReceived, moved.LinesSent, moved.BytesSent];
+
+    /// <summary>From four numbers, or none in a file from before this was counted.</summary>
+    private static IrcTraffic Moved(long[] numbers) => numbers is [var linesIn, var bytesIn, var linesOut, var bytesOut] ? new(linesIn, bytesIn, linesOut, bytesOut) : default;
 
     /// <summary>What is in the file. Before several could be open, that was one line: how many runs, seconds of those before the last, when the last began, and its seconds.</summary>
     private Known Read()
@@ -110,16 +132,16 @@ internal sealed class AppUsage
             var lines = File.Exists(_file) ? File.ReadAllLines(_file).Select(l => l.Split(' ').Select(n => long.Parse(n, CultureInfo.InvariantCulture)).ToArray()).ToList() : [];
             return lines switch
             {
-                [[var runs, var before, var began, var lasted]] when IsTime(began) => new(runs, before, [new(0, began, lasted)]),
-                [[var runs, var seconds], .. var open] when open.TrueForAll(o => o.Length == 3 && o[0] is > 0 and <= int.MaxValue && IsTime(o[1])) =>
-                    new(runs, seconds, open.ConvertAll(o => new Run((int)o[0], o[1], o[2]))),
-                _ => new(0, 0, []),
+                [[var runs, var before, var began, var lasted]] when IsTime(began) => new(runs, before, [new(0, began, lasted, default)], default),
+                [[var runs, var seconds, .. { Length: 0 or 4 } moved], .. var open] when open.TrueForAll(o => o.Length is 3 or 7 && o[0] is > 0 and <= int.MaxValue && IsTime(o[1])) =>
+                    new(runs, seconds, open.ConvertAll(o => new Run((int)o[0], o[1], o[2], Moved(o[3..]))), Moved(moved)),
+                _ => new(0, 0, [], default),
             };
         }
         catch (Exception e) when (e is FormatException or OverflowException)
         {
             // It starts again.
-            return new(0, 0, []);
+            return new(0, 0, [], default);
         }
     }
 

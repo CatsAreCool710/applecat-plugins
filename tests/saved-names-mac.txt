@@ -33,6 +33,7 @@ NowPlaying $np.genre
 NowPlaying $np.length
 NowPlaying $np.link
 NowPlaying $np.number
+NowPlaying $np.others
 NowPlaying $np.percent
 NowPlaying $np.playedon
 NowPlaying $np.player
@@ -66,13 +67,19 @@ NowPlaying NowPlaying.preferred_players
 NowPlaying NowPlaying.statusbar
 NowPlaying NowPlaying.statusbar_format
 NowPlaying NowPlaying.video_format
+NowPlaying NowPlaying.watched_sites
 SystemInfo $sysinfo.adaptertraffic
+SystemInfo $sysinfo.appcpu
+SystemInfo $sysinfo.applinerate
 SystemInfo $sysinfo.applines
+SystemInfo $sysinfo.applinesall
 SystemInfo $sysinfo.appmemory
 SystemInfo $sysinfo.appruns
 SystemInfo $sysinfo.appruntime
 SystemInfo $sysinfo.apptraffic
+SystemInfo $sysinfo.apptrafficall
 SystemInfo $sysinfo.appuptime
+SystemInfo $sysinfo.appversion
 SystemInfo $sysinfo.arch
 SystemInfo $sysinfo.audio
 SystemInfo $sysinfo.bandwidth
@@ -89,8 +96,10 @@ SystemInfo $sysinfo.computername
 SystemInfo $sysinfo.connection
 SystemInfo $sysinfo.contrast
 SystemInfo $sysinfo.cores
+SystemInfo $sysinfo.coretypes
 SystemInfo $sysinfo.cpu
 SystemInfo $sysinfo.cpucache
+SystemInfo $sysinfo.cpufeatures
 SystemInfo $sysinfo.cpuload
 SystemInfo $sysinfo.cpuspeed
 SystemInfo $sysinfo.disks
@@ -104,6 +113,7 @@ SystemInfo $sysinfo.gpumemory
 SystemInfo $sysinfo.installed
 SystemInfo $sysinfo.language
 SystemInfo $sysinfo.loadaverage
+SystemInfo $sysinfo.localtime
 SystemInfo $sysinfo.memory
 SystemInfo $sysinfo.memoryfree
 SystemInfo $sysinfo.memoryload
@@ -136,6 +146,7 @@ SystemInfo $sysinfo.storagetotal
 SystemInfo $sysinfo.swap
 SystemInfo $sysinfo.swapused
 SystemInfo $sysinfo.theme
+SystemInfo $sysinfo.timezone
 SystemInfo $sysinfo.traffic
 SystemInfo $sysinfo.upload
 SystemInfo $sysinfo.uptime

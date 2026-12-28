@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "NowPlaying",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "about": "Adds /np, which tells others what is playing in Spotify, Brave, VLC or nearly any other player or browser, and on the Mac in Apple Music, Spotify, Apple TV, VLC, QuickTime Player and browsers like Chrome. It can announce each new track by itself. Its variables, such as $np.track, work in aliases, messages and scripts.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
@@ -13,12 +13,24 @@
   ],
   "changes": [
     {
-      "version": "1.9.0",
+      "version": "1.10.0",
       "what": [
         "Works on the Mac: it asks Apple Music, Spotify, Apple TV, VLC and QuickTime Player, and macOS asks you once for each of them whether AppleCat may. That only happens when you use /np",
         "New songs of Apple Music and Spotify are known without that permission",
         "On the Mac it knows what Chrome, Brave, Edge and their relatives play when a song or video is the only page that is open, on sites such as YouTube, Netflix and Twitch. They don't tell which tab makes a sound, so with other pages or a private window open it tells nothing",
         "The Mac isn't offered $np.subtitle, $np.channels, $np.format, $np.publisher and $np.place, since no player there tells them"
+      ]
+    },
+    {
+      "version": "1.9.0",
+      "what": [
+        "It says watching instead of listening to for films and shows on Netflix, Disney+, HBO Max, Hulu, Prime Video and many more, although browsers call all of them music",
+        "YouTube is still listened to, since nothing there tells music from other videos. The setting More sites where I watch changes that",
+        "It knows many more sites for films, shows, sports and TV, such as Paramount+, Peacock, discovery+, STARZ, MUBI, Sling TV, ITVX and CBC Gem, and the apps of Netflix, Prime Video, Disney+ and Hulu",
+        "The name of the site is left out of the title, as in Film | Netflix",
+        "The artist is no longer told as Ann - Topic, which is what YouTube calls the channels of record companies, or twice when the title begins with it",
+        "The preset Everything only names the other apps that are open, in the new variable $np.others",
+        "The preset Everything says how long until it is over, and no longer the time by your clock, which means little to people in other time zones"
       ]
     },
     {

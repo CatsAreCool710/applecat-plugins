@@ -21,6 +21,7 @@ using System.Reflection;
 using AppleCat.Core;
 using AppleCat.Core.Extensions;
 using AppleCat.Core.Tests;
+using AppleCat.Irc;
 using NowPlaying;
 using SystemInfo;
 
@@ -205,8 +206,52 @@ public sealed class PluginTests : IDisposable
             new[] { "/", "/mnt/My Files", "/run/media/jane/Photos", "/media/jane/Photos", "/media/cdrom", "/home/jane", "/home/jane/Games", "/boot" }.Select(c.PlaceName));
         Assert.Equal(["2560x1440"], c.Screens());
         Assert.Equal(("dark", "on", "Headphones", ""), (c.Theme(), c.Contrast(), c.Audio(), c.Microphone()));
-        Assert.Equal(new Battery(50, false, false) { Left = TimeSpan.FromHours(2.5), Health = 80, Cycles = 123 }, c.Battery());
+        Assert.Equal(new Battery(50, false, false) { Left = TimeSpan.FromHours(2.5), Health = 80, Cycles = 123, Power = 8, Holds = 40 }, c.Battery());
     }
+
+    [Fact]
+    public void Linux_tells_what_is_connected_and_open()
+    {
+        const string Apps = "sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/";
+        static string Menu(string name, string more = "") => $"[Desktop Entry]\nType=Application\nName={name}\n{more}[Desktop Action new]\nName=New window\n";
+        var before = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+        try
+        {
+            Environment.SetEnvironmentVariable("XDG_RUNTIME_DIR", "/run/user/1000");
+            var c = Linux(
+                ("proc/1/comm", "systemd\n"), ("sys/firmware/efi/x", ""), ("sys/class/tpm/tpm0/tpm_version_major", "2\n"), ("proc/sys/kernel/osrelease", "6.6.1-microsoft-standard-WSL2\n"),
+                ("sys/devices/cpu_core/cpus", "0-3\n"), ("sys/devices/cpu_atom/cpus", "4-6,8\n"), ("sys/devices/system/cpu/cpu0/topology/core_id", "0\n"), ("sys/devices/system/cpu/cpu1/topology/core_id", "0\n"),
+                ("sys/devices/system/cpu/cpu2/topology/core_id", "4\n"), ("sys/devices/system/cpu/cpu3/topology/core_id", "4\n"),
+                ("proc/loadavg", "0.52 0.58 0.59 2/1234 99\n"), ("proc/sys/fs/file-nr", "5120\t0\t9223372036854775807\n"),
+                ("sys/block/sda/device/model", "Disk\n"), ("sys/block/loop0/size", "8\n"), ("proc/diskstats", "   8       0 sda 10 0 400 5 20 0 800 5 0 5 5\n   7       0 loop0 10 0 999 5 20 0 999 5 0 5 5\n"),
+                ("sys/class/backlight/x/brightness", "300\n"), ("sys/class/backlight/x/max_brightness", "500\n"),
+                ("sys/class/video4linux/video0/name", "HD Cam: HD Cam\n"), ("sys/class/video4linux/video1/name", "HD Cam: HD Cam\n"), ("sys/class/accel/accel0/device/vendor", "0x8086\n"),
+                ("proc/bus/input/devices", "I: Bus=0019\nN: Name=\"Power Button\"\nH: Handlers=kbd event0 \n\nI: Bus=0003\nN: Name=\"Cat Keys\"\nH: Handlers=sysrq kbd leds event3 \nB: LED=7\n\n"
+                    + "I: Bus=0003\nN: Name=\"Cat Mouse\"\nH: Handlers=mouse0 event4 \n\nI: Bus=0003\nN: Name=\"Cat Pad\"\nH: Handlers=event5 js0 \n"),
+                ("proc/net/wireless", "Inter-| sta-|   Quality\n face | tus | link level noise\n wlan0: 0000   56.  -54.  -256        0      0\n"),
+                (Apps + "app-gnome-org.cat.Browser-4711.scope/x", ""), (Apps + "app-flatpak-org.cat.Paint-12.scope/x", ""), (Apps + "app-org.cat.Notes@1a2b.service/x", ""), (Apps + "app-gnome-cat\\x2dtool-3.scope/x".Replace("\\x2d", OperatingSystem.IsWindows() ? "" : "\\x2d", StringComparison.Ordinal), ""),
+                (Apps + "app-org.cat.Hidden@autostart.service/x", ""), (Apps + "dbus.socket/x", ""), (Apps + "app-gnome-org.cat.Unknown-5.scope/x", ""),
+                ("usr/share/applications/org.cat.Browser.desktop", Menu("Cat Browser")), ("var/lib/flatpak/exports/share/applications/org.cat.Paint.desktop", Menu("Cat Paint")), ("usr/share/applications/org.cat.Notes.desktop", Menu("Cat Notes")),
+                ("usr/share/applications/org.cat.Hidden.desktop", Menu("Hidden")), ("usr/share/applications/cat-tool.desktop", Menu("Tool", "NoDisplay=true\n")));
+            Assert.Equal(("UEFI", "2.0", "systemd", "WSL", (2, 4)), (c.BootMode, c.SecurityChip, c.Starter, c.VirtualMachine, c.CoreKinds));
+            Assert.Equal(((1234, 5120), (0.0, 0.0), 60, 80), (c.Running(), c.DriveSpeed(), c.Brightness(), c.WirelessSignal()));
+            Assert.Equal((["HD Cam"], ["Intel NPU"]), (c.Cameras(), c.NeuralProcessors()), (a, b) => a.Item1.SequenceEqual(b.Item1) && a.Item2.SequenceEqual(b.Item2));
+            Assert.Equal(["Cat Keys"], c.Keyboards());
+            Assert.Equal(["Cat Mouse"], c.Mice());
+            Assert.Equal(["Cat Pad"], c.Controllers());
+            Assert.Equal(["Cat Browser", "Cat Notes", "Cat Paint"], c.OpenPrograms());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("XDG_RUNTIME_DIR", before);
+        }
+    }
+
+    [Theory]
+    [InlineData("VMware, Inc. VMware20,1", "VMware")]
+    [InlineData("Microsoft Corporation Virtual Machine", "Hyper-V")]
+    [InlineData("Microsoft Corporation Surface Laptop 7", "")]
+    public void Virtual_machines_are_known(string model, string known) => Assert.Equal(known, Computer.VirtualOf(model));
 
     [Fact]
     public void A_computer_that_tells_nothing_breaks_nothing()
@@ -316,7 +361,11 @@ public sealed class PluginTests : IDisposable
             Assert.DoesNotContain("[", t.Listener.Said[^1], StringComparison.Ordinal);
         }
 
-        await Says("/appstats -me", @"AppleCat has been open for \d+\w.*, was opened 1 time and was open for \d+\w.* in all\. It uses \d+ MB of memory$");
+        await Says("/appstats -me", @"AppleCat has been open for \d+\w.*, was opened 1 time and was open for \d+\w.* in all\. It uses \d+ MB of memory, at most \d+ MB, and took .+ of processor time$");
+        if (Variables.Fill("$sysinfo.apps", t.Network).Length > 0)
+        {
+            await Says("/apps -me", "Open programs: .+");
+        }
         await Says("/sysmem", @"Memory: .+ of .+ in use \(\d+%\), .+ free$");
         await Says("/diskspace -me", "Free space: .+");
         Assert.False(await Type(t, "/netstats dogs"));
@@ -340,7 +389,7 @@ public sealed class PluginTests : IDisposable
         await server.Accept();
         await t.Until(() => t.Network.Moved.LinesReceived >= 4, "lines came");
         Assert.True(await Type(t, "/netstats applecat -me"));
-        Assert.Matches(@"IRC traffic since AppleCat was opened .+ ago: \d+ \w+ received, \d+ \w+ sent, \d+ lines received, \d+ lines sent$", t.Listener.Said[^1]);
+        Assert.Matches(@"IRC traffic since AppleCat was opened .+ ago: \d+ \w+ received, \d+ \w+ sent, \d+ lines received, \d+ lines sent\. In all: \d+ \w+ received, \d+ \w+ sent, \d+ lines received, \d+ lines sent$", t.Listener.Said[^1]);
         Assert.Contains(t.Network.Server.Lines, l => l.Text.StartsWith(t.Network.Title + ": ", StringComparison.Ordinal) && l.Text.EndsWith("sent", StringComparison.Ordinal));
         Assert.DoesNotContain(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
     });
@@ -420,6 +469,29 @@ public sealed class PluginTests : IDisposable
         File.WriteAllText(file, $"5 7200 {now.AddHours(-3).Ticks} 3600");
         Assert.Equal((6, 3), (Open(now, 5).Runs, Math.Round(Open(now, 5).All.TotalHours, 2)));
 
+        // What IRC took is added up over all of them, and a network that is removed doesn't take its own back.
+        File.Delete(file);
+        open.Clear();
+        var moved = new IrcTraffic(10, 1000, 2, 200);
+        AppUsage Counting(int process)
+        {
+            open.Add(process);
+            return new(file, process, now, () => now, (id, _) => open.Contains(id), () => moved);
+        }
+
+        var counting = Counting(7);
+        moved = new(5, 500, 1, 100);
+        counting.Keep();
+        open.Clear();
+        now += TimeSpan.FromHours(1);
+        moved = default;
+        counting = Counting(8);
+        Assert.Equal(new(10, 1000, 2, 200), counting.AllTraffic);
+        moved = new(1, 100, 1, 50);
+        Assert.Equal(new(11, 1100, 3, 250), counting.AllTraffic);
+        counting.Keep();
+        Assert.Equal(new(11, 1100, 3, 250), Counting(8).AllTraffic);
+
         // A file that something broke doesn't stop anything.
         File.WriteAllText(file, "no");
         Assert.Equal(1, Open(now, 6).Runs);
@@ -473,7 +545,7 @@ public sealed class PluginTests : IDisposable
         }
 
         // Some are part of another that is in it, as the main screen is among all of them.
-        string[] parts = ["screen", "boardmaker", "boardname", "boardversion", "biosmaker", "biosversion", "biosdate", "download", "upload", "received", "sent"];
+        string[] parts = ["screen", "boardmaker", "boardname", "boardversion", "biosmaker", "biosversion", "biosdate", "download", "upload", "received", "sent", "diskread", "diskwrite", "started"];
         var all = it.Variables.Select(v => v.Name).Except(parts).ToHashSet();
         Assert.True(all.SetEquals(Used(1)), string.Join(' ', all.Except(Used(1))));
         Assert.True(all.Except(personal).ToHashSet().SetEquals(Used(0)));
