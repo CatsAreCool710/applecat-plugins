@@ -26,7 +26,7 @@ A player doesn't always know the album. Put such a part in brackets, and it is l
 
 The variables work in aliases, messages, CTCP replies and scripts too, while the plugin is loaded.
 
-Where a file is on your computer is never told. Some players only show the name of a file that has no title in it, and then that name is the title. It can say more than you want, so others don't get such a title until you turn on **Tell others a title that is only the name of a file**. Until then `/np` says so, nothing is announced, and the variables are about another player or empty. `/np -me` and the status bar still tell you.
+Where a file is on your computer is never told. Some players only show the name of a file that has no title in it, and then that name is the title. `/np` and `/np all` tell it like any other. What goes out by itself doesn't, since the name of a file can say more than you want: such a track isn't announced, and the variables, which can be in your CTCP replies, are about another player or empty. Turn on **Tell a title that is only the name of a file by itself too** if you want them to. `/np -me` tells only you, so you can look first.
 
 ## Settings
 
@@ -37,7 +37,7 @@ Where a file is on your computer is never told. Some players only show the name 
 - **Players to ignore, such as Brave, Edge**, and **Titles to ignore, one per line**.
 - **Announce a track once it has played** for some seconds, so that skipping through songs tells nothing.
 - **Announce at most once every** some minutes.
-- **Tell others a title that is only the name of a file**: off at first.
+- **Tell a title that is only the name of a file by itself too**: off at first.
 - **What is playing in the status bar**, on the tab Status bar: off at first. **What the status bar shows** is its format, and Say status reads it.
 
 In its own format, `$track` is enough. In aliases, messages and scripts it is `$np.track`.

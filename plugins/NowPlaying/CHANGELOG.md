@@ -2,7 +2,7 @@
 
 ## 1.7.1
 
-- A title that is only the name of a file isn't told to others, unless you turn on Tell others a title that is only the name of a file
+- A track whose title is only the name of a file isn't announced by itself, unless you turn on Tell a title that is only the name of a file by itself too. /np tells it as before
 - Links with something like a key in them are told to nobody, and a link is left out when it isn't sure which page plays
 - /np all says where the track couldn't be told
 - -me tells only you beside a comma too, as in /np,-me

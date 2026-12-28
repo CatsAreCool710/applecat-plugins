@@ -50,8 +50,8 @@ public sealed class NowPlayingPlugin : IPlugin
 
     private readonly AsyncLocal<Telling?> _told = new();
 
-    /// <summary>Only the user gets what is told.</summary>
-    private readonly AsyncLocal<bool> _isOnlyForUser = new();
+    /// <summary>The user asked for it just now, or is the only one to get it, so the name of a file is fine.</summary>
+    private readonly AsyncLocal<bool> _isAskedFor = new();
     private Func<string> _fileNames = static () => "off";
     private bool _isLate;
     private bool _isOver;
@@ -83,7 +83,7 @@ public sealed class NowPlayingPlugin : IPlugin
 
         _ignoredTitles = applecat.AddSetting(new ExtensionSetting("ignored_titles", "Titles to ignore, one per line (* is a wildcard)", "Advertisement") { Kind = ExtensionSettingKind.Lines });
 
-        _fileNames = applecat.AddSetting(new ExtensionSetting("file_names", "Tell others a title that is only the name of a file", "off") { Kind = ExtensionSettingKind.Switch });
+        _fileNames = applecat.AddSetting(new ExtensionSetting("file_names", "Tell a title that is only the name of a file by itself too", "off") { Kind = ExtensionSettingKind.Switch, Tab = Announcing });
 
         _isAnnounced = applecat.AddConversationSetting(_announcing);
         _after = applecat.AddSetting(new ExtensionSetting("announce_after", "Announce a track once it has played (seconds, so that skipped ones aren't)", "30") { Kind = ExtensionSettingKind.Number, Most = 600, Tab = Announcing });
@@ -196,7 +196,7 @@ public sealed class NowPlayingPlugin : IPlugin
         {
             case null:
                 await RefreshAsync();
-                _isOnlyForUser.Value = isOnlyMe || !c.Conversation.IsTalk;
+                _isAskedFor.Value = true;
                 if (Now() is not { } playing)
                 {
                     return Answer(c, Nothing(), false);
@@ -234,9 +234,7 @@ public sealed class NowPlayingPlugin : IPlugin
     }
 
     /// <summary>Why there is nothing to tell.</summary>
-    private string Nothing() => _isLate ? "The player didn't answer in time. Try again"
-        : Pick(_last, isForOthers: false) is null ? "Nothing is playing"
-        : "The title of what plays is only the name of a file, so it isn't told. /np -me tells you, and a setting lets others know such names";
+    private string Nothing() => _isLate ? "The player didn't answer in time. Try again" : "Nothing is playing";
 
     /// <summary>Asks for the site and the address that a text has on another thread. A browser is only asked when it has one, because that makes the browser work for screen readers.</summary>
     private async Task<Telling> LookUpAsync(Playing playing, string text)
@@ -258,8 +256,8 @@ public sealed class NowPlayingPlugin : IPlugin
     /// <summary>For the status bar. The players are asked on another thread, so that the window never waits for them.</summary>
     private async Task<string?> StatusAsync(Func<string> fill)
     {
-        _isOnlyForUser.Value = true;
-        var playing = Pick(await Task.Run(AskPlayers), isForOthers: false);
+        _isAskedFor.Value = true;
+        var playing = Pick(await Task.Run(AskPlayers));
         _told.Value = playing is null ? null : new(playing);
         return playing is null ? null : fill();
     }
@@ -287,6 +285,7 @@ public sealed class NowPlayingPlugin : IPlugin
     private async Task<bool> TellAllAsync(CommandCall c, Extension applecat, Func<string> format)
     {
         await RefreshAsync();
+        _isAskedFor.Value = true;
         if (Now() is not { } playing)
         {
             return Answer(c, Nothing(), false);
@@ -425,11 +424,11 @@ public sealed class NowPlayingPlugin : IPlugin
         }
     }
 
-    private Playing? Now() => _told.Value?.Playing ?? Pick(All(), isForOthers: !_isOnlyForUser.Value);
+    private Playing? Now() => _told.Value?.Playing ?? Pick(All());
 
-    private Playing? Pick(IReadOnlyList<Playing> all, bool isForOthers) => Choose(isForOthers ? Tellable(all) : all, _ignored(), _paused() == "on", _ignoredTitles(), _preferred());
+    private Playing? Pick(IReadOnlyList<Playing> all) => Choose(_isAskedFor.Value ? all : Tellable(all), _ignored(), _paused() == "on", _ignoredTitles(), _preferred());
 
-    /// <summary>What others may hear of. The name of a file can say something that was never meant for them, so the user decides.</summary>
+    /// <summary>What others may hear of by itself, such as in announcements and replies. The name of a file can say something that was never meant for them, so the user decides.</summary>
     private IReadOnlyList<Playing> Tellable(IReadOnlyList<Playing> all) => _fileNames() == "on" ? all : [.. all.Where(p => !p.IsFileName)];
 
     /// <summary>Asks the players anew, and lets everything else go on meanwhile.</summary>

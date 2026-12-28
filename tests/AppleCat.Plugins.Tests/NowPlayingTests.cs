@@ -117,7 +117,7 @@ public sealed class NowPlayingTests : IDisposable
 
     /// <summary>The name of a file can say something that was never meant for others.</summary>
     [Fact]
-    public void The_name_of_a_file_stays_here_unless_the_user_wants_it() => OneThread.Run(async () =>
+    public void The_name_of_a_file_is_told_when_the_user_asks_and_not_by_itself() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
         await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(_folder, "data")) { Server = server };
@@ -127,23 +127,25 @@ public sealed class NowPlayingTests : IDisposable
         Task<bool> Type(string text) => Commands.TypedAsync(t.App, a, text);
         _open[0] = WindowTitles.Read("vlc", "my_holiday_with_eve.mkv - VLC media player")!;
         Assert.True(_open[0].IsFileName);
-        Assert.False(await Type("/np"));
-        Assert.StartsWith("The title of what plays is only the name of a file", t.App.Announcer.Last, StringComparison.Ordinal);
-        Assert.True(await Type("/np auto on"));
-        Assert.False(await Type("/np all"));
-        Assert.Equal("[]", Variables.Fill("[$np.track$np.title]", t.Network));
-        Assert.True(await Type("/np -me"));
-        Assert.EndsWith("my holiday with eve on YouTube", t.App.Announcer.Last, StringComparison.Ordinal);
-        Assert.DoesNotContain(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
-
-        // Another that plays too is told instead.
-        _open.Add(new("Song", "Spotify"));
-        Assert.True(await Type("/np"));
-        Assert.Contains("listening to Song", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
-        _open.RemoveAt(1);
-        Assert.True(await Type("/set standin.file_names on"));
         Assert.True(await Type("/np"));
         Assert.Contains("watching my holiday with eve", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
+        Assert.True(await Type("/np auto on"));
+        Assert.True(await Type("/np all"));
+        Assert.Contains("watching my holiday with eve", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
+        Assert.Equal("[]", Variables.Fill("[$np.track$np.title]", t.Network));
+        var before = server.Received.Count(l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+        Assert.True(await Type("/np -me"));
+        Assert.EndsWith("my holiday with eve on YouTube", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Equal(before, server.Received.Count(l => l.Contains("PRIVMSG", StringComparison.Ordinal)));
+
+        // Another that plays too is told by itself instead.
+        _open.Add(new("Song", "Spotify"));
+        await Type("/np list");
+        Assert.Equal("[Song]", Variables.Fill("[$np.title]", t.Network));
+        _open.RemoveAt(1);
+        Assert.True(await Type("/set standin.file_names on"));
+        await Type("/np list");
+        Assert.Equal("[my holiday with eve]", Variables.Fill("[$np.title]", t.Network));
     });
 
     [Theory]
