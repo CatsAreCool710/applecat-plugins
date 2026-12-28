@@ -110,6 +110,8 @@ public sealed class WindowsBrowserTests : IDisposable
         Assert.False(await Commands.TypedAsync(t.App, here, "/www brave link -me"));
         Assert.False(await Commands.TypedAsync(t.App, here, "/www opera"));
         Assert.Contains("Open are Firefox, Brave", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.False(await Commands.TypedAsync(t.App, here, "/www safari"));
+        Assert.Contains("safari isn't open. Open are Firefox, Brave", t.App.Announcer.Last, StringComparison.Ordinal);
         Assert.True(await Commands.TypedAsync(t.App, here, "/pages all -me"));
         Assert.EndsWith("is reading Cats, Song - YouTube and Mail", t.App.Announcer.Last, StringComparison.Ordinal);
         Assert.True(await Commands.TypedAsync(t.App, here, "/set standin.pages_most 1"));

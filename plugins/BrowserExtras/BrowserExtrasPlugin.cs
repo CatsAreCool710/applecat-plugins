@@ -183,8 +183,10 @@ public sealed class BrowserExtrasPlugin : IPlugin
         var pages = await RefreshAsync();
         if (browser.Length > 0 && !pages.Any(p => IsIn(p, browser)))
         {
-            return Answer(c, _isLate ? Late : pages.Count == 0 || browser.Equals("Safari", StringComparison.OrdinalIgnoreCase) ? await NothingAsync("No browser has a page open")
-                : $"{browser} isn't open. Open are {string.Join(", ", pages.Select(p => p.Browser).Distinct())}");
+            // Why another browser can't be read is no answer to this.
+            var usual = pages.Count == 0 ? "No browser has a page open" : $"{browser} isn't open. Open are {string.Join(", ", pages.Select(p => p.Browser).Distinct())}";
+            var why = _isLate ? Late : await NothingAsync(usual);
+            return Answer(c, _isLate || pages.Count == 0 || why.Contains(browser, StringComparison.OrdinalIgnoreCase) ? why : usual);
         }
 
         var page = Shown(pages, browser);

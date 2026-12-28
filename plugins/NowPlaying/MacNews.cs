@@ -43,6 +43,9 @@ internal sealed partial class MacNews : IDisposable
 
     /// <summary>The system calls this for as long as it listens, so it is kept.</summary>
     private readonly Heard _heard;
+
+    /// <summary>What the system knows this one by. Another plugin in the same program can listen too, and each ends only its own.</summary>
+    internal nint Observer { get; }
     private readonly nint _center;
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -58,14 +61,15 @@ internal sealed partial class MacNews : IDisposable
     {
         (_names, _heard) = (names, Hear);
         _center = CFNotificationCenterGetDistributedCenter();
+        Observer = Marshal.GetFunctionPointerForDelegate(_heard);
         foreach (var name in _names.Keys)
         {
             using var its = new MacPrograms.CoreText(name);
-            CFNotificationCenterAddObserver(_center, 1, Marshal.GetFunctionPointerForDelegate(_heard), its.Its, 0, AtOnce);
+            CFNotificationCenterAddObserver(_center, Observer, Observer, its.Its, 0, AtOnce);
         }
     }
 
-    public void Dispose() => CFNotificationCenterRemoveEveryObserver(_center, 1);
+    public void Dispose() => CFNotificationCenterRemoveEveryObserver(_center, Observer);
 
     private void Hear(nint center, nint observer, nint name, nint sender, nint about)
     {

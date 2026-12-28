@@ -46,6 +46,9 @@ public sealed class MacTests : IDisposable
 
         public string Loud { get; set; } = "";
 
+        /// <summary>What happens on the Mac right after a question was answered.</summary>
+        public Action<string>? After { get; set; }
+
         public IReadOnlyList<MacProgram> Running(IReadOnlyCollection<string> wanted) => [.. names.Where(wanted.Contains).Select((n, i) => new MacProgram(i + 1, n))];
 
         public IReadOnlyList<MacProgram> Heard(IReadOnlyList<MacProgram> of) => [.. of.Where(p => p.Name == Loud)];
@@ -67,7 +70,9 @@ public sealed class MacTests : IDisposable
         public object? Ask(MacProgram program, string what)
         {
             Assert.Equal(MacConsent.Given, ConsentOf(program, asks: false));
-            return Its.GetValueOrDefault($"{program.Name} {what}") ?? Its.GetValueOrDefault(what);
+            var answer = Its.GetValueOrDefault($"{program.Name} {what}") ?? Its.GetValueOrDefault(what);
+            After?.Invoke(what);
+            return answer;
         }
 
         public bool Tell(MacProgram program, string deed, string with = "")
@@ -246,6 +251,57 @@ public sealed class MacTests : IDisposable
         Assert.Equal("Cats at night", Assert.Single(new MacPages(programs).Playing()).Title);
     }
 
+    [Fact]
+    public void A_private_window_that_comes_to_the_front_meanwhile_is_not_read()
+    {
+        var programs = new Programs("Google Chrome");
+        void Order(params string[] modes)
+        {
+            programs.Its["mode/cwin:all"] = modes.ToList<object?>();
+            programs.Its["ID  /cwin:all"] = modes.Select(m => (object?)(m == "normal" ? "1" : "2")).ToList();
+            for (var at = 1; at <= modes.Length; at++)
+            {
+                var name = modes[at - 1] == "normal" ? "cats" : "secret";
+                (programs.Its[$"pnam/CrTb:all/cwin:{at}"], programs.Its[$"URL /CrTb:all/cwin:{at}"], programs.Its[$"acTI/cwin:{at}"]) = (new List<object?> { name }, new List<object?> { $"https://example.org/{name}" }, 1L);
+            }
+        }
+
+        // It happens once, so the second time counts.
+        Order("normal", "incognito");
+        programs.After = what =>
+        {
+            if (what == "mode/cwin:all")
+            {
+                programs.After = null;
+                Order("incognito", "normal");
+            }
+        };
+        Assert.Equal([new("", "", "Chrome", 0, true, false, true), new("cats", "https://example.org/cats", "Chrome", 1, true, false, false)], new MacPages(programs).All(takesSafari: false));
+
+        // It keeps happening, so only the browser is known.
+        var isBehind = false;
+        programs.After = what =>
+        {
+            if (what == "mode/cwin:all")
+            {
+                isBehind = !isBehind;
+                Order(isBehind ? ["normal", "incognito"] : ["incognito", "normal"]);
+            }
+        };
+        Assert.Equal([new("", "", "Chrome", 0, true, false, true)], new MacPages(programs).All(takesSafari: false));
+
+        // Another window took the place of the first one. Both are of the same kind, but the numbers can't be trusted.
+        programs.After = what =>
+        {
+            if (what.StartsWith("pnam", StringComparison.Ordinal))
+            {
+                programs.Its["ID  /cwin:all"] = new List<object?> { Guid.NewGuid().ToString(), "2" };
+            }
+        };
+        Order("normal", "incognito");
+        Assert.Equal([new("", "", "Chrome", 0, true, false, true)], new MacPages(programs).All(takesSafari: false));
+    }
+
     // ---- The computer.
 
     private MacComputer Mac(Dictionary<string, string> answers)
@@ -386,5 +442,16 @@ public sealed class MacTests : IDisposable
         Assert.True(programs.Heard([finder]).Count <= 1);
         using var news = new MacNews();
         Assert.Null(news.Last("Music"));
+    }
+
+    [Fact]
+    public void Each_listener_is_known_by_itself()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "Only a Mac has announcements.");
+
+        // Two plugins listen in one program, and what ends one of them goes by this. What is announced only comes to the main thread, which tests don't have.
+        using var one = new MacNews([]);
+        using var other = new MacNews([]);
+        Assert.NotEqual(one.Observer, other.Observer);
     }
 }

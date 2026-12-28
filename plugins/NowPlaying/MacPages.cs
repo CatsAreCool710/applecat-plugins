@@ -60,32 +60,53 @@ internal sealed partial class MacPages(IMacPrograms programs)
         var window = 0;
         foreach (var program in browsers.Where(b => programs.ConsentOf(b, asks: false) == MacConsent.Given))
         {
-            var isSafari = program.Name == Safari;
-            var (tab, address) = isSafari ? ("bTab", "pURL") : ("CrTb", "URL ");
-
-            // With one window, some answer with its value and not with a list of one.
-            var windows = programs.Ask(program, (isSafari ? "ID  " : "mode") + "/cwin:all") switch { List<object?> all => all, null => [], var one => [one] };
-            for (var at = 1; at <= windows.Count; at++, window++)
-            {
-                if (!isSafari && windows[at - 1] is not "normal")
-                {
-                    // It only counts, so that the browser is known to be open. Nothing more is asked.
-                    pages.Add(new("", "", NameOf(program.Name), window, IsShown: true, IsHeard: false, IsPrivate: true));
-                    continue;
-                }
-
-                var titles = Texts(programs.Ask(program, $"pnam/{tab}:all/cwin:{at}"));
-                var addresses = Texts(programs.Ask(program, $"{address}/{tab}:all/cwin:{at}"));
-                var shown = programs.Ask(program, isSafari ? $"pidx/cTab/cwin:{at}" : $"acTI/cwin:{at}") is long number ? number : 0;
-
-                // A tab can be opened or closed between the two questions, and then no address may go with another's title.
-                var fits = titles.Count == addresses.Count;
-                pages.AddRange(titles.Select((t, i) => new Page(t, fits ? addresses[i] : "", NameOf(program.Name), window, IsShown: i + 1 == shown, IsHeard: false, IsPrivate: false)));
-            }
+            // Those of a browser whose windows keep changing are left out this time. It only counts, so that it is known to be open.
+            var its = Read(program, window) ?? Read(program, window) ?? [Hidden(program, window)];
+            pages.AddRange(its);
+            window = its.Count == 0 ? window : its[^1].Window + 1;
         }
 
         return pages;
     }
+
+    private static Page Hidden(MacProgram program, int window) => new("", "", NameOf(program.Name), window, IsShown: true, IsHeard: false, IsPrivate: true);
+
+    /// <summary>
+    /// The tabs of one browser. The windows are asked for by their number from the front, and that changes when
+    /// one is opened, closed or brought to the front. Then a private one could be taken for another, so what
+    /// was read only counts when the windows are the same afterwards. Null when they aren't.
+    /// </summary>
+    /// <param name="window">The number of its first one here.</param>
+    private List<Page>? Read(MacProgram program, int window)
+    {
+        var isSafari = program.Name == Safari;
+        var (tab, address) = isSafari ? ("bTab", "pURL") : ("CrTb", "URL ");
+        var pages = new List<Page>();
+        var ids = All(program, "ID  ");
+        var windows = isSafari ? ids : All(program, "mode");
+        for (var at = 1; at <= windows.Count; at++, window++)
+        {
+            if (!isSafari && windows[at - 1] is not "normal")
+            {
+                // Nothing more is asked about it.
+                pages.Add(Hidden(program, window));
+                continue;
+            }
+
+            var titles = Texts(programs.Ask(program, $"pnam/{tab}:all/cwin:{at}"));
+            var addresses = Texts(programs.Ask(program, $"{address}/{tab}:all/cwin:{at}"));
+            var shown = programs.Ask(program, isSafari ? $"pidx/cTab/cwin:{at}" : $"acTI/cwin:{at}") is long number ? number : 0;
+
+            // A tab can be opened or closed between the two questions, and then no address may go with another's title.
+            var fits = titles.Count == addresses.Count;
+            pages.AddRange(titles.Select((t, i) => new Page(t, fits ? addresses[i] : "", NameOf(program.Name), window, IsShown: i + 1 == shown, IsHeard: false, IsPrivate: false)));
+        }
+
+        return (isSafari || All(program, "mode").SequenceEqual(windows)) && All(program, "ID  ").SequenceEqual(ids) ? pages : null;
+    }
+
+    /// <summary>Something of every window. With one window, some answer with its value and not with a list of one.</summary>
+    private List<object?> All(MacProgram program, string what) => programs.Ask(program, what + "/cwin:all") switch { List<object?> all => all, null => [], var one => [one] };
 
     private static List<string> Texts(object? answer) => answer switch
     {
