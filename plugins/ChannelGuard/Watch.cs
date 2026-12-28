@@ -21,6 +21,11 @@ namespace ChannelGuard;
 internal sealed record Limits(
     int FloodLines, TimeSpan FloodTime, int RepeatTimes, TimeSpan RepeatTime, int CapsPercent, int CapsLength, IReadOnlyList<string> Words);
 
+/// <summary>Someone who says something.</summary>
+/// <param name="Address">Their user name and host, when that is known.</param>
+/// <param name="IsAlone">Nobody else in the channel has their host.</param>
+internal sealed record Who(string Nick, string? Address = null, string? Account = null, bool IsAlone = false);
+
 /// <summary>Remembers what each person said lately in one channel, and tells when it breaks a rule.</summary>
 internal sealed class Watch(TimeProvider clock)
 {
@@ -29,10 +34,20 @@ internal sealed class Watch(TimeProvider clock)
 
     private const int Most = 1000;
 
-    private readonly Dictionary<string, Record> _people = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>So much of one person is enough for the highest number that a setting can have.</summary>
+    private const int MostLines = 100;
+
+    private readonly List<Record> _people = [];
+    private DateTimeOffset _sweptAt;
 
     private sealed class Record
     {
+        public string Nick { get; set; } = "";
+
+        public string? Address { get; set; }
+
+        public string? Account { get; set; }
+
         public List<(DateTimeOffset At, string Text)> Lines { get; } = [];
 
         public DateTimeOffset Last { get; set; }
@@ -43,18 +58,33 @@ internal sealed class Watch(TimeProvider clock)
     }
 
     /// <summary>Takes in what someone said. Returns what is wrong with it, or null.</summary>
-    public string? See(string who, string text, Limits limits)
+    public string? See(Who who, string text, Limits limits)
     {
         var now = clock.GetUtcNow();
         var record = Of(who, now);
-        var longest = limits.FloodTime > limits.RepeatTime ? limits.FloodTime : limits.RepeatTime;
-        record.Lines.RemoveAll(l => now - l.At > longest);
+
+        // Only what a rule needs is kept, and only for as long.
+        var (flood, repeat) = (limits.FloodLines > 0 ? limits.FloodTime : TimeSpan.Zero, limits.RepeatTimes > 0 ? limits.RepeatTime : TimeSpan.Zero);
+        var longest = flood > repeat ? flood : repeat;
+        bool IsOld(DateTimeOffset at) => longest == TimeSpan.Zero || now - at > longest;
+        if (now - _sweptAt > TimeSpan.FromMinutes(1))
+        {
+            _sweptAt = now;
+            _people.ForEach(p => p.Lines.RemoveAll(l => IsOld(l.At)));
+            _people.RemoveAll(p => p != record && p.Lines.Count == 0 && p.Offended is null);
+        }
+
+        record.Lines.RemoveAll(l => IsOld(l.At));
         if (now - record.Offended < Grace)
         {
             return null;
         }
 
-        record.Lines.Add((now, text.Trim()));
+        if (longest > TimeSpan.Zero)
+        {
+            record.Lines.Add((now, limits.RepeatTimes > 0 ? text.Trim() : ""));
+            record.Lines.RemoveRange(0, Math.Max(0, record.Lines.Count - MostLines));
+        }
 
         var reason = limits.FloodLines > 0 && record.Lines.Count(l => now - l.At <= limits.FloodTime) >= limits.FloodLines ? "Too many messages at once"
             : limits.RepeatTimes > 0 && record.Lines.Count(l => now - l.At <= limits.RepeatTime && l.Text.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase)) >= limits.RepeatTimes
@@ -71,7 +101,7 @@ internal sealed class Watch(TimeProvider clock)
     }
 
     /// <summary>Counts an offence. Returns which one it is: 1 for the first, or when the last is long ago.</summary>
-    public int Offend(string who, TimeSpan forget)
+    public int Offend(Who who, TimeSpan forget)
     {
         var now = clock.GetUtcNow();
         var record = Of(who, now);
@@ -80,24 +110,44 @@ internal sealed class Watch(TimeProvider clock)
         return record.Offences;
     }
 
-    private Record Of(string who, DateTimeOffset now)
+    /// <summary>The same person has another nick now.</summary>
+    public void Rename(string nick, string now)
     {
-        if (!_people.TryGetValue(who, out var record))
+        foreach (var record in _people.Where(p => p.Nick.Equals(nick, StringComparison.OrdinalIgnoreCase)))
+        {
+            record.Nick = now;
+        }
+    }
+
+    /// <summary>How many people and lines it remembers.</summary>
+    internal (int People, int Lines) Size => (_people.Count, _people.Sum(p => p.Lines.Count));
+
+    private Record Of(Who who, DateTimeOffset now)
+    {
+        if (_people.Find(p => Is(p, who)) is not { } record)
         {
             if (_people.Count >= Most)
             {
-                foreach (var old in _people.OrderBy(p => p.Value.Last).Take(Most / 4).Select(p => p.Key).ToList())
-                {
-                    _people.Remove(old);
-                }
+                var old = _people.OrderBy(p => p.Last).Take(Most / 4).ToHashSet();
+                _people.RemoveAll(old.Contains);
             }
 
-            _people[who] = record = new Record();
+            _people.Add(record = new Record());
         }
 
-        record.Last = now;
+        (record.Nick, record.Address, record.Last) = (who.Nick, who.Address ?? record.Address, now);
+        record.Account = string.IsNullOrEmpty(who.Account) ? record.Account : who.Account;
         return record;
     }
+
+    /// <summary>
+    /// Someone is known by their account, wherever they are. Without one it is their address, and their nick
+    /// too when others share that. Someone with another account is never the same person.
+    /// </summary>
+    private static bool Is(Record it, Who who) =>
+        !string.IsNullOrEmpty(who.Account) && it.Account is not null ? it.Account.Equals(who.Account, StringComparison.OrdinalIgnoreCase)
+        : who.Address is null || it.Address is null ? it.Nick.Equals(who.Nick, StringComparison.OrdinalIgnoreCase)
+        : it.Address.Equals(who.Address, StringComparison.OrdinalIgnoreCase) && (who.IsAlone || it.Nick.Equals(who.Nick, StringComparison.OrdinalIgnoreCase));
 
     private static bool IsShouting(string text, Limits limits)
     {

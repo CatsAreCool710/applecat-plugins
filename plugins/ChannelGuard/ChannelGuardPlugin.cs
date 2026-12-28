@@ -17,6 +17,7 @@
 
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using AppleCat.Core;
 using AppleCat.Core.Extensions;
@@ -42,6 +43,11 @@ public sealed class ChannelGuardPlugin : IPlugin
     /// <summary>A quarrel about the modes that is longer ago than this doesn't count any more.</summary>
     private static readonly TimeSpan _quarrelsFade = TimeSpan.FromHours(1);
 
+    /// <summary>Not every server says when someone logs out, so what it told is only good for a moment.</summary>
+    private static readonly TimeSpan _knownFor = TimeSpan.FromMinutes(1);
+
+    private const string KeyIsSecret = "The key of a channel is a secret, and can't be kept here";
+
     private static readonly string[] Actions = ["warn", "kick", "ban", "nothing"];
 
     private readonly ExtensionSetting _protect = Switch("protect", "Protect this channel from floods, repeats, capitals and unwanted words");
@@ -50,20 +56,40 @@ public sealed class ChannelGuardPlugin : IPlugin
     private readonly ExtensionSetting _voices = new("voices", "Give voice to these accounts or masks, one per line (* alone is everyone who joins)") { Kind = ExtensionSettingKind.Lines, WhyNot = People.WhyNotVoice };
     private readonly ExtensionSetting _lock = new("mode_lock", "Modes to keep as they are, such as +nt-s (blank for none)") { WhyNot = WhyNotLock };
     private readonly ExtensionSetting _clones = Switch("clone_notice", "Tell me when several people here have the same address");
-    private readonly Dictionary<Conversation, Watch> _watches = [];
-    private readonly Dictionary<Conversation, List<DateTimeOffset>> _locked = [];
 
-    /// <summary>Channels whose modes were changed back again and again: how often, and when it was last. After the second time it gives up.</summary>
-    private readonly Dictionary<Conversation, (int Count, DateTimeOffset At)> _fights = [];
+    /// <summary>What was seen in a channel. It goes together with the conversation.</summary>
+    private readonly ConditionalWeakTable<Conversation, Seen> _seen = [];
 
-    /// <summary>Who is looked at in a moment, and whether they just joined. An empty nick is everyone.</summary>
-    private readonly Dictionary<Conversation, Dictionary<string, bool>> _waiting = [];
+    /// <summary>Who was looked up on a network, by nick.</summary>
+    private readonly ConditionalWeakTable<ChatNetwork, Dictionary<string, Stay>> _stays = [];
 
-    /// <summary>Whose op or voice was taken since they joined. Someone wanted that, so it stays so.</summary>
-    private readonly Dictionary<Conversation, HashSet<string>> _taken = [];
+    /// <summary>The look-ups on their way, and whom they are about.</summary>
+    private readonly Dictionary<(ChatNetwork Network, string Nick), (Stay Whom, Task<UserInfo?> Answer)> _asked = [];
+    private bool _isOver;
 
-    /// <summary>What the server just told of people who were put on a list, for looking at them next.</summary>
-    private readonly Dictionary<Conversation, Dictionary<string, UserInfo>> _known = [];
+    private sealed class Seen
+    {
+        public Watch? Watch { get; set; }
+
+        /// <summary>When its modes were put back lately.</summary>
+        public List<DateTimeOffset> Locked { get; } = [];
+
+        /// <summary>Its modes were changed back again and again: how often, and when it was last. After the second time it gives up.</summary>
+        public (int Count, DateTimeOffset At) Fight { get; set; }
+
+        /// <summary>Who is looked at in a moment, and whether they just joined. An empty nick is everyone.</summary>
+        public Dictionary<string, bool>? Waiting { get; set; }
+
+        /// <summary>Whose op or voice was taken since they joined. Someone wanted that, so it stays so.</summary>
+        public HashSet<string>? Taken { get; set; }
+    }
+
+    /// <summary>Someone who has a nick now. Whoever joins, leaves, or logs in or out begins a new one, and what the server said of them before doesn't count any more.</summary>
+    private sealed class Stay
+    {
+        /// <summary>What the server told when it was asked, and when.</summary>
+        public (UserInfo User, DateTimeOffset At)? Known { get; set; }
+    }
     private Extension _applecat = null!;
     private Func<string, int> _number = static _ => 0;
     private Func<string, string> _text = static _ => "";
@@ -73,6 +99,7 @@ public sealed class ChannelGuardPlugin : IPlugin
         ArgumentNullException.ThrowIfNull(applecat);
         _applecat = applecat;
         applecat.Title = "Channel guard";
+        applecat.OnUnload(() => _isOver = true);
         var read = new Dictionary<string, Func<string>>();
         _number = name => int.Parse(read[name](), CultureInfo.InvariantCulture);
         _text = name => read[name]();
@@ -112,6 +139,7 @@ public sealed class ChannelGuardPlugin : IPlugin
             if (!e.IsHistory && network.Find(e.Channel) is { } channel)
             {
                 Forget(channel, e.IsSelf ? null : e.User.Nick);
+                Renew(network, e.IsSelf ? null : e.User.Nick);
                 if (!e.IsSelf)
                 {
                     Later(channel, e.User.Nick, isNew: !e.IsNetjoin);
@@ -120,17 +148,43 @@ public sealed class ChannelGuardPlugin : IPlugin
 
             return e;
         });
+        applecat.OnEvent<PartedEvent>((network, e) =>
+        {
+            Renew(network, e.IsHistory ? "" : e.User.Nick);
+            return e;
+        });
+        applecat.OnEvent<KickedEvent>((network, e) =>
+        {
+            Renew(network, e.IsHistory ? "" : e.Nick);
+            return e;
+        });
+        applecat.OnEvent<QuitEvent>((network, e) =>
+        {
+            Renew(network, e.IsHistory ? "" : e.User.Nick);
+            return e;
+        });
         applecat.OnEvent<NickChangedEvent>((network, e) =>
         {
+            if (!e.IsHistory && _stays.TryGetValue(network, out var stays))
+            {
+                stays.Remove(e.NewNick);
+                if (stays.Remove(e.OldNick, out var stay))
+                {
+                    stays[e.NewNick] = stay;
+                }
+            }
+
             foreach (var channel in e.IsHistory ? [] : e.Channels.Select(network.Find).OfType<Conversation>())
             {
+                var seen = SeenIn(channel);
+                seen.Watch?.Rename(e.OldNick, e.NewNick);
                 var isNew = false;
-                if (_waiting.TryGetValue(channel, out var waiting) && waiting.Remove(e.OldNick, out isNew))
+                if (seen.Waiting is { } waiting && waiting.Remove(e.OldNick, out isNew))
                 {
                     waiting[e.NewNick] = isNew;
                 }
 
-                if (_taken.TryGetValue(channel, out var taken))
+                if (seen.Taken is { } taken)
                 {
                     foreach (var mode in "ov".Where(m => taken.Remove(m + e.OldNick)))
                     {
@@ -145,6 +199,11 @@ public sealed class ChannelGuardPlugin : IPlugin
         });
         applecat.OnEvent<UserChangedEvent>((network, e) =>
         {
+            if (!e.IsHistory && ((!e.IsLookedUp && e.After.Account != e.Before.Account) || (e.Before.Host is not null && e.After.Host != e.Before.Host)))
+            {
+                Renew(network, e.After.Nick);
+            }
+
             // They logged in, or have another address now.
             if (!e.IsHistory && ((e.After.Account is { Length: > 0 } && e.After.Account != e.Before.Account) || e.After.Host != e.Before.Host || e.After.User != e.Before.User))
             {
@@ -199,8 +258,104 @@ public sealed class ChannelGuardPlugin : IPlugin
             {
                 KeepAnew(where);
             }
+            else if (where is not null && name == "protect" && _applecat.Read(_protect, where) != "on")
+            {
+                SeenIn(where).Watch = null;
+            }
         });
+        DropKeys();
         AddCommands();
+    }
+
+    /// <summary>
+    /// Versions before 1.1 kept a mode lock with the key of the channel in it. AppleCat doesn't read such
+    /// a one any more, but it would stay in the settings, and in every copy of them.
+    /// </summary>
+    private void DropKeys()
+    {
+        var full = $"{_applecat.Name}.{_lock.Name}";
+        var channels = new List<string>();
+        foreach (var network in _applecat.App.Settings.Networks)
+        {
+            foreach (var where in network.Conversations.Where(c => c.Added.TryGetValue(full, out var modes) && WhyNotLock(modes) == KeyIsSecret))
+            {
+                // A new list, because another thread may be reading the old one.
+                where.Added = where.Added.Where(a => a.Key != full).ToDictionary();
+                channels.Add($"{where.Name} on {network.Name}");
+            }
+        }
+
+        if (channels.Count > 0)
+        {
+            _applecat.App.SaveSoon();
+            After(5, () =>
+            {
+                var text = $"The modes of {Join(channels)} aren't kept any more, because the channel's key was saved with them. It is deleted from the settings now, but older backups of them can still have it. Set the other modes again with /modelock";
+                if (_applecat.App.Networks.FirstOrDefault() is { } network)
+                {
+                    network.Print(network.Server, LineKind.Info, Levels.ClientCrap, text);
+                }
+
+                _applecat.App.Announcer.Hint(text);
+            });
+        }
+    }
+
+    private Seen SeenIn(Conversation channel) => _seen.GetValue(channel, static _ => new());
+
+    /// <summary>Someone else may have the nick now, or the same person another account. With null it is so for everyone there.</summary>
+    private void Renew(ChatNetwork network, string? nick)
+    {
+        if (nick is null)
+        {
+            _stays.Remove(network);
+        }
+        else if (_stays.TryGetValue(network, out var stays))
+        {
+            stays.Remove(nick);
+        }
+    }
+
+    private Stay StayOf(ChatNetwork network, string nick)
+    {
+        var stays = _stays.GetValue(network, static n => new(n.Names));
+        return stays.TryGetValue(nick, out var stay) ? stay : stays[nick] = new();
+    }
+
+    /// <summary>What the server told of someone when it was asked, however long ago that is.</summary>
+    private (UserInfo User, DateTimeOffset At)? KnownOf(ChatNetwork network, string nick) =>
+        _stays.TryGetValue(network, out var stays) && stays.TryGetValue(nick, out var stay) ? stay.Known : null;
+
+    /// <summary>Asks the server who someone is. An answer about who had the nick before, or was logged in to another account then, doesn't count.</summary>
+    private async Task<UserInfo?> LookUpAsync(ChatNetwork network, string nick)
+    {
+        for (var i = 0; i < 3 && !_isOver; i++)
+        {
+            var stay = StayOf(network, nick);
+            var key = (network, nick.ToUpperInvariant());
+            var (whom, answer) = _asked.TryGetValue(key, out var asked) ? asked : _asked[key] = (stay, network.LookUpAsync(nick));
+            var user = await answer;
+            if (_asked.TryGetValue(key, out var last) && last.Answer == answer)
+            {
+                _asked.Remove(key);
+            }
+
+            if (whom == stay && StayOf(network, nick) == stay)
+            {
+                stay.Known = user is null ? null : (user, _applecat.App.Clock.GetUtcNow());
+                return user;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Who someone in a channel is. What the server says of them by itself counts more than what it said when it was asked.</summary>
+    private UserInfo WhoIs(Conversation channel, Person person)
+    {
+        var user = person.Member.User;
+        return string.IsNullOrEmpty(user.Account) && KnownOf(channel.Network, person.Nick) is { } known
+            && _applecat.App.Clock.GetUtcNow() - known.At <= _knownFor && (user.Host is null || known.User.Host == user.Host) ? known.User : user;
     }
 
     private static ExtensionSetting Switch(string name, string label) => new(name, label, "off") { Kind = ExtensionSettingKind.Switch };
@@ -236,17 +391,13 @@ public sealed class ChannelGuardPlugin : IPlugin
 
     private void Judge(Conversation channel, MessageEvent e, ChannelMember? member)
     {
-        if (!_watches.TryGetValue(channel, out var watch))
-        {
-            _watches[channel] = watch = new Watch(_applecat.App.Clock);
-        }
-
+        var watch = SeenIn(channel).Watch ??= new Watch(_applecat.App.Clock);
         var nick = e.Sender.Name;
         var host = e.Sender.Host ?? member?.User.Host;
-        var who = host is null ? nick : $"{e.Sender.User ?? member?.User.User}@{host}";
 
         // Several people can come from one address, and answer only for themselves. Someone alone there can't start over with a new nick.
-        who = channel.People.Count(p => host is not null && string.Equals(p.Member.User.Host, host, StringComparison.OrdinalIgnoreCase)) > 1 ? $"{nick.ToUpperInvariant()}!{who}" : who;
+        var who = new Who(nick, host is null ? null : $"{e.Sender.User ?? member?.User.User}@{host}", member?.User.Account,
+            host is not null && channel.People.Count(p => string.Equals(p.Member.User.Host, host, StringComparison.OrdinalIgnoreCase)) <= 1);
         var limits = new Limits(
             _number("flood_lines"), TimeSpan.FromSeconds(_number("flood_seconds")), _number("repeat_times"), TimeSpan.FromSeconds(_number("repeat_seconds")),
             _number("caps_percent"), _number("caps_letters"),
@@ -285,16 +436,16 @@ public sealed class ChannelGuardPlugin : IPlugin
 
     // ---- Op and voice.
 
-    private HashSet<string> TakenIn(Conversation channel) => _taken.TryGetValue(channel, out var taken) ? taken : _taken[channel] = new HashSet<string>(channel.Network.Names);
+    private HashSet<string> TakenIn(Conversation channel) => SeenIn(channel).Taken ??= new HashSet<string>(channel.Network.Names);
 
     /// <summary>They are here anew, or everyone is looked at anew.</summary>
     private void Forget(Conversation channel, string? nick)
     {
         if (nick is null)
         {
-            _taken.Remove(channel);
+            SeenIn(channel).Taken = null;
         }
-        else if (_taken.TryGetValue(channel, out var taken))
+        else if (SeenIn(channel).Taken is { } taken)
         {
             taken.Remove('o' + nick);
             taken.Remove('v' + nick);
@@ -314,16 +465,19 @@ public sealed class ChannelGuardPlugin : IPlugin
             return;
         }
 
-        if (_waiting.TryGetValue(channel, out var waiting))
+        var seen = SeenIn(channel);
+        if (seen.Waiting is { } waiting)
         {
             waiting[nick] = isNew || waiting.GetValueOrDefault(nick);
             return;
         }
 
-        _waiting[channel] = new Dictionary<string, bool>(channel.Network.Names) { [nick] = isNew };
+        seen.Waiting = new Dictionary<string, bool>(channel.Network.Names) { [nick] = isNew };
         After(RandomNumberGenerator.GetInt32(1, 4), () =>
         {
-            if (_waiting.Remove(channel, out var who) && channel.IsIn)
+            var who = seen.Waiting;
+            seen.Waiting = null;
+            if (who is not null && channel.IsIn)
             {
                 _ = GreetAsync(channel, who);
                 TellClones(channel, who);
@@ -356,7 +510,7 @@ public sealed class ChannelGuardPlugin : IPlugin
         }
 
         var network = channel.Network;
-        var found = _known.Remove(channel, out var told) ? told : new Dictionary<string, UserInfo>(network.Names);
+        var joined = who.Where(w => w.Value).ToDictionary(w => w.Key, w => StayOf(network, w.Key), network.Names);
         var (opsThen, voicesThen) = (_applecat.Read(_ops, channel), _applecat.Read(_voices, channel));
         var accounts = People.Accounts($"{opsThen}\n{voicesThen}");
         var others = new Dictionary<string, bool>(network.Names);
@@ -364,63 +518,62 @@ public sealed class ChannelGuardPlugin : IPlugin
         {
             // Not every server says who is logged in when they join, and nobody says it of those who
             // were there first. Of many, only those are asked about who look like someone listed.
-            var unknown = channel.People.Where(p => IsMeant(p.Nick) && p.Status.Length == 0 && string.IsNullOrEmpty(p.Member.User.Account) && !found.ContainsKey(p.Nick) && !network.Names.Equals(p.Nick, network.Nick)
-                    && (accounts.Contains(p.Nick) || (who.GetValueOrDefault(p.Nick) && !network.Capabilities.Contains("extended-join"))))
+            var unknown = channel.People.Where(p => IsMeant(p.Nick) && p.Status.Length == 0 && string.IsNullOrEmpty(WhoIs(channel, p).Account) && !network.Names.Equals(p.Nick, network.Nick)
+                    && (accounts.Contains(p.Nick) || accounts.Contains(KnownOf(network, p.Nick)?.User.Account ?? "") || (who.GetValueOrDefault(p.Nick) && !network.Capabilities.Contains("extended-join"))))
                 .Select(p => p.Nick).ToList();
             foreach (var nick in unknown.Skip(MostLookUps))
             {
                 others[nick] = who.GetValueOrDefault(nick);
             }
 
-            foreach (var user in (await Task.WhenAll(unknown.Take(MostLookUps).Select(network.LookUpAsync))).OfType<UserInfo>())
-            {
-                found[user.Nick] = user;
-            }
+            await Task.WhenAll(unknown.Take(MostLookUps).Select(n => LookUpAsync(network, n)));
         }
 
-        if (!channel.IsIn || !channel.IsOperator)
+        // All of it is looked at again before each line, since the lists, the modes and the people can
+        // change while one is sent. Whoever was put on a list meanwhile is looked at by itself.
+        var done = new HashSet<string>(network.Names);
+        while (!_isOver && channel.IsIn && channel.IsOperator && Next() is { Count: > 0 } some)
         {
-            return;
-        }
-
-        // The lists may be others by now. Whoever was added meanwhile is looked at by itself.
-        var (ops, voices) = (_applecat.Read(_ops, channel), _applecat.Read(_voices, channel));
-        var own = channel.FindPerson(network.Nick)?.Status ?? "";
-        var taken = TakenIn(channel);
-        var mapping = network.Rules.CaseMapping;
-        var given = new List<(char Mode, string Nick)>();
-        foreach (var person in channel.People.Where(p => IsMeant(p.Nick) && !network.Names.Equals(p.Nick, network.Nick)))
-        {
-            // Someone else may have the nick by now.
-            var user = person.Member.User;
-            if (found.TryGetValue(person.Nick, out var known) && (user.Host is null || known.Host == user.Host))
-            {
-                user = known;
-            }
-
-            if (!person.Status.AsSpan().ContainsAny("~&!@") && own.AsSpan().ContainsAny("~&!@") && !taken.Contains('o' + person.Nick) && People.Has(opsThen, user, mapping) && People.Has(ops, user, mapping))
-            {
-                given.Add(('o', person.Nick));
-            }
-            else if (person.Status.Length == 0 && !taken.Contains('v' + person.Nick)
-                && ((People.Has(voicesThen, user, mapping) && People.Has(voices, user, mapping))
-                    || (who.GetValueOrDefault(person.Nick) && People.HasEveryone(voicesThen) && People.HasEveryone(voices))))
-            {
-                given.Add(('v', person.Nick));
-            }
-        }
-
-        foreach (var some in given.Chunk(Math.Clamp(network.Rules.ModesPerLine, 1, 12)))
-        {
+            done.UnionWith(some.Select(s => s.Nick));
             await network.SendAsync("MODE", [channel.Name, "+" + string.Concat(some.Select(s => s.Mode)), .. some.Select(s => s.Nick)]);
         }
 
-        if (others.Count > 0)
+        if (others.Count > 0 && !_isOver)
         {
             After(2, () => _ = GreetAsync(channel, others));
         }
 
         bool IsMeant(string nick) => who.ContainsKey("") || who.ContainsKey(nick);
+
+        List<(char Mode, string Nick)> Next()
+        {
+            var (ops, voices) = (_applecat.Read(_ops, channel), _applecat.Read(_voices, channel));
+            var mayOp = (channel.FindPerson(network.Nick)?.Status ?? "").AsSpan().ContainsAny("~&!@");
+            var taken = TakenIn(channel);
+            var mapping = network.Rules.CaseMapping;
+            var given = new List<(char Mode, string Nick)>();
+            foreach (var person in channel.People.Where(p => IsMeant(p.Nick) && !done.Contains(p.Nick) && !network.Names.Equals(p.Nick, network.Nick)))
+            {
+                var user = WhoIs(channel, person);
+                if (!person.Status.AsSpan().ContainsAny("~&!@") && mayOp && !taken.Contains('o' + person.Nick) && People.Has(opsThen, user, mapping) && People.Has(ops, user, mapping))
+                {
+                    given.Add(('o', person.Nick));
+                }
+                else if (person.Status.Length == 0 && !taken.Contains('v' + person.Nick)
+                    && ((People.Has(voicesThen, user, mapping) && People.Has(voices, user, mapping))
+                        || (joined.TryGetValue(person.Nick, out var stay) && stay == StayOf(network, person.Nick) && People.HasEveryone(voicesThen) && People.HasEveryone(voices))))
+                {
+                    given.Add(('v', person.Nick));
+                }
+
+                if (given.Count == Math.Clamp(network.Rules.ModesPerLine, 1, 12))
+                {
+                    break;
+                }
+            }
+
+            return given;
+        }
     }
 
     // ---- Modes.
@@ -454,7 +607,7 @@ public sealed class ChannelGuardPlugin : IPlugin
             if (isAdded && sign == 'k')
             {
                 // It would be saved with the settings, and be in every copy of them.
-                return "The key of a channel is a secret, and can't be kept here";
+                return KeyIsSecret;
             }
 
             isAdded = sign == '+' || (sign != '-' && isAdded);
@@ -467,26 +620,18 @@ public sealed class ChannelGuardPlugin : IPlugin
     /// <summary>The user wants it, whatever happened before.</summary>
     private void KeepAnew(Conversation channel)
     {
-        _locked.Remove(channel);
-        _fights.Remove(channel);
+        SeenIn(channel).Locked.Clear();
+        SeenIn(channel).Fight = default;
         After(1, () => Keep(channel));
     }
 
-    private bool HasGivenUp(Conversation channel) => _fights.GetValueOrDefault(channel).Count > 1;
+    private bool HasGivenUp(Conversation channel) => SeenIn(channel).Fight.Count > 1;
 
     /// <summary>Puts back what differs from the modes that the user wants kept.</summary>
     private void Keep(Conversation? channel)
     {
         if (channel is null || !IsChannel(channel) || !channel.IsIn || !channel.IsOperator || HasGivenUp(channel) || _applecat.Read(_lock, channel).Trim() is not { Length: > 0 } wanted)
         {
-            return;
-        }
-
-        if (WhyNotLock(wanted) is { } wrong)
-        {
-            // From a version that took a key.
-            Tell(channel, $"The modes of {channel.Name} aren't kept any more. {wrong}. Set the others again with /modelock");
-            _applecat.Change(_lock, channel, "");
             return;
         }
 
@@ -509,14 +654,15 @@ public sealed class ChannelGuardPlugin : IPlugin
 
         // Another program may want it otherwise, and the two would go on forever.
         var now = _applecat.App.Clock.GetUtcNow();
-        var times = _locked.TryGetValue(channel, out var known) ? known : _locked[channel] = [];
+        var seen = SeenIn(channel);
+        var times = seen.Locked;
         times.RemoveAll(t => now - t > TimeSpan.FromMinutes(1));
         if (times.Count >= MostLocksPerMinute)
         {
             if (times.Count == MostLocksPerMinute)
             {
                 times.Add(now);
-                _fights[channel] = (_fights.TryGetValue(channel, out var last) && now - last.At < _quarrelsFade ? last.Count + 1 : 1, now);
+                seen.Fight = (seen.Fight.Count > 0 && now - seen.Fight.At < _quarrelsFade ? seen.Fight.Count + 1 : 1, now);
                 if (HasGivenUp(channel))
                 {
                     Tell(channel, $"Someone keeps changing the modes back, so {wanted} isn't kept any more. Type /modelock {wanted} to go on");
@@ -604,9 +750,9 @@ public sealed class ChannelGuardPlugin : IPlugin
         _applecat.AddAction(new ExtensionAction("protect", "Protect this channel", t => _ = Toggle(t.Conversation, _protect)) { Place = ActionPlace.Conversation, Group = "Channel guard", IsFor = IsForChannel, IsOn = t => IsOn(t, _protect) });
         _applecat.AddAction(new ExtensionAction("clone_notice", "Tell me about clones", t => _ = Toggle(t.Conversation, _clones)) { Place = ActionPlace.Conversation, Group = "Channel guard", IsFor = IsForChannel, IsOn = t => IsOn(t, _clones) });
         _applecat.AddAction(new ExtensionAction("clones", "Find clones", t => _ = Commands.DoAsync(_applecat.App, t.Conversation!, "/clones")) { Place = ActionPlace.Conversation, Group = "Channel guard", IsFor = IsForChannel });
-        foreach (var (name, title, setting) in new[] { ("auto_op", "Always give op here", _ops), ("auto_voice", "Always give voice here", _voices) })
+        foreach (var (name, title, setting, command) in new[] { ("auto_op", "Always give op here", _ops, "autoop"), ("auto_voice", "Always give voice here", _voices, "autovoice") })
         {
-            _applecat.AddAction(new ExtensionAction(name, title, t => _ = ChangeListAsync(t.Conversation!, setting, t.Nick, adds: !IsListed(t, setting)))
+            _applecat.AddAction(new ExtensionAction(name, title, t => _ = ChangeListAsync(t.Conversation!, setting, t.Nick, adds: !IsListed(t, setting), command, isPerson: true))
             {
                 Place = ActionPlace.Nick,
                 Group = "Channel guard",
@@ -667,7 +813,7 @@ public sealed class ChannelGuardPlugin : IPlugin
 
             if (words is [var verb, var who] && verb.ToUpperInvariant() is "ADD" or "REMOVE")
             {
-                return ChangeListAsync(c.Conversation, setting, who, verb.Equals("add", StringComparison.OrdinalIgnoreCase));
+                return ChangeListAsync(c.Conversation, setting, who, verb.Equals("add", StringComparison.OrdinalIgnoreCase), command);
             }
 
             var listed = People.Read(_applecat.Read(setting, c.Conversation));
@@ -678,17 +824,18 @@ public sealed class ChannelGuardPlugin : IPlugin
         (where, words) => words.Count == 1 ? ["add", "remove"] : words.Count > 2 ? null
             : words[1].Equals("remove", StringComparison.OrdinalIgnoreCase) ? People.Read(_applecat.Read(setting, where)) : where.People.Select(p => p.Nick));
 
-    private async Task<bool> ChangeListAsync(Conversation channel, ExtensionSetting setting, string who, bool adds)
+    /// <param name="isPerson">It is about someone in the channel, and never about an entry that is written like their nick.</param>
+    private async Task<bool> ChangeListAsync(Conversation channel, ExtensionSetting setting, string who, bool adds, string command, bool isPerson = false)
     {
         var isMask = who.AsSpan().ContainsAny("!@*?");
         var user = channel.FindPerson(who)?.Member.User;
         if (adds && !isMask && string.IsNullOrEmpty(user?.Account))
         {
             // Not known isn't the same as not logged in.
-            if (await channel.Network.LookUpAsync(who) is { } now)
+            user = await LookUpAsync(channel.Network, who) ?? channel.FindPerson(who)?.Member.User;
+            if (_isOver)
             {
-                user = now;
-                (_known.TryGetValue(channel, out var known) ? known : _known[channel] = new Dictionary<string, UserInfo>(channel.Network.Names))[now.Nick] = now;
+                return false;
             }
         }
 
@@ -696,16 +843,17 @@ public sealed class ChannelGuardPlugin : IPlugin
         string entry, answer;
         if (!adds)
         {
-            // Every entry that fits them, or the menu would still say that they are listed.
-            var gone = listed.Where(l => l.Equals(who, StringComparison.OrdinalIgnoreCase) || (user is not null && People.Has(l, user, channel.Network.Rules.CaseMapping))).ToList();
-            listed.RemoveAll(gone.Contains);
-            if (gone.Count == 0)
+            // What is written there itself comes first. A nick can be the account of someone else.
+            var gone = isPerson ? null : listed.Find(l => l.Equals(who, StringComparison.OrdinalIgnoreCase));
+            var fitting = listed.Where(l => l != gone && user is not null && People.Has(l, user, channel.Network.Rules.CaseMapping)).ToList();
+            if (gone is null && fitting is not [_])
             {
-                _applecat.App.Announcer.Answer($"{who} isn't on the list");
+                _applecat.App.Announcer.Answer(fitting.Count == 0 ? $"{who} isn't on the list" : $"{who} is on the list more than once: {Join(fitting)}. Say which one, such as /{command} remove {fitting[0]}");
                 return false;
             }
 
-            answer = $"Removed {Join(gone)}";
+            answer = gone is not null && fitting.Count > 0 ? $"Removed {gone}. Whoever is {who} here now is still listed as {Join(fitting)}" : $"Removed {gone ?? fitting[0]}";
+            listed.Remove(gone ?? fitting[0]);
         }
         else
         {

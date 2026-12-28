@@ -42,16 +42,16 @@ public sealed class ChannelGuardTests
         for (var i = 0; i < 30; i++)
         {
             clock.Advance(TimeSpan.FromSeconds(2));
-            Assert.Null(watch.See("ann", $"message {i}", Usual));
+            Assert.Null(watch.See(new("ann"), $"message {i}", Usual));
         }
 
-        Assert.Equal([null, null, null, null, null, "Too many messages at once"], Enumerable.Range(0, 6).Select(i => watch.See("bob", $"line {i}", Usual)));
-        Assert.Null(watch.See("eve", "Buy this", Usual));
+        Assert.Equal([null, null, null, null, null, "Too many messages at once"], Enumerable.Range(0, 6).Select(i => watch.See(new("bob"), $"line {i}", Usual)));
+        Assert.Null(watch.See(new("eve"), "Buy this", Usual));
         clock.Advance(TimeSpan.FromSeconds(20));
-        Assert.Null(watch.See("eve", "buy this ", Usual));
+        Assert.Null(watch.See(new("eve"), "buy this ", Usual));
         clock.Advance(TimeSpan.FromSeconds(20));
-        Assert.Equal("Saying the same again and again", watch.See("eve", "BUY THIS", Usual));
-        Assert.All(Enumerable.Range(0, 50), _ => Assert.Null(watch.See("dan", "same", Usual with { FloodLines = 0, RepeatTimes = 0 })));
+        Assert.Equal("Saying the same again and again", watch.See(new("eve"), "BUY THIS", Usual));
+        Assert.All(Enumerable.Range(0, 50), _ => Assert.Null(watch.See(new("dan"), "same", Usual with { FloodLines = 0, RepeatTimes = 0 })));
     }
 
     [Theory]
@@ -63,19 +63,59 @@ public sealed class ChannelGuardTests
     [InlineData("a spammer", null)]
     [InlineData("the cheapest ones", "Words that aren't wanted here")]
     [InlineData("a uncheap one", null)]
-    public void Capitals_and_unwanted_words_are_noticed(string text, string? reason) => Assert.Equal(reason, Watching().Watch.See("ann", text, Usual));
+    public void Capitals_and_unwanted_words_are_noticed(string text, string? reason) => Assert.Equal(reason, Watching().Watch.See(new("ann"), text, Usual));
 
     [Fact]
     public void Offences_add_up_until_they_are_long_ago_and_lines_on_their_way_do_not_count()
     {
         var (watch, clock) = Watching();
-        Assert.Equal(1, watch.Offend("ann", TimeSpan.FromMinutes(10)));
-        Assert.Null(watch.See("ann", "spam", Usual));
+        Assert.Equal(1, watch.Offend(new("ann"), TimeSpan.FromMinutes(10)));
+        Assert.Null(watch.See(new("ann"), "spam", Usual));
         clock.Advance(Watch.Grace);
-        Assert.NotNull(watch.See("ann", "spam", Usual));
-        Assert.Equal(2, watch.Offend("ann", TimeSpan.FromMinutes(10)));
+        Assert.NotNull(watch.See(new("ann"), "spam", Usual));
+        Assert.Equal(2, watch.Offend(new("ann"), TimeSpan.FromMinutes(10)));
         clock.Advance(TimeSpan.FromMinutes(11));
-        Assert.Equal(1, watch.Offend("ann", TimeSpan.FromMinutes(10)));
+        Assert.Equal(1, watch.Offend(new("ann"), TimeSpan.FromMinutes(10)));
+    }
+
+    /// <summary>Whoever comes from the same address later isn't told off for what someone with another account did.</summary>
+    [Fact]
+    public void Offences_belong_to_one_person()
+    {
+        var (watch, _) = Watching();
+        int Offend(string nick, string address, string? account = null, bool isAlone = true) => watch.Offend(new(nick, address, account, isAlone), TimeSpan.FromMinutes(10));
+        Assert.Equal(1, Offend("ann", "u@h", "annsaccount"));
+        Assert.Equal(1, Offend("bob", "u@h", "bobsaccount"));
+        Assert.Equal(2, Offend("ann2", "x@elsewhere", "AnnsAccount"));
+
+        // Without an account the address tells, and a new nick starts nothing over.
+        Assert.Equal(1, Offend("dan", "d@h2"));
+        Assert.Equal(2, Offend("dan2", "d@h2"));
+        Assert.Equal(1, Offend("eve", "d@h2", isAlone: false));
+        watch.Rename("eve", "fay");
+        Assert.Equal(2, Offend("fay", "d@h2", isAlone: false));
+
+        // Logging in changes nothing either.
+        Assert.Equal(3, Offend("fay", "d@h2", "fays", isAlone: false));
+    }
+
+    [Fact]
+    public void Only_what_a_rule_needs_is_remembered()
+    {
+        var (watch, clock) = Watching();
+        for (var i = 0; i < 500; i++)
+        {
+            watch.See(new("ann"), $"line {i}", Usual with { FloodLines = 0, RepeatTimes = 100 });
+        }
+
+        Assert.Equal((1, 100), watch.Size);
+        var none = Usual with { FloodLines = 0, RepeatTimes = 0 };
+        Assert.Null(watch.See(new("ann"), "hello", none));
+        Assert.Equal((1, 0), watch.Size);
+        Assert.Null(watch.See(new("bob"), "hello", Usual));
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Null(watch.See(new("eve"), "hello", Usual));
+        Assert.Equal((1, 1), watch.Size);
     }
 
     [Theory]
@@ -345,6 +385,140 @@ public sealed class ChannelGuardTests
         Assert.True(await Type("/autovoice remove evesaccount"));
         Assert.False(await Type("/autovoice remove evesaccount"));
         Assert.False(await Type("/autovoice add"));
+    });
+
+    /// <summary>What was found out about someone is only good for who they were then.</summary>
+    [Fact]
+    public void Op_is_only_for_the_account_that_someone_has_now() => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), clock: null, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        var it = PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept("extended-join account-notify");
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a * :Me", ":s 353 me = #a :me ann bob @cat dan eve", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsIn: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, channel, text);
+        string[] Who(string nick, string account) => [$":s 311 me {nick} u h{nick} * :P", $":s 330 me {nick} {account} :is logged in as"];
+
+        // Without op nothing can be given yet. One of them has another account by then, one is logged out, and one is someone else.
+        foreach (var nick in new[] { "ann", "bob", "dan" })
+        {
+            Assert.True(await Asking(server, Type("/autoop add " + nick), nick, Who(nick, nick + "saccount")));
+        }
+
+        await server.Send(":ann!u@hann ACCOUNT other", ":bob!u@hbob ACCOUNT bobsaccount", ":bob!u@hbob ACCOUNT *", ":dan!u@hdan PART #a", ":dan!u@hdan JOIN #a * :Dan");
+        Assert.True(await Asking(server, Type("/autoop add eve"), "eve", Who("eve", "evesaccount")));
+        await server.Send(":cat!c@h MODE #a +o me");
+        Assert.Equal("MODE #a +o eve", await Ticking(t, server.Expect("MODE #a +")));
+        await server.Send(":me!u@h MODE #a +o eve");
+
+        // An account that is written like the nick of someone else is the one that goes, and never more than one.
+        Assert.True(await Type("/autoop add *!*@*.example.org"));
+        await server.Send(":fay!f@home.example.org JOIN #a annsaccount :Fay", ":bobsaccount!u@h9 JOIN #a dansaccount :Not Bob");
+        await t.Until(() => channel.FindPerson("bobsaccount") is not null, "the others");
+        var ops = it.SettingsOf(channel).Single(o => o.Name == "ops");
+        Assert.False(await Type("/autoop remove fay"));
+        Assert.EndsWith("Say which one, such as /autoop remove annsaccount", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.True(await Type("/autoop remove bobsaccount"));
+        Assert.EndsWith("Removed bobsaccount. Whoever is bobsaccount here now is still listed as dansaccount", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.Equal("annsaccount\ndansaccount\nevesaccount\n*!*@*.example.org", it.Read(ops, channel));
+        Assert.True(await Type("/autoop remove bobsaccount"));
+        Assert.Equal("annsaccount\nevesaccount\n*!*@*.example.org", it.Read(ops, channel));
+    });
+
+    /// <summary>Not every server tells of a log-out, so what is known from a while ago is asked again.</summary>
+    [Fact]
+    public void Someone_is_asked_about_again_after_a_while() => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UnixEpoch.AddYears(56));
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me ann bob", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsIn: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        foreach (var nick in new[] { "ann", "bob" })
+        {
+            Assert.True(await Asking(server, Commands.TypedAsync(t.App, channel, "/autoop add " + nick), nick, $":s 311 me {nick} u h{nick} * :P", $":s 330 me {nick} {nick}saccount :is logged in as"));
+        }
+
+        void Pass(int seconds)
+        {
+            for (var i = 0; i < seconds; i++)
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+                t.App.Tick();
+            }
+        }
+
+        Pass(120);
+        await server.Send(":cat!c@h MODE #a +o me");
+        await t.Until(() => channel.IsOperator, "op");
+        Pass(5);
+        await server.Expect("WHOIS ann");
+        await server.Expect("WHOIS bob");
+        await server.Send(":s 311 me ann u hann * :P", ":s 318 me ann :End", ":s 311 me bob u hbob * :P", ":s 330 me bob bobsaccount :is logged in as", ":s 318 me bob :End");
+        Assert.Equal("MODE #a +o bob", await server.Expect("MODE #a +"));
+    });
+
+    [Fact]
+    public void Nothing_is_given_once_the_plugin_is_unloaded() => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), clock: null, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        var it = PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :@me ann", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true }, "the channel");
+        t.App.Current = t.Conversation("#a");
+        Assert.True(await Commands.TypedAsync(t.App, t.App.Current, "/set ChannelGuard.ops ann"));
+        await Ticking(t, server.Expect("WHOIS ann"));
+        t.App.Extensions.Unload(it);
+        await server.Send(":s 311 me ann u h * :Ann", ":s 330 me ann ann :is logged in as", ":s 318 me ann :End", ":ann!u@h PRIVMSG #a :hi");
+        await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text == "hi"), "what came after it");
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(server.Received, l => l.StartsWith("MODE #a +", StringComparison.Ordinal));
+    });
+
+    /// <summary>An old version took a key too, and it was in every copy of the settings from then on.</summary>
+    [Fact]
+    public void A_key_that_was_kept_is_deleted() => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        const string Name = "ChannelGuard.mode_lock";
+        var network = new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" };
+        network.Conversations.Add(new() { Name = "#a", Added = new() { [Name] = "+ntk madeUpKey", ["ChannelGuard.protect"] = "on" } });
+        network.Conversations.Add(new() { Name = "#b", Added = new() { [Name] = "+nt-k" } });
+        var clock = new FakeTimeProvider(DateTimeOffset.UnixEpoch.AddYears(56));
+        await using var t = new TestApp(clock: clock, settings: new Settings { Networks = [network] }, folder: Path.Combine(folder.Path, "data"));
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        Assert.Equal(["ChannelGuard.protect"], network.Conversations[0].Added.Keys);
+        Assert.Equal("+nt-k", network.Conversations[1].Added[Name]);
+        for (var i = 0; i < 6; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            t.App.Tick();
+        }
+
+        var told = Assert.Single(t.Network.Server.Lines, l => l.Text.Contains("backups", StringComparison.Ordinal)).Text;
+        Assert.StartsWith("The modes of #a on Net aren't kept any more", told, StringComparison.Ordinal);
+        Assert.DoesNotContain("madeUpKey", told, StringComparison.Ordinal);
     });
 
     /// <summary>Answers what a command asks the server about someone.</summary>

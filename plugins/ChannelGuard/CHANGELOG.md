@@ -1,5 +1,13 @@
 # Changes in ChannelGuard
 
+## 1.1.2
+
+- Op and voice go only to the account that someone has at that moment, and not to one that they left
+- /autoop remove and /autovoice remove take away exactly what you name, and ask when someone is on the list more than once
+- A channel key that an old version kept with /modelock is deleted from the settings, and you are told of it
+- Nobody is told off for what someone with another account did from the same address, and a new nick starts nothing over
+- Nothing is given any more once the plugin is unloaded, and what was said in a channel is forgotten when you close it
+
 ## 1.1.1
 
 - /modelock works again after it gave up on a quarrel about the modes, when you type the same modes again, and a quarrel is forgotten after an hour

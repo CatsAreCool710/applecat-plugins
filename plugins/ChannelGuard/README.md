@@ -7,7 +7,9 @@ Looks after channels where you are an operator. It works by itself, and everythi
 - `/modelock +nt-s` puts the modes back when someone changes them. When someone keeps changing them back, it stops after a while and tells you. Type the same again to go on. `/modelock off` ends it.
 - `/clones` lists people with the same address. **Tell me when several people here have the same address** says it as they join.
 
-All of this is in Conversation settings too, and under Channel guard in the Conversation menu.
+`/autoop remove` and `/autovoice remove` take away exactly the account or mask that you name. With a nick, it is the entry that fits that person, and when several do you are asked which one.
+
+All of this is in Conversation settings too. **Protect this channel**, **Tell me about clones** and **Find clones** are also in the Conversation menu, under Channel guard, and **Always give op here** and **Always give voice here** in the menu of a nick. The modes to keep are only in Conversation settings and `/modelock`. A channel's key can't be one of them, since it would be saved with your settings.
 
 ## Settings
 
