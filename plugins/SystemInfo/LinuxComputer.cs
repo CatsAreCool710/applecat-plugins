@@ -305,6 +305,18 @@ internal sealed class LinuxComputer(string root, Func<string, string[], string> 
         return found.Count == 0 ? ["/"] : [.. found.Values.Order(StringComparer.Ordinal)];
     }
 
+    /// <summary>Drives that are put in, and folders of people, are in places such as /run/media/jane/Photos.</summary>
+    public override string PlaceName(string place) => place.Split('/', StringSplitOptions.RemoveEmptyEntries) switch
+    {
+        ["run", "media", _, .., var name] => name,
+        ["run", "media", _] => "/run/media",
+        ["media", _, .., var name] => name,
+        ["home", _, .., var name] => name,
+        ["var", "home", _, .., var name] => name,
+        ["home", _] or ["var", "home", _] => "/home",
+        _ => place,
+    };
+
     // ---- Screens and the desktop.
 
     private IEnumerable<(string Folder, ScreenFacts? Facts)> Connected() => Folders("sys/class/drm").Where(o => Text(o + "/status") == "connected" && Text(o + "/enabled") != "disabled")

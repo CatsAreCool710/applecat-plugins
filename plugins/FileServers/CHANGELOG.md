@@ -1,5 +1,9 @@
 # Changes in FileServers
 
+## 1.1.2
+
+- An offer only counts when it comes from the bot that it names, so nobody can make you ask someone else for a file
+
 ## 1.1.1
 
 - The menu item Files that bots offer is called file_offers as a command and for shortcuts, and not file-offers

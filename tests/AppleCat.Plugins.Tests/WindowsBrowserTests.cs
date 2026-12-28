@@ -60,6 +60,12 @@ public sealed class WindowsBrowserTests : IDisposable
     [InlineData("http://example.org/", "http://example.org/")]
     [InlineData("cats and dogs", "")]
     [InlineData("cats", "")]
+    [InlineData("localhost:3000", "https://localhost:3000")]
+    [InlineData("localhost", "https://localhost")]
+    [InlineData("router/", "https://router/")]
+    [InlineData("my_nas:5000/admin", "https://my_nas:5000/admin")]
+    [InlineData("[::1]:8080/a", "https://[::1]:8080/a")]
+    [InlineData("cats:", "")]
     [InlineData("C:/Users/ann/cats.html", "")]
     public void The_address_bar_leaves_some_out(string value, string address) => Assert.Equal(address, Pages.Typed(value));
 
@@ -78,6 +84,10 @@ public sealed class WindowsBrowserTests : IDisposable
     [InlineData("https://ann:pw@example.org/", null)]
     [InlineData("http://192.168.1.1/admin", null)]
     [InlineData("https://nas.local/", null)]
+    [InlineData("https://localhost:3000", null)]
+    [InlineData("https://router/", null)]
+    [InlineData("https://my_nas:5000/admin", null)]
+    [InlineData("https://[::1]:8080/a", null)]
     [InlineData("about:config", null)]
     [InlineData("file:///C:/a.html", null)]
     [InlineData("", null)]
@@ -111,9 +121,24 @@ public sealed class WindowsBrowserTests : IDisposable
         Assert.False(await Commands.TypedAsync(t.App, here, "/www opera"));
         Assert.Contains("Open are Firefox, Brave", t.App.Announcer.Last, StringComparison.Ordinal);
         Assert.True(await Commands.TypedAsync(t.App, here, "/pages all -me"));
-        Assert.EndsWith("is reading Cats, Song - YouTube and Mail", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.EndsWith("is reading Cats, Song - YouTube and Mail", here.Lines[^2].Text, StringComparison.Ordinal);
+        Assert.StartsWith("Others wouldn't get 2 tabs of these. Browsers only tell", here.Lines[^1].Text, StringComparison.Ordinal);
+        Assert.Equal(here.Lines[^1].Text, t.App.Announcer.Last);
         Assert.True(await Commands.TypedAsync(t.App, here, "/set standin.pages_most 1"));
-        Assert.Equal("Cats https://example.org/cats and 2 more", Variables.Fill("$www.links", t.Network));
+        pages.Add(pages[0] with { Title = "Dogs", Address = "https://example.org/dogs", IsShown = false });
+        Assert.True(await Commands.TypedAsync(t.App, here, "/pages all -me"));
+        Assert.EndsWith("is reading Cats and 3 more", here.Lines[^2].Text, StringComparison.Ordinal);
+
+        // Whatever others could get has no page of an unknown address.
+        Assert.Equal("Cats https://example.org/cats and 1 more", Variables.Fill("$www.links", t.Network));
+        pages.RemoveAt(3);
+        await Commands.TypedAsync(t.App, here, "/www -me");
+        Assert.Equal("Cats", Variables.Fill("$www.pages", t.Network));
+        var only = pages[0];
+        pages.RemoveAt(0);
+        Assert.False(await Commands.TypedAsync(t.App, here, "/pages all"));
+        Assert.StartsWith("Nothing is told. 2 tabs left out. Browsers only tell", t.App.Announcer.Last, StringComparison.Ordinal);
+        pages.Insert(0, only);
         Assert.True(await Commands.TypedAsync(t.App, here, "/browsers -me"));
         Assert.EndsWith("has 3 tabs open: Firefox with 1 tab, Brave with 2 tabs", t.App.Announcer.Last, StringComparison.Ordinal);
 

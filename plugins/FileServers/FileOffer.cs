@@ -49,6 +49,13 @@ internal static partial class FileOffers
     private const int LongestName = 300;
 
     /// <summary>
+    /// The offer in what someone wrote, or null. Only their own files count: with another nick in it,
+    /// anyone could make the user ask someone else for something.
+    /// </summary>
+    public static FileOffer? Said(string line, string sender, bool isPrivate) =>
+        Read(line, sender, isFromList: isPrivate) is { } offer && offer.Bot.Equals(sender, StringComparison.OrdinalIgnoreCase) ? offer : null;
+
+    /// <summary>
     /// The offer in a line, or null. In a channel, people type a bot's trigger to ask for a file, so
     /// one counts there only with the details that a bot adds.
     /// </summary>

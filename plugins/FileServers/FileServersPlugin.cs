@@ -136,7 +136,7 @@ public sealed class FileServersPlugin : IPlugin
                     _queue.Heard(network, e.Sender.Name);
                 }
 
-                if (FileOffers.Read(e.Text, e.Sender.Name, isFromList: isPrivate) is { } offer)
+                if (FileOffers.Said(e.Text, e.Sender.Name, isPrivate) is { } offer)
                 {
                     Keep(network, [offer with { Channel = isPrivate ? _lists.GetValueOrDefault((network, e.Sender.Name.ToUpperInvariant())).Channel : e.Conversation }]);
                 }
@@ -145,7 +145,7 @@ public sealed class FileServersPlugin : IPlugin
             return e;
         });
         applecat.OnShowing((where, line) => where.Kind == ConversationKind.Channel && applecat.Read(_quiet, where) == "on"
-            && FileOffers.Read(line.PlainText, line.Sender, isFromList: false) is not null ? Treatment.NotSpoken | Treatment.NoSound | Treatment.NotCounted : Treatment.Usual);
+            && FileOffers.Said(line.PlainText, line.Sender, isPrivate: false) is not null ? Treatment.NotSpoken | Treatment.NoSound | Treatment.NotCounted : Treatment.Usual);
         applecat.OnFile(Come);
         applecat.AddCommand(
             "packs", "[WORDS], [get BOT NUMBERS], [list BOT], [read FILE [from BOT]], [wanted], [stop], [quiet] or [settings]",

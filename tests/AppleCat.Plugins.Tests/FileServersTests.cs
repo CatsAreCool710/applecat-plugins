@@ -48,6 +48,14 @@ public sealed class FileServersTests : IDisposable
     }
 
     [Theory]
+    [InlineData("!Ann Cat Song.mp3 ::INFO:: 5MB", "ann", false, true)]
+    [InlineData("!Ann Cat Song.mp3 ::INFO:: 5MB", "eve", false, false)]
+    [InlineData("!Ann Cat Song.mp3", "eve", true, false)]
+    [InlineData("!Ann Cat Song.mp3", "Ann", true, true)]
+    [InlineData("#1 2x [1M] a.txt", "eve", false, true)]
+    public void Bots_only_offer_files_of_their_own(string line, string sender, bool isPrivate, bool isOffer) => Assert.Equal(isOffer, FileOffers.Said(line, sender, isPrivate) is not null);
+
+    [Theory]
     [InlineData("#1 fan of cats")]
     [InlineData("#cats is a good channel")]
     [InlineData("!Ann Cat Song.mp3")]

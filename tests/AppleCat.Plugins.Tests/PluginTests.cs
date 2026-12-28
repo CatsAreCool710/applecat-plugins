@@ -199,6 +199,8 @@ public sealed class PluginTests : IDisposable
         Assert.Equal(["Cat DVD 16X"], c.OpticalDrives());
         Assert.Equal([new("Fast SSD", 3907029168L * 512, "NVMe SSD"), new("Old Disk", 1953525168L * 512, "hard drive")], c.Disks());
         Assert.Equal(["/", "/mnt/My Files"], c.Places());
+        Assert.Equal(["/", "/mnt/My Files", "Photos", "Photos", "/media/cdrom", "/home", "Games", "/boot"],
+            new[] { "/", "/mnt/My Files", "/run/media/jane/Photos", "/media/jane/Photos", "/media/cdrom", "/home/jane", "/home/jane/Games", "/boot" }.Select(c.PlaceName));
         Assert.Equal(["2560x1440"], c.Screens());
         Assert.Equal(("dark", "on", "Headphones", ""), (c.Theme(), c.Contrast(), c.Audio(), c.Microphone()));
         Assert.Equal(new Battery(50, false, false) { Left = TimeSpan.FromHours(2.5), Health = 80, Cycles = 123 }, c.Battery());

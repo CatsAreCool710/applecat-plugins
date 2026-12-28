@@ -1,5 +1,9 @@
 # Changes in SystemInfo
 
+## 1.8.1
+
+- On Linux, the names of drives such as /run/media/jane/Photos are told without your user name
+
 ## 1.8.0
 
 - How busy the computer is can be in the status bar, in a format of your own. Turn it on under Status bar in the Extras menu, or with /set SystemInfo.statusbar on

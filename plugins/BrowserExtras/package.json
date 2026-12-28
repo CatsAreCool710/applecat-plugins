@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "BrowserExtras",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "about": "Adds /www, which tells others the page that is open in your browser, and /pages, which lists the open tabs of Firefox, Chrome, Brave, Edge and the like, to share or copy one. Nothing is asked of any website, and private windows are never told.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
@@ -10,6 +10,13 @@
     "windows"
   ],
   "changes": [
+    {
+      "version": "1.1.1",
+      "what": [
+        "/pages all leaves out tabs whose address the browser doesn't tell, since they could be on your own network, and says how many. With -me you still get all of them",
+        "Pages such as localhost:3000 or router/ count as your own network, also when no screen reader runs"
+      ]
+    },
     {
       "version": "1.1.0",
       "what": [

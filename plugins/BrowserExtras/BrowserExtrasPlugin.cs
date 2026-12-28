@@ -145,13 +145,13 @@ public sealed class BrowserExtrasPlugin : IPlugin
         applecat.AddVariable("browsers", "every browser that is open, such as Firefox and Brave", () => string.Join(" and ", ByBrowser().Select(b => b.Key)));
         applecat.AddVariable("browserswithtabs", "every browser that is open with how many tabs it has, such as Firefox with 12 tabs", () => string.Join(", ", ByBrowser().Select(b => $"{b.Key} with {Tabs(b.Count())}")));
 
-        applecat.AddVariable("pages", "the titles of all your open pages, such as Cats, Dogs and 3 more", () => Some(p => p.Title));
+        applecat.AddVariable("pages", "the titles of your open pages whose address is known, such as Cats, Dogs and 3 more", () => Some(p => p.Title));
         applecat.AddVariable("links", "the same, with the link of each that has one", () => Some(p => PageAddresses.Clean(p.Address).Address is { } link ? $"{p.Title} {link}" : p.Title));
-        applecat.AddVariable("sites", "the sites of all your open pages, as far as they are known", () => Some(SiteOf));
+        applecat.AddVariable("sites", "the sites of those pages", () => Some(SiteOf));
         applecat.AddCommand("www", "[BROWSER] [title, link, site, browser or tabs] [-me]", "Tells this conversation which page is open in the browser window that you used last, or in one browser, or only a part of that. With -me, only you get it",
             WwwAsync, (_, words) => [.. _parts.Keys, .. _last.Where(p => !p.IsPrivate).Select(p => p.Browser).Distinct(), "-me"]);
         applecat.AddCommand("browsers", "[-me]", "Tells this conversation which browsers are open, with how many tabs. With -me, only you get it", BrowsersAsync, static (_, words) => words.Count == 1 ? ["-me"] : null);
-        applecat.AddCommand("pages", "[WORDS] or all [-me]", "Lists the tabs that are open in your browsers, or only those with some words in their title, to tell others about one or copy its link. Only you see the list. all tells this conversation all of them, and with -me only you", List,
+        applecat.AddCommand("pages", "[WORDS] or all [-me]", "Lists the tabs that are open in your browsers, or only those with some words in their title, to tell others about one or copy its link. Only you see the list. all tells this conversation those whose address is known, and with -me tells only you, all of them", List,
             static (_, words) => words.Count == 1 ? ["all"] : words[1].Equals("all", StringComparison.OrdinalIgnoreCase) ? ["-me"] : null);
         applecat.AddAction(new ExtensionAction("tell_page", "Tell the open page", t => _ = Commands.DoAsync(applecat.App, t.Conversation!, "/www")) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
         applecat.AddAction(new ExtensionAction("tell_browsers", "Tell the open browsers", t => _ = Commands.DoAsync(applecat.App, t.Conversation!, "/browsers")) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
@@ -161,6 +161,9 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
     /// <summary>The page that is being told, when it isn't the one that is open.</summary>
     private readonly AsyncLocal<Page?> _told = new();
+
+    /// <summary>Only the user gets what is told.</summary>
+    private readonly AsyncLocal<bool> _isOnlyForUser = new();
 
     private const string Late = "A browser takes too long to answer. Try again in a moment";
 
@@ -199,8 +202,14 @@ public sealed class BrowserExtrasPlugin : IPlugin
     private static string SiteOf(Page page) => WebSites.OfAddress(page.Address) is { Length: > 0 } site ? site : WebSites.OfTitle(page.Title) is { Length: > 0 } its ? its
         : PageAddresses.Clean(page.Address).Address is { } address ? new Uri(address).Host is var host && host.StartsWith("www.", StringComparison.Ordinal) ? host[4..] : host : "";
 
-    /// <summary>The pages that /pages all tells of. Now playing has a command of its own for what plays.</summary>
-    private IEnumerable<Page> Told()
+    /// <summary>
+    /// The pages that /pages all tells of. Browsers keep the addresses of tabs in the background to
+    /// themselves, and such a page can be on the user's own network, so only the user gets those.
+    /// </summary>
+    private IEnumerable<Page> Told() => Tellable().Where(p => p.Address.Length > 0 || _isOnlyForUser.Value);
+
+    /// <summary>The same with those whose address isn't known. Now playing has a command of its own for what plays.</summary>
+    private IEnumerable<Page> Tellable()
     {
         var skips = _skipsMedia() == "on" && _applecat.App.Extensions.Find("NowPlaying") is not null;
         return Pages().Where(p => p.Title.Length > 0 && WhyNotAt(p) is null && !(skips && (WebSites.OfAddress(p.Address).Length > 0 || WebSites.OfTitle(p.Title).Length > 0)));
@@ -270,11 +279,40 @@ public sealed class BrowserExtrasPlugin : IPlugin
             && more.All(m => m.Equals("-me", StringComparison.OrdinalIgnoreCase)))
         {
             await RefreshAsync();
-            return Told().Any() ? await c.TellAsync(_pagesFormat()) : Answer(c, _isLate ? Late : "No page is open that can be told");
+            return await TellAllAsync(c, isOnlyForUser: more.Length > 0);
         }
 
         await ShowAsync(c.Conversation, c.Rest);
         return true;
+    }
+
+    private async Task<bool> TellAllAsync(CommandCall c, bool isOnlyForUser)
+    {
+        var hidden = Tellable().Count(p => p.Address.Length == 0);
+        const string Why = "Browsers only tell the address of the tab that each window shows, and the others could be on your own network";
+        _isOnlyForUser.Value = isOnlyForUser;
+        try
+        {
+            if (!Told().Any())
+            {
+                return Answer(c, _isLate ? Late : hidden > 0 ? $"Nothing is told. {Tabs(hidden)} left out. {Why}. /pages lists them, to tell about one" : "No page is open that can be told");
+            }
+
+            var isDone = await c.TellAsync(_pagesFormat());
+            if (isDone && hidden > 0)
+            {
+                // After what is told, and without cutting it off.
+                var text = $"{(isOnlyForUser ? $"Others wouldn't get {Tabs(hidden)} of these" : $"{Tabs(hidden)} left out")}. {Why}";
+                c.Show(text);
+                c.App.Announcer.Hint(text);
+            }
+
+            return isDone;
+        }
+        finally
+        {
+            _isOnlyForUser.Value = false;
+        }
     }
 
     private async Task ShowAsync(Conversation? where, string words)

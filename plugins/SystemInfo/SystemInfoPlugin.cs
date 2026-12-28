@@ -372,7 +372,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     }
 
     private string OnEach(IReadOnlyList<string> places) =>
-        string.Join(", ", places.Select(p => (Name: p, Space: Space(p))).Where(p => p.Space.Length > 0).Select(p => $"{p.Name.TrimEnd('\\')} {p.Space}"));
+        string.Join(", ", places.Select(p => (Name: _computer.PlaceName(p), Space: Space(p))).Where(p => p.Space.Length > 0).Select(p => $"{p.Name} {p.Space}"));
 
     private string Space(string place) => Room(place) is { Total: > 0 } room ? $"{Size(room.Free)} free of {Size(room.Total)}" : "";
 

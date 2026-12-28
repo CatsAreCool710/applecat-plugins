@@ -261,7 +261,10 @@ internal static partial class WindowsPages
         return null;
     }
 
-    /// <summary>The box leaves out how an address begins, and can have words to search for in it.</summary>
+    /// <summary>
+    /// The box leaves out how an address begins, and can have words to search for in it. A name without
+    /// a dot is on the user's own network, and has a port or a slash after it, which words don't.
+    /// </summary>
     internal static string Typed(string value)
     {
         value = value.Trim();
@@ -349,7 +352,7 @@ internal static partial class WindowsPages
     [GeneratedRegex(@"\s-\s(?:Audio playing|Audio muted|Memory usage\s-\s.*|High memory usage.*|Inactive tab.*|Part of group.*|Pinned|Unread.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Added();
 
-    [GeneratedRegex(@"^[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+(?::\d+)?(?:[/?#]|$)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?:[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+(?::\d+)?(?:[/?#]|$)|(?:localhost|\[[0-9a-f:.]+\])(?:[:/?#]|$)|[\p{L}\p{N}_-]+(?::\d+(?:[/?#]|$)|/))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Site();
 
     [GeneratedRegex(@"\s-\sAudio playing\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
