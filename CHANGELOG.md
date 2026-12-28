@@ -6,6 +6,7 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Added
 
+- System info: /netstats, /appstats, /diskspace, /sysmem and /screens.
 - Variables of every plugin begin with whose they are, such as `$np.track` and `$sysinfo.cpu`. In the plugin's own formats `$track` is enough.
 - Every plugin has a README and a changelog of its own, and new ones need them.
 - BrowserExtras 1.1.0: `/www` names the browser, takes one, and tells single parts; `/browsers` is new; private windows are known in every language.

@@ -6,6 +6,14 @@
 - Some parts say something about you, such as your screen reader or the name of the computer. The list marks them, and none of them is in what it says at first.
 - `/sysinfo settings` opens its settings.
 
+For what is asked for most there are short commands. With `-me` after them, only you hear the answer:
+
+- `/netstats`: how much the network received and sent since the computer was started, for each of Ethernet, Wi-Fi and the like, and how fast it does now. `/netstats applecat` tells how much of it was IRC, and shows only you how much each network took.
+- `/appstats`: how long AppleCat has been open, how often it was opened, and what it used.
+- `/diskspace`: how much is free on each drive.
+- `/sysmem`: how much of the memory is in use.
+- `/screens`: how large your screens are.
+
 - **What /sysinfo says** decides which details are in it, and in what order.
 - **Units** writes sizes in MB, GB or TB, whichever fits, or always in the one you choose.
 - **Sizes**, **Decimal places of sizes**, **Time since restart** and **Storage** decide how they are written.
@@ -17,8 +25,8 @@
   - The memory: `$sysinfo.memory`, `$sysinfo.memoryused`, `$sysinfo.memoryfree`, `$sysinfo.memoryload`, `$sysinfo.memorytype`, `$sysinfo.memorymodules`, `$sysinfo.memorymaker`, `$sysinfo.memorymost`, `$sysinfo.swap` and `$sysinfo.swapused`.
   - Drives and sound: `$sysinfo.storage`, `$sysinfo.drivespace`, `$sysinfo.storagefree`, `$sysinfo.storagetotal`, `$sysinfo.filesystem`, `$sysinfo.disks`, `$sysinfo.opticaldrives`, `$sysinfo.audio` and `$sysinfo.microphone`.
   - The battery: `$sysinfo.battery`, `$sysinfo.batterytime`, `$sysinfo.batteryhealth`, `$sysinfo.batterycycles` and `$sysinfo.powerplan`.
-  - AppleCat: `$sysinfo.dotnet` and `$sysinfo.appmemory`.
-  - What says something about you: `$sysinfo.screenreader`, `$sysinfo.contrast`, `$sysinfo.language`, `$sysinfo.connection`, `$sysinfo.networkadapter`, `$sysinfo.traffic`, `$sysinfo.received`, `$sysinfo.sent`, `$sysinfo.bandwidth`, `$sysinfo.download`, `$sysinfo.upload`, `$sysinfo.computername`, `$sysinfo.username` and `$sysinfo.privateaddress`.
+  - AppleCat: `$sysinfo.dotnet`, `$sysinfo.appmemory` and `$sysinfo.appuptime`.
+  - What says something about you: `$sysinfo.screenreader`, `$sysinfo.contrast`, `$sysinfo.language`, `$sysinfo.connection`, `$sysinfo.networkadapter`, `$sysinfo.traffic`, `$sysinfo.adaptertraffic`, `$sysinfo.apptraffic`, `$sysinfo.applines`, `$sysinfo.appruns`, `$sysinfo.appruntime`, `$sysinfo.received`, `$sysinfo.sent`, `$sysinfo.bandwidth`, `$sysinfo.download`, `$sysinfo.upload`, `$sysinfo.computername`, `$sysinfo.username` and `$sysinfo.privateaddress`.
 
 It works on Windows and Linux. What a computer doesn't tell is blank, such as the temperature of the processor on Windows, which only an administrator can read.
 

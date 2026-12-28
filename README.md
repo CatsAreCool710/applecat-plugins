@@ -34,7 +34,7 @@ Looks after channels where you are an operator: `/protect` against floods and un
 
 ## SystemInfo
 
-`/sysinfo` tells the conversation about your computer, all of it or only the parts you choose. For Windows and Linux. [All about it](plugins/SystemInfo/README.md).
+`/sysinfo` tells the conversation about your computer, all of it or only the parts you choose, and `/netstats` how much the network was used. For Windows and Linux. [All about it](plugins/SystemInfo/README.md).
 
 ## Adding yours
 

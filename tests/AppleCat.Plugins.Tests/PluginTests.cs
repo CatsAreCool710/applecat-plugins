@@ -281,6 +281,70 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public void Short_commands_tell_what_is_asked_for_most() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        Install(t, typeof(SystemInfoPlugin));
+        async Task Says(string command, string pattern)
+        {
+            Assert.True(await Type(t, command), command + ": " + t.Listener.Said[^1]);
+            Assert.Matches(pattern, t.Listener.Said[^1]);
+            Assert.DoesNotContain("$", t.Listener.Said[^1], StringComparison.Ordinal);
+            Assert.DoesNotContain("[", t.Listener.Said[^1], StringComparison.Ordinal);
+        }
+
+        await Says("/appstats -me", @"AppleCat has been open for \d+\w.*, was opened 1 time and was open for \d+\w.* in all\. It uses \d+ MB of memory$");
+        await Says("/sysmem", @"Memory: .+ of .+ in use \(\d+%\), .+ free$");
+        await Says("/diskspace -me", "Free space: .+");
+        Assert.False(await Type(t, "/netstats dogs"));
+
+        // Not every place where this is tested is online.
+        if (Variables.Fill("$sysinfo.adaptertraffic", t.Network).Length > 0)
+        {
+            await Says("/netstats", @"Network traffic since the computer was started .+ ago: .+ received, .+ sent");
+        }
+    });
+
+    [Fact]
+    public void What_IRC_took_is_told() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config(), folder: Path.Combine(_folder, "data")) { Server = server };
+        Install(t, typeof(SystemInfoPlugin));
+        Assert.False(await Type(t, "/netstats applecat"));
+        Assert.EndsWith("Nothing has come from an IRC network yet", t.Listener.Said[^1], StringComparison.Ordinal);
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.Moved.LinesReceived >= 4, "lines came");
+        Assert.True(await Type(t, "/netstats applecat -me"));
+        Assert.Matches(@"IRC traffic since AppleCat was opened .+ ago: \d+ \w+ received, \d+ \w+ sent, \d+ lines received, \d+ lines sent$", t.Listener.Said[^1]);
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.StartsWith(t.Network.Title + ": ", StringComparison.Ordinal) && l.Text.EndsWith("sent", StringComparison.Ordinal));
+        Assert.DoesNotContain(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void How_often_AppleCat_was_open_is_counted_once_for_each_time()
+    {
+        var (file, now) = (Path.Combine(_folder, "usage.txt"), new DateTime(2026, 12, 27, 12, 0, 0, DateTimeKind.Utc));
+        AppUsage Open(DateTime started) => new(file, started, () => now);
+        var first = Open(now);
+        now += TimeSpan.FromHours(2);
+        first.Keep();
+        Assert.Equal((1, TimeSpan.FromHours(2)), (first.Runs, first.All));
+
+        // The plugin was loaded again, and AppleCat is the same.
+        Assert.Equal((1, TimeSpan.FromHours(2)), (Open(now.AddHours(-2)).Runs, first.All));
+        now += TimeSpan.FromHours(10);
+        var second = Open(now);
+        now += TimeSpan.FromHours(1);
+        Assert.Equal((2, TimeSpan.FromHours(1), TimeSpan.FromHours(3)), (second.Runs, second.Now, second.All));
+
+        // A file that something broke doesn't stop anything.
+        File.WriteAllText(file, "no");
+        Assert.Equal(1, Open(now).Runs);
+    }
+
+    [Fact]
     public void Everything_is_in_the_presets_for_everything() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));

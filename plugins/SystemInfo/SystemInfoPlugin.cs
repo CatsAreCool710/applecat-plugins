@@ -32,7 +32,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         + "[, $gpu][, $gpumemory graphics memory][, $gpumemoryused of it in use][, graphics $gpuload busy][, graphics at $gpuspeed][, $gputemp][, $gpupower][, fan at $gpufan][, graphics driver $gpudriver]"
         + "[, $memory memory][, $memorytype][, $memorymodules modules][, made by $memorymaker][, room for $memorymost][, $memoryused in use][, $memoryload][, $memoryfree free][, page file $swap][, $swapused of it in use]"
         + "[, storage $storage][, by drive $drivespace][, $storagefree free of $storagetotal on all drives][, drives $disks][, disc drive $opticaldrives][, file system $filesystem][, screens $screens][, monitors $monitors][, scale $scale][, $theme theme][, desktop $desktop][, sound $audio][, microphone $microphone]"
-        + "[, battery $battery][, $batterytime left][, battery health $batteryhealth][, charged $batterycycles times][, power plan $powerplan][, up $uptime][, on since $started][, longest $uptimerecord][, $processes processes][, .NET $dotnet][, AppleCat uses $appmemory]";
+        + "[, battery $battery][, $batterytime left][, battery health $batteryhealth][, charged $batterycycles times][, power plan $powerplan][, up $uptime][, on since $started][, longest $uptimerecord][, $processes processes][, .NET $dotnet][, AppleCat uses $appmemory][, open for $appuptime]";
     private Func<string> _sizes = static () => "GB";
     private Func<string> _units = static () => "auto";
     private Func<string> _decimals = static () => "0";
@@ -54,7 +54,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
                 ("Memory and storage", "[$memoryused of $memory memory in use][, storage $storage]"),
                 ("Everything", Everything),
                 ("Everything, with what says something about you, such as your screen reader and private address", Everything
-                    + "[, screen reader $screenreader][, contrast theme $contrast][, language $language][, online by $connection][, network adapter $networkadapter][, $bandwidth][, traffic $traffic][, computer name $computername][, user $username][, private address $privateaddress]"),
+                    + "[, screen reader $screenreader][, contrast theme $contrast][, language $language][, online by $connection][, network adapter $networkadapter][, $bandwidth][, traffic $traffic][, by adapter $adaptertraffic][, AppleCat opened $appruns][, open for $appruntime in all][, IRC traffic $apptraffic][, $applines][, computer name $computername][, user $username][, private address $privateaddress]"),
                 ("Only the system and the time since restart", "$os[ $release][, up $uptime]"),
             ],
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $cpu, $memory memory" : null,
@@ -93,7 +93,13 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         }
 
         ReadRecord(applecat.DataFolder);
-        applecat.AddTimer(TimeSpan.FromHours(1), KeepRecord, isRepeated: true);
+        _usage = new AppUsage(Path.Combine(applecat.DataFolder, "applecat-usage.txt"), AppUsage.AppStarted(), static () => DateTime.UtcNow);
+        applecat.AddTimer(TimeSpan.FromHours(1), () =>
+        {
+            KeepRecord();
+            _usage.Keep();
+        }, isRepeated: true);
+        AddFigures(applecat);
         applecat.AddCommand(
             "sysinfo", "[PART…, list or settings] [-me]",
             "Tells this conversation about your computer, or only one part, such as cpu. list shows you every part. With -me, only you hear it",
@@ -273,6 +279,11 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("processes", "Processes", "how many programs and services are running", () => Number(System.Diagnostics.Process.GetProcesses().Length)),
             new("dotnet", ".NET", "the version of .NET that AppleCat runs on", () => Environment.Version.ToString()),
             new("appmemory", "AppleCat's memory", "how much memory AppleCat uses", () => $"{Environment.WorkingSet >> 20} MB"),
+            new("appuptime", "AppleCat open for", "how long AppleCat has been open", () => _usage is { } usage ? Length(usage.Now, _times()) : ""),
+            new("appruns", "AppleCat opened", "how often AppleCat was opened, since System info was installed", () => _usage is { } usage ? Phrases.Count(usage.Runs, "time") : "", IsPrivate: true),
+            new("appruntime", "AppleCat open in all", "how long AppleCat was open in all, since System info was installed", () => _usage is { } usage ? Length(usage.All, _times()) : "", IsPrivate: true),
+            new("apptraffic", "AppleCat's traffic", "how much IRC received and sent since AppleCat was opened", () => Written(AppTraffic()), IsPrivate: true),
+            new("applines", "AppleCat's lines", "how many lines IRC received and sent since AppleCat was opened", () => WrittenLines(AppTraffic()), IsPrivate: true),
             new("screenreader", "Screen reader", "the screen reader that is running, such as NVDA or Orca", ScreenReader, IsPrivate: true),
             new("contrast", "Contrast theme", "on, when a contrast theme is", c.Contrast, IsPrivate: true),
             new("language", "Language", "the language of the system, such as English (United States)", () => CultureInfo.InstalledUICulture.EnglishName, IsPrivate: true),
@@ -284,6 +295,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("received", "Received", "how much was received since the computer was started, over what connects it now", () => Size(Moved().Received, 1), IsPrivate: true),
             new("sent", "Sent", "how much was sent since the computer was started, over what connects it now", () => Size(Moved().Sent, 1), IsPrivate: true),
             new("traffic", "Traffic", "what was received and sent since the computer was started, over what connects it now", Traffic, IsPrivate: true),
+            new("adaptertraffic", "Traffic by adapter", "the same for each of Ethernet, Wi-Fi and the like", AdapterTraffic, IsPrivate: true),
             new("computername", "Computer name", "the name that the computer was given", () => Environment.MachineName, IsPrivate: true),
             new("username", "User name", "the name of your account on the computer", () => Environment.UserName, IsPrivate: true),
             new("privateaddress", "Private address", "its address in your own network", () => string.Join(", ", Addresses()), IsPrivate: true),
@@ -419,6 +431,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             KeepRecord();
         }
 
+        _usage?.Keep();
         (_computer as IDisposable)?.Dispose();
     }
 
@@ -455,16 +468,18 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     private static IEnumerable<NetworkInterface> Online() => NetworkInterface.GetAllNetworkInterfaces().Where(n =>
         n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback && n.GetIPProperties().GatewayAddresses.Count > 0);
 
+    private string Kind(NetworkInterface n) => _computer.IsWireless(n.Name) ? "Wi-Fi" : n.NetworkInterfaceType switch
+    {
+        NetworkInterfaceType.Wireless80211 => "Wi-Fi",
+        NetworkInterfaceType.Wwanpp or NetworkInterfaceType.Wwanpp2 => "mobile network",
+        NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet => "Ethernet",
+        NetworkInterfaceType.Tunnel or NetworkInterfaceType.Ppp => "VPN",
+        _ => "network",
+    };
+
     private string Connection() => string.Join(" and ", Online().Select(n =>
     {
-        var kind = _computer.IsWireless(n.Name) ? "Wi-Fi" : n.NetworkInterfaceType switch
-        {
-            NetworkInterfaceType.Wireless80211 => "Wi-Fi",
-            NetworkInterfaceType.Wwanpp or NetworkInterfaceType.Wwanpp2 => "mobile network",
-            NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet => "Ethernet",
-            NetworkInterfaceType.Tunnel or NetworkInterfaceType.Ppp => "VPN",
-            _ => "network",
-        };
+        var kind = Kind(n);
         return n.Speed is <= 0 or long.MaxValue ? kind : kind + ", " + (n.Speed >= 1_000_000_000
             ? (n.Speed / 1e9).ToString("0.#", CultureInfo.InvariantCulture) + " Gbps" : (n.Speed / 1_000_000).ToString(CultureInfo.InvariantCulture) + " Mbps");
     }).Distinct());

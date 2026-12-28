@@ -1,5 +1,12 @@
 # Changes in SystemInfo
 
+## 1.7.0
+
+- /netstats tells how much the network received and sent since the computer was started, for each of Ethernet, Wi-Fi and the like, and how fast it does now. /netstats applecat tells how much of it was IRC
+- /appstats tells how long AppleCat has been open, how often it was opened, and what it used
+- /diskspace, /sysmem and /screens are short for what is asked for most
+- New: $adaptertraffic, $appuptime, $appruns, $appruntime, $apptraffic and $applines
+
 ## 1.6.0
 
 - Its variables are $sysinfo.cpu, $sysinfo.memory and so on now, and only $cpu in its own format. $sysname is $os, $sysrelease $release, $sysedition $edition, $sysversion $version, $sysbuild $build and $sysarch $arch, also as parts of /sysinfo
