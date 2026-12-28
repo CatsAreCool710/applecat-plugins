@@ -234,6 +234,13 @@ internal sealed partial class LinuxComputer(string root, Func<string, string[], 
         return (Kilobytes(known, "MemTotal"), Kilobytes(known, "MemAvailable"));
     }
 
+    /// <summary>Its own, and not what all programs share. That would be there without it too.</summary>
+    public override long OwnMemory()
+    {
+        var known = Pairs(Lines("proc/self/status"), ':');
+        return Kilobytes(known, "RssAnon") + Kilobytes(known, "RssShmem") + Kilobytes(known, "VmSwap") is > 0 and var own ? own : base.OwnMemory();
+    }
+
     public override (long Total, long Used) Swap()
     {
         var known = Pairs(Lines("proc/meminfo"), ':');

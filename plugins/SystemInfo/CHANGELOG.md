@@ -1,5 +1,10 @@
 # Changes in SystemInfo
 
+## 1.11.1
+
+- The most memory that AppleCat used is counted on a Mac as Activity Monitor does too
+- On Linux, the memory of AppleCat leaves out what all programs share
+
 ## 1.11.0
 
 - Everything tells the space once when there is only one drive. $alldrives has that of each drive and of all together

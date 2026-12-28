@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Diagnostics;
+
 namespace SystemInfo;
 
 /// <summary>What a system tells about the computer. Whatever it can't tell is empty, null or 0.</summary>
@@ -195,6 +197,13 @@ internal abstract class Computer
     /// <summary>Of the screen of a laptop, in percent.</summary>
     /// <summary>What AppleCat uses of the memory, in bytes.</summary>
     public virtual long OwnMemory() => Environment.WorkingSet;
+
+    /// <summary>The most that it was since the start.</summary>
+    public virtual long MostOwnMemory()
+    {
+        using var own = Process.GetCurrentProcess();
+        return own.PeakWorkingSet64;
+    }
 
     public virtual int? Brightness() => null;
 

@@ -172,6 +172,7 @@ public sealed class PluginTests : IDisposable
             ("etc/os-release", "NAME=\"Ubuntu\"\nVERSION_ID=\"26.04\"\nVERSION_CODENAME=resolute\n"), ("proc/sys/kernel/osrelease", "7.0.1-generic\n"),
             ("proc/cpuinfo", "processor\t: 0\nmodel name\t: Fast 9\ncpu MHz\t\t: 4000.0\nphysical id\t: 0\ncore id\t\t: 0\n\nprocessor\t: 1\nmodel name\t: Fast 9\ncpu MHz\t\t: 5000.0\nphysical id\t: 0\ncore id\t\t: 0\n\nprocessor\t: 2\ncpu MHz\t\t: 3000.0\nphysical id\t: 0\ncore id\t\t: 1\n"),
             ("proc/stat", "cpu  100 10 50 800 40 0 0 0 5 0\ncpu0 1 1 1 1\n"), ("proc/loadavg", "0.52 0.58 0.59 1/389 1234\n"),
+            ("proc/self/status", "Name:\tAppleCat\nVmRSS:\t  900 kB\nRssAnon:\t  300 kB\nRssFile:\t  590 kB\nRssShmem:\t  10 kB\nVmSwap:\t  2 kB\n"),
             ("proc/meminfo", "MemTotal:       16384000 kB\nMemFree: 1 kB\nMemAvailable:    8192000 kB\nSwapTotal:       2048000 kB\nSwapFree:        1024000 kB\n"),
             ("sys/class/hwmon/hwmon0/name", "nvme\n"), ("sys/class/hwmon/hwmon0/temp1_input", "30000\n"), ("sys/class/hwmon/hwmon1/name", "k10temp\n"), ("sys/class/hwmon/hwmon1/temp1_input", "45500\n"),
             ("sys/class/dmi/id/sys_vendor", "LENOVO\n"), ("sys/class/dmi/id/product_name", "21CB\n"), ("sys/class/dmi/id/product_version", "ThinkPad X1\n"),
@@ -196,6 +197,7 @@ public sealed class PluginTests : IDisposable
         Assert.Equal(("Fast 9", 2, 4.0, "0.52, 0.58, 0.59", 45.5), (c.Processor, c.Cores, c.SpeedNow(), c.LoadAverage(), c.Temperature()));
         Assert.Equal((160L, 1000L), c.Work());
         Assert.Equal(((16384000L * 1024, 8192000L * 1024), (2048000L * 1024, 1024000L * 1024)), (c.Memory(), c.Swap()));
+        Assert.Equal(312L * 1024, c.OwnMemory());
         Assert.Equal(("LENOVO ThinkPad X1", "LENOVO", "low power", "2 (dpkg)"), (c.Model, c.Board, c.PowerPlan(), c.Packages()));
         Assert.Equal(["AMD Radeon RX 6800"], c.Graphics);
         Assert.Equal((17163091968L, 1073741824L, 7, "amdgpu"), (c.GraphicsMemory, c.GraphicsMemoryUsed(), c.GraphicsLoad(), c.GraphicsDriver));

@@ -386,7 +386,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("handles", "Open handles", "how many files and the like they have open", () => Number(c.Running().Handles)),
             new("dotnet", ".NET", "the version of .NET that AppleCat runs on", () => Environment.Version.ToString()),
             new("appmemory", "AppleCat's memory", "how much memory AppleCat uses", () => $"{c.OwnMemory() >> 20} MB"),
-            new("apppeak", "AppleCat's most memory", "the most memory that AppleCat used since it was opened", () => { using var own = System.Diagnostics.Process.GetCurrentProcess(); return $"{own.PeakWorkingSet64 >> 20} MB"; }),
+            new("apppeak", "AppleCat's most memory", "the most memory that AppleCat used since it was opened", () => $"{Math.Max(c.MostOwnMemory(), c.OwnMemory()) >> 20} MB"),
             new("appcpu", "AppleCat's processor time", "how long AppleCat kept the processor busy since it was opened", () => LengthOrSeconds(Environment.CpuUsage.TotalTime, _times())),
             new("appversion", "AppleCat's version", "the version of AppleCat", () => ChatApp.Version),
             new("terminal", "Terminal", "what AppleCat runs in, when it is the version for a terminal", Terminal),
