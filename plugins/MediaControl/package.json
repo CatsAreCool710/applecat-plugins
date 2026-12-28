@@ -5,7 +5,7 @@
   "about": "Adds /media, which controls the music or video that plays in Spotify, Brave, VLC or nearly any other player or browser: play, pause, next, previous, seek, volume, shuffle, repeat and speed, where the player lets it.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
-  "needs": "0.1.0",
+  "needs": "0.1.0, API 2",
   "systems": [
     "windows",
     "linux"

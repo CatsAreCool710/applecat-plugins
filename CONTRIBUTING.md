@@ -29,7 +29,7 @@ Send the source, not a built library. The packages are always built here.
   "about": "What it does, in one sentence.",
   "author": "Ann Example",
   "license": "GPL-3.0-or-later",
-  "needs": "0.1.0",
+  "needs": "0.1.0, API 2",
   "systems": ["windows"],
   "changes": [
     { "version": "1.0.0", "what": ["The first version"] }
@@ -40,6 +40,7 @@ Send the source, not a built library. The packages are always built here.
 - `version` goes up with every change, and `changes` says what is new in it, the newest first. People see it before they update.
 - `author` is your name or nick. Whoever changes someone else's plugin keeps the name that is there and adds theirs, with a comma between.
 - `license` is the GNU General Public License, version 3 or later, or one that goes with it, such as MIT, BSD-3-Clause, Apache-2.0 or MPL-2.0, by its [SPDX name](https://spdx.org/licenses/).
+- `needs` is the oldest AppleCat it works with. The number after `API` goes up when AppleCat gets something new for scripts and plugins, and `ProgramVersion.Api` in the core is the newest. Someone with an older AppleCat is told to update it first, instead of getting a plugin that fails.
 - `systems` is only for a plugin that doesn't work on all of them.
 
 ## README.md and CHANGELOG.md

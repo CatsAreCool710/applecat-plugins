@@ -2,10 +2,10 @@
   "kind": "plugin",
   "name": "SystemInfo",
   "version": "1.6.0",
-  "about": "Adds /sysinfo, which tells others about your computer, or only about one part of it. Its variables, such as $cpu and $memory, work in aliases, messages and scripts.",
+  "about": "Adds /sysinfo, which tells others about your computer, or only about one part of it. Its variables, such as $sysinfo.cpu and $sysinfo.memory, work in aliases, messages and scripts.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
-  "needs": "0.1.0",
+  "needs": "0.1.0, API 2",
   "systems": [
     "windows",
     "linux"

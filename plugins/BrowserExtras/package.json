@@ -5,7 +5,7 @@
   "about": "Adds /www, which tells others the page that is open in your browser, and /pages, which lists the open tabs of Firefox, Chrome, Brave, Edge and the like, to share or copy one. Nothing is asked of any website, and private windows are never told.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
-  "needs": "0.1.0",
+  "needs": "0.1.0, API 2",
   "systems": [
     "windows"
   ],
