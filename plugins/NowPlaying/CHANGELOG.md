@@ -5,6 +5,7 @@
 - Works on the Mac: it asks Apple Music, Spotify, Apple TV, VLC and QuickTime Player, and macOS asks you once for each of them whether AppleCat may. That only happens when you use /np
 - New songs of Apple Music and Spotify are known without that permission
 - On the Mac it knows what Chrome, Brave, Edge and their relatives play when a song or video is the only page that is open, on sites such as YouTube, Netflix and Twitch. They don't tell which tab makes a sound, so with other pages or a private window open it tells nothing
+- The Mac isn't offered $np.subtitle, $np.channels, $np.format, $np.publisher and $np.place, since no player there tells them
 
 ## 1.8.0
 

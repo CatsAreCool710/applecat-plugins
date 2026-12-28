@@ -4,6 +4,7 @@
 
 - Works on the Mac with Apple Music, Spotify, Apple TV, VLC and QuickTime Player. macOS asks you once for each of them whether AppleCat may, when you first use /media
 - A player can be named by any part of its name, such as /media next -player music
+- /media repeat only goes through what the player has, such as off and all for Spotify on the Mac
 
 ## 1.2.2
 

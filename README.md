@@ -1,6 +1,8 @@
 # Plugins for AppleCat
 
-Plugins for [AppleCat](https://github.com/CatsAreCool710/applecat.windows), an IRC client. Each comes as one file that ends in `.applecat`. Press Enter on it in File Explorer: AppleCat shows what it is, who made it and its license, and asks before installing it. `/plugin install FILE` does the same without asking.
+Plugins for [AppleCat](https://github.com/CatsAreCool710/applecat.windows), an IRC client. Each comes as one file that ends in `.applecat`. Open it in File Explorer, the Finder or the like: AppleCat shows what it is, who made it and its license, and asks before installing it. `/plugin install FILE` does the same without asking.
+
+Where nothing else is said, a plugin works on every system that AppleCat does. AppleCat doesn't install one that isn't for yours.
 
 Once a plugin is loaded, its settings have a page of their own in AppleCat's settings.
 
@@ -10,7 +12,7 @@ Once a plugin is loaded, its settings have a page of their own in AppleCat's set
 
 ## BrowserExtras
 
-`/www` tells others about the page that is open in Firefox, Chrome, Brave, Edge or another relative of theirs, and `/pages` lists your tabs. For Windows and the Mac. [All about it](plugins/BrowserExtras/README.md).
+`/www` tells others about the page that is open in Firefox, Chrome, Brave, Edge or another relative of theirs, and `/pages` lists your tabs. For Windows and the Mac, without Firefox on the Mac. [All about it](plugins/BrowserExtras/README.md).
 
 ## ChannelGuard
 
@@ -22,11 +24,11 @@ Looks after channels where you are an operator: `/protect` against floods and un
 
 ## MediaControl
 
-`/media` plays, pauses, seeks and changes the volume of the music or video that plays on this computer. Only you hear of it. [All about it](plugins/MediaControl/README.md).
+`/media` plays, pauses, seeks and changes the volume of the music or video that plays on this computer. Only you hear of it. For Windows, Linux and the Mac, where it can't control browsers. [All about it](plugins/MediaControl/README.md).
 
 ## NowPlaying
 
-`/np` tells the conversation what is playing in Spotify, Brave, VLC or nearly any other player or browser, and can announce each new track. [All about it](plugins/NowPlaying/README.md).
+`/np` tells the conversation what is playing in Spotify, Brave, VLC or nearly any other player or browser, and can announce each new track. For Windows, Linux and the Mac, which has [fewer players](plugins/NowPlaying/README.md#on-the-mac). [All about it](plugins/NowPlaying/README.md).
 
 ## RoomTemps
 
@@ -34,7 +36,7 @@ Looks after channels where you are an operator: `/protect` against floods and un
 
 ## SystemInfo
 
-`/sysinfo` tells the conversation about your computer, all of it or only the parts you choose, and `/netstats` how much the network was used. For Windows, Linux and the Mac. [All about it](plugins/SystemInfo/README.md).
+`/sysinfo` tells the conversation about your computer, all of it or only the parts you choose, and `/netstats` how much the network was used. For Windows, Linux and the Mac, each with the parts that it can tell. [All about it](plugins/SystemInfo/README.md).
 
 ## Adding yours
 

@@ -56,6 +56,12 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     private bool _isLate;
     private bool _isOver;
 
+    /// <summary>A Mac is only offered what its players can tell.</summary>
+    internal bool IsMac { get; init; } = OperatingSystem.IsMacOS();
+
+    /// <summary>No player of a Mac tells these, nor which file it plays, where they could be read.</summary>
+    private static readonly HashSet<string> _notOnMac = ["subtitle", "channels", "format", "publisher", "place"];
+
     /// <summary>What the players and browsers of this computer say. Tests have others.</summary>
     internal Func<Task<IReadOnlyList<Playing>>> AskPlayers { get; init; } = Players.AskAsync;
 
@@ -70,13 +76,14 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         applecat.VariableSpace = "np";
         Players.Start();
         applecat.OnUnload(() => _isOver = true);
+        ImmutableArray<(string Name, string Value)> Offered(ImmutableArray<(string Name, string Value)> all) => IsMac ? [.. all.Select(p => (p.Name, Formats.Without(p.Value, _notOnMac)))] : all;
         var format = applecat.AddSetting(new ExtensionSetting("format", "What /np says", _presets[0].Value)
         {
             HasVariables = true,
-            Presets = _presets,
+            Presets = Offered(_presets),
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as /me is listening to $track" : null,
         });
-        var video = applecat.AddSetting(new ExtensionSetting("video_format", "What /np says for a video, or blank for the same", _videoPresets[0].Value) { HasVariables = true, Presets = _videoPresets });
+        var video = applecat.AddSetting(new ExtensionSetting("video_format", "What /np says for a video, or blank for the same", _videoPresets[0].Value) { HasVariables = true, Presets = Offered(_videoPresets) });
         string Format() => Now()?.Type == "video" && video().Trim() is { Length: > 0 } its ? its : format();
         _preferred = applecat.AddSetting(new ExtensionSetting("preferred_players", "Players to prefer when several play, first to last, such as Spotify, VLC", ""));
         _ignored = applecat.AddSetting(new ExtensionSetting("ignored_players", "Players to ignore, such as Brave, Edge"));
@@ -90,16 +97,23 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         _after = applecat.AddSetting(new ExtensionSetting("announce_after", "Announce a track once it has played (seconds, so that skipped ones aren't)", "30") { Kind = ExtensionSettingKind.Number, Most = 600, Tab = Announcing });
         _every = applecat.AddSetting(new ExtensionSetting("announce_every", "Announce at most once every (minutes, 0 for every track)", "3") { Kind = ExtensionSettingKind.Number, Most = 120, Tab = Announcing });
 
-        void Add(string name, string about, Func<Playing, string> read) => applecat.AddVariable(name, about, () => Now() is { } playing ? read(playing) : "");
+        void Add(string name, string about, Func<Playing, string> read, string? onMac = null)
+        {
+            if (!IsMac || !_notOnMac.Contains(name))
+            {
+                applecat.AddVariable(name, IsMac ? onMac ?? about : about, () => Now() is { } playing ? read(playing) : "");
+            }
+        }
+
         Add("track", "what is playing, such as Artist - Title", p => p.Track);
         Add("artist", "who made what is playing", p => p.Artist);
         Add("title", "the title of what is playing", p => p.Title);
         Add("album", "the album it is on", p => p.Album);
         Add("albumartist", "who made the album", p => p.AlbumArtist);
-        Add("composer", "who composed it, when its file is known", p => p.Composer);
+        Add("composer", "who composed it, when its file is known", p => p.Composer, "who composed it, when Apple Music tells");
         Add("genre", "its genre", p => p.Genre);
-        Add("year", "the year it is from, when its file is known", p => p.Year > 0 ? p.Year.ToString(CultureInfo.InvariantCulture) : "");
-        Add("disc", "which disc of the album it is on, when its file is known", p => p.Disc > 0 ? p.Disc.ToString(CultureInfo.InvariantCulture) : "");
+        Add("year", "the year it is from, when its file is known", p => p.Year > 0 ? p.Year.ToString(CultureInfo.InvariantCulture) : "", "the year it is from, when Apple Music or Apple TV tells");
+        Add("disc", "which disc of the album it is on, when its file is known", p => p.Disc > 0 ? p.Disc.ToString(CultureInfo.InvariantCulture) : "", "which disc of the album it is on, or which season of a show");
         Add("number", "its number on the album", p => p.Number > 0 ? p.Number.ToString(CultureInfo.InvariantCulture) : "");
         Add("length", "how long it is, such as 3:45", p => Length(p.Length));
         Add("position", "how far it has played, such as 1:23", p => p.Length > TimeSpan.Zero ? Length(p.Position) : "");
@@ -107,24 +121,24 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         Add("progress", "how far it is, such as 1:23/3:45", p => p.Length > TimeSpan.Zero ? $"{(p.Position > TimeSpan.Zero ? Length(p.Position) : "0:00")}/{Length(p.Length)}" : "");
         Add("tracks", "how many tracks the album has", p => p.Count > 0 ? p.Count.ToString(CultureInfo.InvariantCulture) : "");
         Add("subtitle", "its subtitle", p => p.Subtitle);
-        Add("bitrate", "its bitrate, such as 320 kbps, when its file is known", p => p.Bitrate > 0 ? $"{p.Bitrate} kbps" : "");
-        Add("samplerate", "its sample rate, such as 44.1 kHz, when its file is known", p => p.SampleRate > 0 ? $"{(p.SampleRate / 1000.0).ToString("0.#", CultureInfo.InvariantCulture)} kHz" : "");
+        Add("bitrate", "its bitrate, such as 320 kbps, when its file is known", p => p.Bitrate > 0 ? $"{p.Bitrate} kbps" : "", "its bitrate, such as 256 kbps, when Apple Music or Apple TV tells");
+        Add("samplerate", "its sample rate, such as 44.1 kHz, when its file is known", p => p.SampleRate > 0 ? $"{(p.SampleRate / 1000.0).ToString("0.#", CultureInfo.InvariantCulture)} kHz" : "", "its sample rate, such as 44.1 kHz, when Apple Music or Apple TV tells");
         Add("channels", "stereo, mono or how many channels it has, when its file is known", p => p.Channels switch { <= 0 => "", 1 => "mono", 2 => "stereo", 6 => "5.1", 8 => "7.1", var n => $"{n} channels" });
         Add("format", "the kind of its file, such as MP3, when that is known", p => p.Format);
-        Add("bpm", "its beats a minute, when its file says so", p => p.Beats > 0 ? p.Beats.ToString(CultureInfo.InvariantCulture) : "");
+        Add("bpm", "its beats a minute, when its file says so", p => p.Beats > 0 ? p.Beats.ToString(CultureInfo.InvariantCulture) : "", "its beats a minute, when Apple Music tells");
         Add("publisher", "who published it, when its file says so", p => p.Publisher);
-        Add("comment", "the comment in its file", p => p.Comment);
+        Add("comment", "the comment in its file", p => p.Comment, "its comment, when Apple Music or Apple TV tells");
         Add("place", "its place in the list of Winamp or WACUP, such as 12/80", p => p.Place > 0 && p.ListLength > 0 ? $"{p.Place}/{p.ListLength}" : "");
-        Add("volume", "how loud Windows is, or the player on Linux and Mac, such as 40%", p => p.Volume is { } volume ? $"{volume}%" : "");
+        Add("volume", "how loud Windows is, or the player on Linux, such as 40%", p => p.Volume is { } volume ? $"{volume}%" : "", "how loud the player is, such as 40%");
         Add("speed", "how fast it plays, such as 1.5x, when that isn't the usual speed", p => p.Speed is > 0 and not 1 ? p.Speed.ToString("0.##", CultureInfo.InvariantCulture) + "x" : "");
-        Add("type", "music, video or image, when the player tells", p => p.Type);
+        Add("type", "music, video or image, when the player tells", p => p.Type, "music or video, when the player tells");
         Add("state", "playing or paused", p => p.IsPlaying ? "playing" : "paused");
         Add("percent", "how much of it has played, such as 40%", p => p.Length > TimeSpan.Zero ? (int)(100 * p.Position / p.Length) + "%" : "");
         Add("endsat", "when it will be over, such as 14:30", p => p.IsPlaying && p.Length > p.Position && p.Speed > 0
             ? (DateTime.Now + ((p.Length - p.Position) / p.Speed)).ToString("t", CultureInfo.CurrentCulture) : "");
         Add("shuffle", "shuffle, when the player plays in any order", p => p.IsShuffled ? "shuffle" : "");
         Add("repeat", "repeat track or repeat all, when the player does that", p => p.Repeat);
-        Add("link", "its address on the web, when a browser plays it in the tab that it shows, or when the player tells it on Linux and Mac", Address);
+        Add("link", "its address on the web, when a browser plays it in the tab that it shows, or when the player tells it on Linux", Address, "its address on the web, when a browser or Spotify plays it");
         Add("player", "the app that plays it, such as Spotify or Brave", p => p.Player);
         Add("site", "the site that it is on, such as YouTube or Netflix, when a browser plays it and the site is a known one", Site);
         Add("playedon", "the site that it is on, or the app that plays it when there is none", p => Site(p) is { Length: > 0 } site ? site : p.Player);

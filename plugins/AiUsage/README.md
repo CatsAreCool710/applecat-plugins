@@ -1,6 +1,6 @@
 # AiUsage
 
-Tells others how much you have used the AI coding tool that you work with. It knows Codex and Claude Code, and takes the one that is open, or that you used last when both are.
+Tells others how much you have used the AI coding tool that you work with. It knows Codex and Claude Code, and takes the one that is open, or that you used last when both are. It is only for Windows.
 
 ## Commands
 

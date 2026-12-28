@@ -33,6 +33,52 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         + "[, $memory memory][, $memorytype][, $memorymodules modules][, made by $memorymaker][, room for $memorymost][, $memoryused in use][, $memoryload][, $memoryfree free][, page file $swap][, $swapused of it in use]"
         + "[, storage $storage][, by drive $drivespace][, $storagefree free of $storagetotal on all drives][, drives $disks][, disc drive $opticaldrives][, file system $filesystem][, screens $screens][, monitors $monitors][, scale $scale][, $theme theme][, desktop $desktop][, sound $audio][, microphone $microphone]"
         + "[, battery $battery][, $batterytime left][, battery health $batteryhealth][, charged $batterycycles times][, power plan $powerplan][, up $uptime][, on since $started][, longest $uptimerecord][, $processes processes][, .NET $dotnet][, AppleCat uses $appmemory][, open for $appuptime]";
+
+    /// <summary>A Mac is only offered what it can tell.</summary>
+    internal bool IsMac { get; init; } = OperatingSystem.IsMacOS();
+
+    /// <summary>What no Mac has, or none tells without a permission.</summary>
+    private static readonly HashSet<string> _notOnMac =
+    [
+        "edition", "board", "boardmaker", "boardname", "boardversion", "biosdate", "secureboot", "cpuspeednow", "cpusocket", "cpubus", "cpumultiplier", "cputemp",
+        "gpumemoryused", "gpuspeed", "gputemp", "gpupower", "gpufan", "gpudriver", "memorymost", "desktop",
+    ];
+
+    /// <summary>What some parts are on a Mac, where the usual words are about other systems.</summary>
+    private static readonly Dictionary<string, (string? Title, string About)> _onMac = new()
+    {
+        ["os"] = (null, "the system, which is macOS"),
+        ["release"] = (null, "its version, such as 26.1"),
+        ["version"] = (null, "the name of its version, such as Tahoe"),
+        ["build"] = (null, "its build, such as 25B78"),
+        ["arch"] = (null, "the kind of processor, such as Arm64"),
+        ["installed"] = ("Set up", "when the Mac was set up"),
+        ["packages"] = (null, "how many packages Homebrew has, such as 120 (Homebrew)"),
+        ["bios"] = (null, "the version of its firmware"),
+        ["cpuspeed"] = (null, "its usual speed, such as 3.8 GHz, on a Mac with an Intel processor"),
+        ["cpucache"] = (null, "its caches, such as L1 192 KB, L2 16 MB"),
+        ["loadaverage"] = (null, "how many programs wanted the processor over 1, 5 and 15 minutes"),
+        ["gpumemory"] = (null, "how much memory the graphics have, on a Mac where they have their own"),
+        ["memorytype"] = (null, "the kind of its memory, such as LPDDR5"),
+        ["memorymodules"] = (null, "how many memory modules it has, such as 2 of 4, on a Mac where they can be changed"),
+        ["memorymaker"] = (null, "who made its memory"),
+        ["swap"] = ("Swap", "how much of the drive is there for when memory runs out"),
+        ["swapused"] = ("Swap in use", "how much of that is in use"),
+        ["filesystem"] = (null, "how files are kept on the system drive, such as apfs"),
+        ["disks"] = (null, "its drives by name, such as APPLE SSD AP1024Z (1.0 TB, NVMe SSD)"),
+        ["screen"] = (null, "its main screen, such as 3024x1964 at 120 Hz"),
+        ["monitors"] = (null, "its screens by name, such as Studio Display"),
+        ["powerplan"] = ("Energy mode", "how it saves power: automatic, low power or high power"),
+        ["screenreader"] = (null, "the screen reader that is running, such as VoiceOver"),
+        ["contrast"] = ("Increase contrast", "on, when Increase contrast is"),
+    };
+
+    /// <summary>A format to choose, with only what this system can tell, in its words.</summary>
+    private string Offered(string format) => IsMac
+        ? NowPlaying.Formats.Without(format, _notOnMac).Replace("page file $swap", "swap $swap", StringComparison.Ordinal).Replace("power plan $", "energy mode $", StringComparison.Ordinal)
+            .Replace("contrast theme $", "increase contrast $", StringComparison.Ordinal).Replace("installed $", "set up $", StringComparison.Ordinal)
+        : format;
+
     private Func<string> _sizes = static () => "GB";
     private Func<string> _units = static () => "auto";
     private Func<string> _decimals = static () => "0";
@@ -44,17 +90,17 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.Title = "System info";
         applecat.VariableSpace = "sysinfo";
-        var format = applecat.AddSetting(new ExtensionSetting("format", "What /sysinfo says", Usual)
+        var format = applecat.AddSetting(new ExtensionSetting("format", "What /sysinfo says", Offered(Usual))
         {
             HasVariables = true,
             Presets =
             [
-                ("Usual", Usual),
+                ("Usual", Offered(Usual)),
                 ("Short", "[$cpu][, $memory memory][, $gpu]"),
                 ("Memory and storage", "[$memoryused of $memory memory in use][, storage $storage]"),
-                ("Everything", Everything),
-                ("Everything, with what says something about you, such as your screen reader and private address", Everything
-                    + "[, screen reader $screenreader][, contrast theme $contrast][, language $language][, online by $connection][, network adapter $networkadapter][, $bandwidth][, traffic $traffic][, by adapter $adaptertraffic][, AppleCat opened $appruns][, open for $appruntime in all][, IRC traffic $apptraffic][, $applines][, computer name $computername][, user $username][, private address $privateaddress]"),
+                ("Everything", Offered(Everything)),
+                ("Everything, with what says something about you, such as your screen reader and private address", Offered(Everything
+                    + "[, screen reader $screenreader][, contrast theme $contrast][, language $language][, online by $connection][, network adapter $networkadapter][, $bandwidth][, traffic $traffic][, by adapter $adaptertraffic][, AppleCat opened $appruns][, open for $appruntime in all][, IRC traffic $apptraffic][, $applines][, computer name $computername][, user $username][, private address $privateaddress]")),
                 ("Only the system and the time since restart", "$os[ $release][, up $uptime]"),
             ],
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $cpu, $memory memory" : null,
@@ -63,7 +109,8 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         {
             Kind = ExtensionSettingKind.Choice,
             Choices = ["GB", "GB1000", "GiB"],
-            ChoiceLabels = ["GB and TB, counted in 1024s as Windows does", "GB and TB, counted in 1000s as on the box", "GiB and TiB"],
+            ChoiceLabels = IsMac ? ["GB and TB, counted in 1024s", "GB and TB, counted in 1000s as macOS does, and as on the box", "GiB and TiB"]
+                : ["GB and TB, counted in 1024s as Windows does", "GB and TB, counted in 1000s as on the box", "GiB and TiB"],
         });
         _units = applecat.AddSetting(new ExtensionSetting("units", "Units", "auto")
         {
@@ -86,7 +133,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         });
 
         _computer = Ask() ?? _computer;
-        foreach (var part in Parts())
+        foreach (var part in Parts().Where(p => !IsMac || !_notOnMac.Contains(p.Name)).Select(p => IsMac && _onMac.TryGetValue(p.Name, out var its) ? p with { Title = its.Title ?? p.Title, About = its.About } : p))
         {
             applecat.AddVariable(part.Name, part.About, () => _measured.Value?.GetValueOrDefault(part.Name) ?? part.Read());
             _parts.Add(part);

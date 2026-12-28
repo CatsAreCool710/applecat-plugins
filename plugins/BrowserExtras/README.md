@@ -1,12 +1,12 @@
 # BrowserExtras
 
-Tells others about the page that you have open in Firefox, Chrome, Brave, Edge or another relative of theirs, and lists your tabs. It is for Windows and the Mac.
+Tells others about the page that you have open in Firefox, Chrome, Brave, Edge or another relative of theirs, and lists your tabs. It is for Windows and the Mac, where [Firefox can't be asked](#on-the-mac).
 
 - `/www` tells this conversation the title and link of the page in the browser window that you used last, and which browser that is. `/www -me` tells only you.
 - `/www firefox` takes the page of that browser, and `/www title`, `/www link`, `/www site`, `/www browser` and `/www tabs` tell only that part.
 - `/pages all` tells this conversation your open pages, up to 10 at first. `/pages all -me` tells only you, which is good to do before. When Now playing is installed, YouTube and other sites that it knows are left out.
 - `/browsers` tells which browsers are open, with how many tabs.
-- `/pages` lists the open tabs of every browser, with which of them plays sound. `/pages cat` has only those with that word. You can tell this conversation about one, or copy its link or title. Only you see the list.
+- `/pages` lists the open tabs of every browser, on Windows with which of them plays sound. `/pages cat` has only those with that word. You can tell this conversation about one, or copy its link or title. Only you see the list.
 - Its settings are **What /www says**, **What /pages all says** and **What /browsers says**, each with presets, **Most pages that /pages all names**, **Leave YouTube and the like out of /pages all when Now playing is installed**, **Leave tabs whose address isn't known out of /pages all** (only on Windows), and **Browsers to ignore, such as Edge, Brave**. The Mac has one more, **Include Safari**.
 - The variables are `$www.title`, `$www.link`, `$www.site` and `$www.browser` for the page, and `$www.pages`, `$www.links`, `$www.sites`, `$www.tabs`, `$www.browsers` and `$www.browserswithtabs` for all of them.
 - All are in the Extras menu, under Browser, and can have keys.
@@ -25,7 +25,7 @@ Ordinary links stay as they are: articles, headings such as `#installation`, and
 
 ## On the Mac
 
-- It works with Chrome, Brave, Edge, Vivaldi, Opera and Chromium, which give the link of every tab. They don't tell which one plays sound. Firefox takes no questions there.
+- It works with Chrome, Brave, Edge, Vivaldi, Opera and Chromium, which give the link of every tab, so there is no setting to leave out those without. They don't tell which one plays sound. Firefox takes no questions there.
 - When you first use one of the commands, macOS asks for each browser that is open whether AppleCat may control it. It has no smaller permission for asking about pages. If you say no, the commands tell you so, and you can change it in System Settings, Privacy & Security, Automation.
 - `/www` tells the page of the browser that you used last. When that one can't be read, since you said no, or since it is Firefox, or Safari without the setting below, nothing is told and you hear why. The same goes when no window of your browsers is on the screen. The page of another browser is only told when you name it, such as `/www brave`.
 - When a tab is moved or goes to another page while it is asked about, AppleCat asks again, and tells nothing when that goes on.

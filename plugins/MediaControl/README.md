@@ -1,6 +1,6 @@
 # MediaControl
 
-`/media` controls the music or video that plays on this computer, in Spotify, Brave, VLC or nearly any other player or browser. Only you hear of it.
+`/media` controls the music or video that plays on this computer. On Windows and Linux that is in Spotify, Brave, VLC or nearly any other player or browser, and on the Mac in Apple Music, Spotify, Apple TV, VLC and QuickTime Player. Only you hear of it.
 
 - `/media` tells what plays, how far it is, and how loud.
 - `/media play`, `pause`, `toggle`, `stop`, `next` and `prev`.
@@ -19,10 +19,10 @@ On the Mac it controls Apple Music, Spotify, Apple TV, VLC and QuickTime Player.
 - Spotify: stop, and repeat of one track. `/media repeat` goes between off and all there.
 - Apple TV and VLC: shuffle, repeat and speed.
 - QuickTime Player: next, previous and shuffle. It has one video at a time, so repeat is off or track.
-- Browsers can't be controlled.
+- Browsers can't be controlled at all. They don't let other programs play, pause or seek there.
 
 ## Settings
 
 - **Player to control, such as Spotify**: blank takes the one that plays.
-- **Players to leave alone, such as Brave, Edge**.
+- **Players to leave alone, such as Brave, Edge**. On the Mac the examples are VLC and Spotify.
 - **Forward and back go by** and **Volume up and down change it by**: how far one step goes.

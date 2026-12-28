@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+extern alias media;
+
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AppleCat.Core.Extensions;
@@ -110,6 +112,34 @@ public sealed class RulesTests : IDisposable
 
         // What people have saved goes on working after an update. The library of BrowserExtras that isn't for Windows is for the Mac.
         CheckNames(it, name, isMac: OperatingSystem.IsMacOS() || (name == "BrowserExtras" && !IsForWindows));
+    });
+
+    /// <summary>What can't be done on a Mac is in no name, text or format there. These are what they are there on any system, but ask nothing.</summary>
+    [Theory]
+    [InlineData("MediaControl")]
+    [InlineData("NowPlaying")]
+    [InlineData("SystemInfo")]
+    public void A_Mac_is_only_offered_what_can_be_done_there(string name) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var it = Apart.Start(t, name switch
+        {
+            "MediaControl" => new media::MediaControl.MediaControlPlugin { IsMac = true, Find = static () => Task.FromResult<IReadOnlyList<media::MediaControl.IPlayer>>([]) },
+            "NowPlaying" => new NowPlaying.NowPlayingPlugin { IsMac = true, AskPlayers = static () => Task.FromResult<IReadOnlyList<NowPlaying.Playing>>([]) },
+            _ => new SystemInfo.SystemInfoPlugin { IsMac = true },
+        });
+        CheckNames(it, name, isMac: true);
+        var variables = it.Variables.Select(v => v.Name).ToHashSet();
+        var formats = it.OwnSettings.SelectMany(s => s.Presets.Append((Name: s.Name, Value: s.HasVariables ? s.Usual : ""))).ToList();
+        Assert.All(formats, f => Assert.All(Regex.Matches(f.Value, @"\$(\w+)"), v => Assert.Contains(v.Groups[1].Value, variables)));
+        Assert.All(formats.Where(f => f.Name.StartsWith("Everything", StringComparison.Ordinal)), f => Assert.Equal(f.Value.Count(c => c == '['), f.Value.Count(c => c == ']')));
+        var twice = _twice.GetValueOrDefault(name, "").Split(' ');
+        var everything = string.Join(' ', formats.Where(f => f.Name.StartsWith("Everything", StringComparison.Ordinal)).Select(f => f.Value));
+        Assert.All(everything.Length > 0 ? variables.Except(twice) : [], v => Assert.Matches($@"\${v}(?![a-z])", everything));
+
+        // Nothing is about another system, nor about players that only those have.
+        var texts = it.Variables.Select(v => v.About).Concat(it.Commands.Select(c => c.Command.About)).Concat(it.OwnSettings.SelectMany(s => s.ChoiceLabels.Append(s.Label))).Concat(formats.Select(f => f.Name));
+        Assert.All(texts, text => Assert.DoesNotMatch("Windows|Linux|Winamp|WACUP|foobar|NVDA|Orca", text));
     });
 
 #if WINDOWS

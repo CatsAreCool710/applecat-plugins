@@ -33,6 +33,9 @@ public sealed class MediaControlPlugin : IPlugin, IDisposable
     private Func<string> _which = static () => "";
     private IReadOnlyList<string> _known = [];
 
+    /// <summary>The browsers of a Mac can't be controlled, so none is named there.</summary>
+    internal bool IsMac { get; init; } = OperatingSystem.IsMacOS();
+
     /// <summary>Finds the players of this computer. Tests have others.</summary>
     internal Func<Task<IReadOnlyList<IPlayer>>> Find { get; init; } = Players.FindAsync;
 
@@ -44,7 +47,7 @@ public sealed class MediaControlPlugin : IPlugin, IDisposable
         applecat.Title = "Media control";
         Players.Start();
         _which = applecat.AddSetting(_player);
-        _ignored = applecat.AddSetting(new ExtensionSetting("ignored_players", "Players to leave alone, such as Brave, Edge"));
+        _ignored = applecat.AddSetting(new ExtensionSetting("ignored_players", IsMac ? "Players to leave alone, such as VLC, Spotify" : "Players to leave alone, such as Brave, Edge"));
         _step = applecat.AddSetting(new ExtensionSetting("step", "Forward and back go by (seconds)", "10") { Kind = ExtensionSettingKind.Number, Least = 1, Most = 3600 });
         _volumeStep = applecat.AddSetting(new ExtensionSetting("volume_step", "Volume up and down change it by (percent)", "10") { Kind = ExtensionSettingKind.Number, Least = 1, Most = 100 });
         _says = applecat.AddSetting(new ExtensionSetting("says", "What you hear after a command", "track")

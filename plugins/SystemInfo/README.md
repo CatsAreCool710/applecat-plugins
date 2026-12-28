@@ -28,7 +28,18 @@ For what is asked for most there are short commands. With `-me` after them, only
   - AppleCat: `$sysinfo.dotnet`, `$sysinfo.appmemory` and `$sysinfo.appuptime`.
   - What says something about you: `$sysinfo.screenreader`, `$sysinfo.contrast`, `$sysinfo.language`, `$sysinfo.connection`, `$sysinfo.networkadapter`, `$sysinfo.traffic`, `$sysinfo.adaptertraffic`, `$sysinfo.apptraffic`, `$sysinfo.applines`, `$sysinfo.appruns`, `$sysinfo.appruntime`, `$sysinfo.received`, `$sysinfo.sent`, `$sysinfo.bandwidth`, `$sysinfo.download`, `$sysinfo.upload`, `$sysinfo.computername`, `$sysinfo.username` and `$sysinfo.privateaddress`.
 
-It works on Windows, Linux and the Mac. What a computer doesn't tell is blank, such as the temperature of the processor on Windows, which only an administrator can read. A Mac of Apple's own processors doesn't tell the speed or temperature of the processor, and its graphics use the memory of the computer. On the Mac, `$sysinfo.packages` counts those of Homebrew, and nothing needs a permission.
+It works on Windows, Linux and the Mac. What a computer doesn't tell is blank, such as the temperature of the processor on Windows, which only an administrator can read.
+
+## On the Mac
+
+Nothing needs a permission. `$sysinfo.packages` counts those of Homebrew, and `$sysinfo.installed` is when the Mac was set up. A Mac with a processor of Apple's own leaves the speed of the processor, the graphics memory and the memory modules blank, since it doesn't have them or doesn't tell.
+
+These parts aren't there at all, neither as variables nor in the list and the presets:
+
+- `$sysinfo.edition`, `$sysinfo.desktop` and `$sysinfo.secureboot`
+- of the main board and firmware: `$sysinfo.board`, `$sysinfo.boardmaker`, `$sysinfo.boardname`, `$sysinfo.boardversion`, `$sysinfo.biosdate` and `$sysinfo.memorymost`
+- of the processor: `$sysinfo.cpuspeednow`, `$sysinfo.cpusocket`, `$sysinfo.cpubus`, `$sysinfo.cpumultiplier` and `$sysinfo.cputemp`
+- of the graphics: `$sysinfo.gpumemoryused`, `$sysinfo.gpuspeed`, `$sysinfo.gputemp`, `$sysinfo.gpupower`, `$sysinfo.gpufan` and `$sysinfo.gpudriver`
 
 ## In the status bar
 

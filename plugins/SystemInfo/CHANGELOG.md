@@ -5,6 +5,7 @@
 - Works on the Mac: the system, model, processor, graphics, screens, memory, drives, sound, battery, theme and packages of Homebrew. macOS tells all of it without a permission
 - Knows VoiceOver as a screen reader
 - The time since restart counts the time that a Mac was asleep
+- The Mac isn't offered what it doesn't tell, such as the main board, temperatures and the edition
 
 ## 1.8.2
 
