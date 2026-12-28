@@ -90,7 +90,7 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
         _every = applecat.AddSetting(new ExtensionSetting("announce_every", "When announcing is turned on, minutes between announcements", "60") { Kind = ExtensionSettingKind.Number, Least = 10, Most = 1440, Tab = Announcing });
 
         void Add(string name, string about, Func<Room, string> read) => applecat.AddVariable(name, about,
-            () => Words.Join([.. Told(applecat.App.Clock.GetUtcNow()).Select(r => (r.Name, Text: read(r))).Where(r => r.Text.Length > 0).Select(r => $"{r.Text} in {r.Name}")]));
+            () => Words.InRooms(Told(applecat.App.Clock.GetUtcNow()).Select(r => (r.Name, read(r)))));
         Add("roomtemps", "how warm your rooms are, such as 23.4°C in Bedroom. Without a reading from the last half hour, all of these are empty", r => Degrees(r, r.Temperature));
         Add("roomhumidity", "how humid they are, such as 51% in Bedroom", r => r.Humidity is { } humidity ? Words.Percent(humidity) : "");
         Add("roomclimate", "both, such as 23.4°C with 51% humidity in Bedroom", Climate);

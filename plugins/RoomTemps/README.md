@@ -36,7 +36,7 @@ What your air conditioner is set to can show others whether you are at home. It 
 
 They work in aliases, messages and scripts too. They are about 15 minutes old at most while Sensibo can be reached, and empty without a reading from the last half hour.
 
-- `$roomtemps`: how warm the rooms are
+- `$roomtemps`: how warm the rooms are. Rooms with the same are named together, here and in the others, such as 21°C in Bedroom and Lounge room
 - `$roomhumidity`: how humid they are
 - `$roomclimate`: both
 - `$roomfeels`: how warm they feel
