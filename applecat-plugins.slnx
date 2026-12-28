@@ -5,6 +5,7 @@
   <Project Path="plugins/FileServers/FileServers.csproj" />
   <Project Path="plugins/MediaControl/MediaControl.csproj" />
   <Project Path="plugins/NowPlaying/NowPlaying.csproj" />
+  <Project Path="plugins/RoomTemps/RoomTemps.csproj" />
   <Project Path="plugins/SystemInfo/SystemInfo.csproj" />
   <Project Path="tests/AppleCat.Plugins.Tests/AppleCat.Plugins.Tests.csproj" />
 </Solution>

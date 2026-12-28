@@ -20,6 +20,7 @@
     <!-- It has some of the same code as Now playing, so its names are kept apart. -->
     <ProjectReference Include="../../plugins/MediaControl/MediaControl.csproj" Aliases="media" />
     <ProjectReference Include="../../plugins/NowPlaying/NowPlaying.csproj" />
+    <ProjectReference Include="../../plugins/RoomTemps/RoomTemps.csproj" />
     <ProjectReference Include="../../plugins/SystemInfo/SystemInfo.csproj" />
     <Compile Include="../../applecat.core/tests/AppleCat.Core.Tests/Helpers.cs" Link="Helpers.cs" />
     <Using Include="Xunit" />

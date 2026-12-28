@@ -28,6 +28,10 @@ Looks after channels where you are an operator: `/protect` against floods and un
 
 `/np` tells the conversation what is playing in Spotify, Brave, VLC or nearly any other player or browser, and can announce each new track. [All about it](plugins/NowPlaying/README.md).
 
+## RoomTemps
+
+`/roomtemp` tells others how warm your rooms are, from the Sensibo controllers of your air conditioners. It can announce it. It needs an API key of your Sensibo account. [All about it](plugins/RoomTemps/README.md).
+
 ## SystemInfo
 
 `/sysinfo` tells the conversation about your computer, all of it or only the parts you choose. For Windows and Linux. [All about it](plugins/SystemInfo/README.md).
