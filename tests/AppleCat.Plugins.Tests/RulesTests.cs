@@ -88,7 +88,10 @@ public sealed class RulesTests : IDisposable
 #if !WINDOWS
         using (var package = JsonDocument.Parse(File.ReadAllText(Path.Combine(_root, "plugins", name, "package.json"))))
         {
-            Assert.SkipWhen(package.RootElement.TryGetProperty("systems", out var systems) && !systems.EnumerateArray().Any(s => s.GetString() != "windows"), "Only for Windows");
+            var systems = package.RootElement.TryGetProperty("systems", out var its) ? its.EnumerateArray().Select(s => s.GetString()).ToList() : [];
+            var here = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
+            Assert.SkipWhen(systems is ["windows"], "Only for Windows");
+            Assert.SkipWhen(systems.Count > 0 && !systems.Contains(here), "Not for this system");
         }
 #endif
 
