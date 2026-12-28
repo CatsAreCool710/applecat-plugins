@@ -452,6 +452,14 @@ public sealed class AiUsageTests : IDisposable
             var clock = new FakeTimeProvider(_now);
             using var server = new ScriptedServer();
             await using var t = new TestApp(server.Config("#a", "#b"), clock: clock, folder: Path.Combine(_folder, "data")) { Server = server };
+            if (!OperatingSystem.IsWindows())
+            {
+                // There it can't be had at all.
+                var refused = Assert.ThrowsAny<Exception>(() => PluginTests.Install(t, typeof(AiUsagePlugin), _folder));
+                Assert.Contains("AiUsage works only on Windows", refused.Message, StringComparison.Ordinal);
+                return;
+            }
+
             var it = PluginTests.Install(t, typeof(AiUsagePlugin), _folder);
 
             // AppleCat loads a copy of its own, and what is really open here mustn't count.
