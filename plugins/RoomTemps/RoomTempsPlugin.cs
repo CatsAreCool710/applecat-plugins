@@ -87,7 +87,7 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
         });
         _hidden = applecat.AddSetting(new ExtensionSetting("hidden", "Rooms never to tell about, with commas between them"));
         _isAnnounced = applecat.AddConversationSetting(_announcing);
-        _every = applecat.AddSetting(new ExtensionSetting("announce_every", "Announce once every (minutes)", "60") { Kind = ExtensionSettingKind.Number, Least = 10, Most = 1440, Tab = Announcing });
+        _every = applecat.AddSetting(new ExtensionSetting("announce_every", "When announcing is turned on, minutes between announcements", "60") { Kind = ExtensionSettingKind.Number, Least = 10, Most = 1440, Tab = Announcing });
 
         void Add(string name, string about, Func<Room, string> read) => applecat.AddVariable(name, about,
             () => Words.Join([.. Told(applecat.App.Clock.GetUtcNow()).Select(r => (r.Name, Text: read(r))).Where(r => r.Text.Length > 0).Select(r => $"{r.Text} in {r.Name}")]));

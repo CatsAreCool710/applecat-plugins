@@ -28,7 +28,7 @@ Keep the key to yourself: whoever has it can control your air conditioners. Appl
 - **What /roomtemp says**: choose one of the presets, or write your own. Put a part in brackets to leave it out when there is nothing to fill in.
 - **Temperatures in**: what the Sensibo app uses, Celsius, Fahrenheit or both.
 - **Rooms never to tell about**: their names, with commas between them. Only `/roomtemp list` shows them.
-- **Announce once every (minutes)**: 60 at first, and 10 at least.
+- **When announcing is turned on, minutes between announcements**: 60 at first, and 10 at least. It announces nothing until you turn that on in a conversation.
 
 What your air conditioner is set to can show others whether you are at home. It is only told when you choose a format with `$roomac` in it.
 
