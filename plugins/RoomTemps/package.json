@@ -3,15 +3,17 @@
   "name": "RoomTemps",
   "version": "1.0.0",
   "about": "Adds /roomtemp, which tells others how warm your rooms are, from your Sensibo air conditioner controllers. It can announce it by itself where you want that. It needs an API key of your Sensibo account, asks only Sensibo's own site, and never changes anything there.",
-  "author": "Apple",
+  "author": "Apple, Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
   "needs": "0.1.0",
   "changes": [
     {
       "version": "1.0.0",
       "what": [
-        "The first version: /roomtemp, with a format and variables, for all rooms or one",
-        "Announces your room temperatures by itself in the channels where you want that"
+        "The first version: /roomtemp, for all rooms or one, in one of six formats or your own",
+        "Your own words for each room, with 20 variables, such as $roomtemp.temps, $roomtemp.average and $roomtemp.humidity",
+        "Announces your room temperatures by itself in the channels where you want that",
+        "/roomtemp signin asks for the key of your Sensibo account and tries it, and /roomtemp signout deletes it here"
       ]
     }
   ]

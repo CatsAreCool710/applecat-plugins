@@ -28,38 +28,38 @@ Tells others how much you have used the AI coding tool that you work with. It kn
 
 They work in aliases, messages and scripts too. They are at most 5 minutes old, and empty when no tool is open.
 
-- `$aiagent`: the tool that is open, such as Codex
-- `$aiall`: every tool that you used today, with its tokens
-- `$aimodel`: the model that it used
-- `$aimodels`: every model that answered today, with those of helpers
-- `$aieffort`: how hard the model was told to think, such as high
-- `$aiusage`: how much of its limits you have used, such as 49% of this week's limit
-- `$aileft`: how much of its limits you have left, such as 51% of this week's limit
-- `$aireset`: how long it is until the first of these limits starts again, such as 5 days
-- `$aihours`: how much of the limit of a few hours you have used, such as 12%
-- `$aihoursreset`: how long it is until the limit of a few hours starts again
-- `$aiweek`: how much of the limit of days, a week or a month you have used, such as 49%
-- `$aiweekreset`: how long it is until the limit of days, a week or a month starts again
-- `$aicontext`: how full its context is in your last conversation, such as 46% of 1M
-- `$aicontexttokens`: how many tokens your last conversation has in it now
-- `$aitokens`: how many tokens it read and wrote today, such as 1.2M
-- `$aichattokens`: how many of them your last conversation took
-- `$airead`: how many tokens it read today for the first time
-- `$aiwritten`: how many tokens it wrote today
-- `$aithinking`: how many of those were thinking
-- `$airepeated`: how many tokens it read again today, which count for much less
-- `$aicached`: how much of all that it read was read again, such as 95%
-- `$aianswers`: how many answers it gave today, such as 20 answers
-- `$aihelpers`: how many answers the helpers that it started gave today, such as 5 answers
-- `$aichats`: in how many conversations you used it today, such as 3 conversations
-- `$aitime`: how long it worked today, without breaks of over 5 minutes, such as 2 hours 5 minutes
-- `$aitools`: how often it ran a command, read a file or used another tool today, such as 40 tools used
-- `$aisearches`: how often it searched the web today, such as 2 searches
-- `$aishortened`: how often a conversation got too long today and was made shorter, such as 3 times
-- `$aicost`: what today would cost if you paid by use instead of a plan, such as $12.40. Only Claude Code keeps the prices
-- `$aiplan`: the plan that you have, such as Pro
-- `$aiversion`: the version of the tool
-- `$ailast`: how long ago it answered last, such as 5 minutes
+- `$aiusage.agent`: the tool that is open, such as Codex
+- `$aiusage.all`: every tool that you used today, with its tokens
+- `$aiusage.model`: the model that it used
+- `$aiusage.models`: every model that answered today, with those of helpers
+- `$aiusage.effort`: how hard the model was told to think, such as high
+- `$aiusage.usage`: how much of its limits you have used, such as 49% of this week's limit
+- `$aiusage.left`: how much of its limits you have left, such as 51% of this week's limit
+- `$aiusage.reset`: how long it is until the first of these limits starts again, such as 5 days
+- `$aiusage.hours`: how much of the limit of a few hours you have used, such as 12%
+- `$aiusage.hoursreset`: how long it is until the limit of a few hours starts again
+- `$aiusage.week`: how much of the limit of days, a week or a month you have used, such as 49%
+- `$aiusage.weekreset`: how long it is until the limit of days, a week or a month starts again
+- `$aiusage.context`: how full its context is in your last conversation, such as 46% of 1M
+- `$aiusage.contexttokens`: how many tokens your last conversation has in it now
+- `$aiusage.tokens`: how many tokens it read and wrote today, such as 1.2M
+- `$aiusage.chattokens`: how many of them your last conversation took
+- `$aiusage.read`: how many tokens it read today for the first time
+- `$aiusage.written`: how many tokens it wrote today
+- `$aiusage.thinking`: how many of those were thinking
+- `$aiusage.repeated`: how many tokens it read again today, which count for much less
+- `$aiusage.cached`: how much of all that it read was read again, such as 95%
+- `$aiusage.answers`: how many answers it gave today, such as 20 answers
+- `$aiusage.helpers`: how many answers the helpers that it started gave today, such as 5 answers
+- `$aiusage.chats`: in how many conversations you used it today, such as 3 conversations
+- `$aiusage.time`: how long it worked today, without breaks of over 5 minutes, such as 2 hours 5 minutes
+- `$aiusage.tools`: how often it ran a command, read a file or used another tool today, such as 40 tools used
+- `$aiusage.searches`: how often it searched the web today, such as 2 searches
+- `$aiusage.shortened`: how often a conversation got too long today and was made shorter, such as 3 times
+- `$aiusage.cost`: what today would cost if you paid by use instead of a plan, such as $12.40. Only Claude Code keeps the prices
+- `$aiusage.plan`: the plan that you have, such as Pro
+- `$aiusage.version`: the version of the tool
+- `$aiusage.last`: how long ago it answered last, such as 5 minutes
 
 Some are blank when the tool doesn't write them down: Codex tells no prices, and Claude Code not always its limits.
 
@@ -84,3 +84,5 @@ If you have a status line already, let its command write what it gets to that fi
 With the extension [plain-usage](https://github.com/liseo21/plain-usage), it is written down more often when **Save the figures for other programs** is on.
 
 It works on Windows, Linux and Mac.
+
+In its own format, `$agent` is enough. In aliases, messages and scripts it is `$aiusage.agent`.

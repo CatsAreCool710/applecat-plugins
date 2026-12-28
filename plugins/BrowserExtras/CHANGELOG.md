@@ -2,6 +2,7 @@
 
 ## 1.1.0
 
+- Its variables are $www.title, $www.link, $www.site and so on now, and only $title in its own formats
 - /www names the browser too, and takes one, such as /www firefox, or only parts, such as /www title or /www link
 - /pages all tells the conversation every open page, without those that Now playing tells of when it is installed
 - /browsers tells which browsers are open, with how many tabs, with a format and presets of its own

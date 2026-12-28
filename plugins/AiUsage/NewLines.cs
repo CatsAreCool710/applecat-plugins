@@ -42,7 +42,7 @@ internal sealed class NewLines(string folder)
 
             // What a folder says of a file that a program still has open can be old.
             files.ForEach(f => f.Refresh());
-            files = [.. files.Where(f => f.LastWriteTimeUtc >= oldest.UtcDateTime).OrderBy(f => f.LastWriteTimeUtc)];
+            files = [.. files.Where(f => f.LastWriteTimeUtc >= oldest.UtcDateTime).OrderBy(f => f.LastWriteTimeUtc).ThenBy(f => f.FullName, StringComparer.Ordinal)];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

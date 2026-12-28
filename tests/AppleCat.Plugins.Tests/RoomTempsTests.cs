@@ -16,7 +16,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Net;
-using System.Reflection;
 using AppleCat.Core;
 using AppleCat.Core.Extensions;
 using AppleCat.Core.Tests;
@@ -31,6 +30,8 @@ namespace AppleCat.Plugins.Tests;
 public sealed class RoomTempsTests : IDisposable
 {
     private const string Key = "madeUpKey1";
+    private const string NoKey = "Sensibo needs an API key. /roomtemp signin takes one, and opens the page where you get it";
+    private const string WrongKey = "Sensibo didn't accept the API key. /roomtemp signin takes one, and opens the page where you get it";
     private static readonly DateTimeOffset _now = new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
     private readonly string _folder = Directory.CreateTempSubdirectory("applecat-test-").FullName;
 
@@ -92,19 +93,6 @@ public sealed class RoomTempsTests : IDisposable
         }
     }
 
-    [Theory]
-    [InlineData(23.44, "C", "23.4°C")]
-    [InlineData(21, "C", "21°C")]
-    [InlineData(-0.04, "C", "0°C")]
-    [InlineData(-3.25, "C", "-3.3°C")]
-    [InlineData(25, "F", "77°F")]
-    [InlineData(23.4, "both", "23.4°C (74.1°F)")]
-    public void Temperatures_are_in_the_wanted_unit(double celsius, string unit, string said) => Assert.Equal(said, Say.Degrees(celsius, unit));
-
-    [Fact]
-    public void Several_rooms_are_joined_as_people_say_them() =>
-        Assert.Equal(["", "a", "a and b", "a, b and c"], new string[][] { [], ["a"], ["a", "b"], ["a", "b", "c"] }.Select(Say.Join));
-
     [Fact]
     public void What_isnt_known_is_left_out_and_names_cant_break_a_message()
     {
@@ -141,14 +129,8 @@ public sealed class RoomTempsTests : IDisposable
         var clock = new FakeTimeProvider(_now);
         var site = new Pretended { Body = All(Pod("Lounge room", more: ",\"humidity\":51.2,\"feelsLike\":23.9"), Pod("Bedroom", "21", on: "false"), Pod("Bedroom 2", "19", ago: 7200)) };
         using var server = new ScriptedServer();
-        await using var t = new TestApp(server.Config("#a", "#b"), clock: clock, folder: Path.Combine(_folder, "data")) { Server = server };
+        await using var t = new TestApp(server.Config("#a", "#b"), clock: clock, folder: Path.Combine(_folder, "data"), web: site) { Server = server };
         var it = PluginTests.Install(t, typeof(RoomTempsPlugin), _folder);
-
-        // AppleCat loads a copy of its own, and that mustn't ask the real site.
-        foreach (var copy in AppDomain.CurrentDomain.GetAssemblies().Where(a => a.GetName().Name == "RoomTemps"))
-        {
-            copy.GetType(typeof(Site).FullName!)!.GetProperty(nameof(Site.Handler), BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, (Func<HttpMessageHandler>)(() => site));
-        }
 
         var connecting = t.Network.ConnectAsync();
         await server.Accept();
@@ -178,32 +160,35 @@ public sealed class RoomTempsTests : IDisposable
 
         // Without a key nothing is asked, and nothing sent.
         await Pass(20);
-        await Refused("/roomtemp", Site.NoKey);
-        await Refused("/roomtemp auto on", Site.NoKey);
+        await Refused("/roomtemp", NoKey);
+        await Refused("/roomtemp auto on", NoKey);
         Assert.Empty(site.Asked);
 
-        // Both open the page to get one, and ask for it. It is wrong, then right, and canceling keeps it.
+        // Signing in opens the page to get one, and asks for it. It is wrong, then right, and canceling keeps it.
         var client = new Asked();
         var pages = new List<string>();
         t.App.Client = client;
         t.App.WindowAsked += (request, _, text) => pages.Add(request == WindowRequest.Browse ? text : request.ToString());
-        await Refused("/roomtemp", Site.NoKey);
+        await Refused("/roomtemp", NoKey);
+        Assert.Empty(pages);
+        client.Answer = "  ";
+        await Refused("/roomtemp signin", "There is no API key yet. You can also type it after /roomtemp signin");
         Assert.Equal(["https://home.sensibo.com/me/api"], pages);
         Assert.Equal(ExtensionSettingKind.Secret, Assert.Single(Assert.Single(client.Questions).Fields).Kind);
-        client.Answer = "  ";
-        await Refused("/roomtemp signin", Site.NoKey);
         Assert.Empty(site.Asked);
         (client.Answer, site.Status) = ("wrongKey0", HttpStatusCode.Forbidden);
-        await Refused("/roomtemp signin", Site.WrongKey);
+        await Refused("/roomtemp signin", "Sensibo didn't accept that API key");
         Assert.Equal("wrongKey0", Assert.Single(site.Asked).Key);
+        await Refused("/roomtemp", NoKey);
         site.Trouble = new HttpRequestException("no");
         client.Answer = $" {Key} ";
-        await Refused("/roomtemp signin", "The key is saved, but not tried yet. Sensibo can't be reached");
+        Assert.True(await Type("/roomtemp signin"));
+        Assert.Equal("! The API key is saved, but couldn't be tried. Sensibo can't be reached", t.Listener.Said[^1]);
         (site.Trouble, site.Status) = (null, HttpStatusCode.OK);
         Assert.True(await Type("/roomtemp signin"));
-        Assert.Equal("! The key works. Your rooms: Bedroom, Bedroom 2 and Lounge room", t.Listener.Said[^1]);
+        Assert.Equal("! The API key works and is saved. Your rooms: Bedroom, Bedroom 2 and Lounge room", t.Listener.Said[^1]);
         (client.Answer, site.Status) = ("wrongKey0", HttpStatusCode.Forbidden);
-        await Refused("/roomtemp signin", Site.WrongKey);
+        await Refused("/roomtemp signin", "Sensibo didn't accept that API key, so the one before stays");
         client.Answer = null;
         await Refused("/roomtemp signin", "The API key stays as it was");
         site.Status = HttpStatusCode.OK;
@@ -216,7 +201,7 @@ public sealed class RoomTempsTests : IDisposable
         Assert.All(it.OwnSettings, s => Assert.Null(it.WhyNot(s, s.Usual)));
         var key = it.OwnSettings.Single(s => s.Name == "api_key");
         Assert.Null(it.Change(key, "with space"));
-        await Refused("/roomtemp", Site.WrongKey);
+        await Refused("/roomtemp", WrongKey);
         Assert.Empty(site.Asked);
 
         // The key is in no address, and only reading is asked for.
@@ -244,7 +229,25 @@ public sealed class RoomTempsTests : IDisposable
         Assert.Single(site.Asked);
         Assert.Equal(
             "51% in Lounge room | 21°C in Bedroom and 23.4°C with 51% humidity in Lounge room | 23.9°C in Lounge room | off in Bedroom and cooling to 25°C in Lounge room",
-            Variables.Fill("$roomhumidity | $roomclimate | $roomfeels | $roomac", t.Network));
+            Variables.Fill("$roomtemp.humidities | $roomtemp.climates | $roomtemp.feels | $roomtemp.acs", t.Network));
+
+        Assert.Equal(
+            "2: Bedroom and Lounge room, 22.2°C from 21°C in Bedroom to 23.4°C in Lounge room. Bedroom 21°C off.",
+            Variables.Fill("$roomtemp.count: $roomtemp.names, $roomtemp.average from $roomtemp.coldest to $roomtemp.warmest. $roomtemp.room $roomtemp.temp $roomtemp.mode$roomtemp.target.", t.Network));
+
+        // Every format can be the user's own, also that of each room.
+        Assert.True(await Type("/set RoomTemps.format /me has $rooms on $network"));
+        Assert.True(await Type("/roomtemp -me"));
+        Assert.Equal("! me has 21°C in Bedroom and 23.4°C in Lounge room on Net", t.Listener.Said[^1]);
+        Assert.True(await Type("/set RoomTemps.room_format $room $temp[ at $humidity][, set to $target][ $rooms]"));
+        Assert.True(await Type("/set RoomTemps.between |"));
+        Assert.True(await Type("/roomtemp -me"));
+        Assert.Equal("! me has Bedroom 21°C | Lounge room 23.4°C at 51%, set to 25°C on Net", t.Listener.Said[^1]);
+        Assert.True(await Type("/roomtemp lounge -me"));
+        Assert.Equal("! me has Lounge room 23.4°C at 51%, set to 25°C on Net", t.Listener.Said[^1]);
+        Assert.True(await Type("/set -default RoomTemps.format"));
+        var names = it.Variables.Select(v => v.Name).ToHashSet();
+        Assert.All(it.OwnSettings.SelectMany(s => s.Presets), p => Assert.All(System.Text.RegularExpressions.Regex.Matches(p.Value, @"\$([a-z]+)"), m => Assert.Contains(m.Groups[1].Value, names)));
 
         // The unit, and rooms that stay private.
         Assert.True(await Type("/set RoomTemps.unit F"));
@@ -288,7 +291,7 @@ public sealed class RoomTempsTests : IDisposable
         before = site.Asked.Count;
         site.Body = All(Pod("Lounge room", "25"));
         await Pass(60);
-        Assert.Equal("25°C in Lounge room", Variables.Fill("$roomtemps", t.Network));
+        Assert.Equal("25°C in Lounge room", Variables.Fill("$roomtemp.temps", t.Network));
         Assert.InRange(site.Asked.Count - before, 3, 5);
         Assert.Equal(1, Sent());
 
@@ -305,19 +308,22 @@ public sealed class RoomTempsTests : IDisposable
         await t.Until(() => Sent() == 3, "the second announcement");
 
         // Without a new reading nothing is announced, and a refused key is told of once.
-        int Refusals() => t.Listener.Said.Count(s => s == "! " + Site.WrongKey);
+        int Refusals() => t.Listener.Said.Count(s => s == "! " + WrongKey);
         var refusals = Refusals();
         site.Status = HttpStatusCode.Unauthorized;
         await Pass(90);
         Assert.Equal(3, Sent());
         Assert.Equal(refusals + 1, Refusals());
-        Assert.Equal("", Variables.Fill("$roomtemps", t.Network));
+        Assert.Equal("", Variables.Fill("$roomtemp.temps", t.Network));
         site.Status = HttpStatusCode.OK;
         await Pass(7);
         await t.Until(() => Sent() == 4, "the one after the trouble");
         Assert.True(await Type("/roomtemp auto off"));
         await Pass(70);
         Assert.Equal(4, Sent());
+        Assert.True(await Type("/roomtemp signout"));
+        await Refused("/roomtemp", NoKey);
+        Assert.Null(it.Change(key, Key));
         Assert.DoesNotContain(t.Conversation("#b").Lines, l => l.Kind == LineKind.Action);
         Assert.All(site.Asked, a => Assert.Equal(HttpMethod.Get, a.Method));
 
@@ -325,6 +331,6 @@ public sealed class RoomTempsTests : IDisposable
         Assert.Null(it.Change(key, "otherKey2"));
         site.Trouble = new HttpRequestException("no");
         await Refused("/roomtemp", "Sensibo can't be reached");
-        Assert.Equal("", Variables.Fill("$roomtemps", t.Network));
+        Assert.Equal("", Variables.Fill("$roomtemp.temps", t.Network));
     });
 }

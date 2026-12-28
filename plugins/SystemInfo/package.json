@@ -14,6 +14,7 @@
     {
       "version": "1.6.0",
       "what": [
+        "Its variables are $sysinfo.cpu, $sysinfo.memory and so on now, and only $cpu in its own format. $sysname is $os, $sysrelease $release, $sysedition $edition, $sysversion $version, $sysbuild $build and $sysarch $arch, also as parts of /sysinfo",
         "/sysinfo takes commas between parts, such as /sysinfo cpu, memory",
         "The private address is only one that means nothing outside your own network",
         "On Linux: laptops with two batteries, drives of ZFS, and the scale of the desktop",

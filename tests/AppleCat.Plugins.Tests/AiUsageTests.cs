@@ -383,9 +383,9 @@ public sealed class AiUsageTests : IDisposable
             Assert.True(await Type("/aiusage claude -me"));
             Assert.StartsWith("! me is using Claude Code with Opus 5.6", t.Listener.Said[^1], StringComparison.Ordinal);
             Assert.EndsWith("1.2K tokens today", t.Listener.Said[^1], StringComparison.Ordinal);
-            Assert.Equal("Codex, 3 days", Variables.Fill("$aiagent, $aireset", t.Network));
+            Assert.Equal("Codex, 3 days", Variables.Fill("$aiusage.agent, $aiusage.reset", t.Network));
             Assert.True(await Type("/set AiUsage.tool claude"));
-            Assert.Equal("Claude Code", Variables.Fill("$aiagent", t.Network));
+            Assert.Equal("Claude Code", Variables.Fill("$aiusage.agent", t.Network));
             Assert.True(await Type("/set AiUsage.tool auto"));
             Assert.True(await Type("/aiusage list"));
             Assert.Equal("! 2 AI tools listed", t.Listener.Said[^1]);
@@ -442,7 +442,7 @@ public sealed class AiUsageTests : IDisposable
             // What messages and scripts have stays current by itself.
             Write("codex/sessions/2.jsonl", Model("gpt-6-sol") + Codex(clock.GetUtcNow(), 0, 0, Primary(40, 10080, _now.AddDays(3).AddMinutes(1))));
             await Pass(TimeSpan.FromMinutes(6));
-            await t.Until(() => Variables.Fill("$aimodel", t.Network) == "gpt-6-sol", "the new model");
+            await t.Until(() => Variables.Fill("$aiusage.model", t.Network) == "gpt-6-sol", "the new model");
             Write("codex/sessions/1.jsonl", Codex(clock.GetUtcNow(), 2510, 10, Primary(40, 10080, _now.AddDays(3).AddMinutes(1))));
             Assert.True(await Type("/aiusage -me"));
             const string Told = "PRIVMSG #a :\u0001ACTION is using Codex with gpt-6-luna, 40% of this week's limit, 2.5K tokens today\u0001";

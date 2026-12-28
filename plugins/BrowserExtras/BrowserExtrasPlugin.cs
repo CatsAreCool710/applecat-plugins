@@ -38,38 +38,38 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
     private static readonly ImmutableArray<(string Name, string Value)> _presets =
     [
-        ("Title, link and browser", "/me is reading $pagetitle[ $pageurl][ in $browser]"),
-        ("Title and link", "/me is reading $pagetitle[ $pageurl]"),
-        ("Only the title and link", "$pagetitle[ $pageurl]"),
-        ("Only the title", "/me is reading $pagetitle"),
-        ("Only the link", "$pageurl"),
-        ("Site and title", "/me is on $pagesite: $pagetitle"),
-        ("Title, link, browser and tabs", "/me is reading $pagetitle[ $pageurl] in $browser, with $pagecount open"),
+        ("Title, link and browser", "/me is reading $title[ $link][ in $browser]"),
+        ("Title and link", "/me is reading $title[ $link]"),
+        ("Only the title and link", "$title[ $link]"),
+        ("Only the title", "/me is reading $title"),
+        ("Only the link", "$link"),
+        ("Site and title", "/me is on $site: $title"),
+        ("Title, link, browser and tabs", "/me is reading $title[ $link] in $browser, with $tabs open"),
     ];
 
     private static readonly ImmutableArray<(string Name, string Value)> _browserPresets =
     [
-        ("Browsers with their tabs", "/me has $pagecount open: $browsertabs"),
-        ("How many tabs", "/me has $pagecount open"),
+        ("Browsers with their tabs", "/me has $tabs open: $browserswithtabs"),
+        ("How many tabs", "/me has $tabs open"),
         ("Only the browsers", "/me is using $browsers"),
     ];
 
     private static readonly ImmutableArray<(string Name, string Value)> _pagesPresets =
     [
-        ("Titles", "/me is reading $pagelist"),
-        ("Titles and links", "/me is reading $pagelinks"),
-        ("Sites", "/me is on $pagesites"),
-        ("Titles and browsers", "/me is reading $pagelist in $browsers"),
+        ("Titles", "/me is reading $pages"),
+        ("Titles and links", "/me is reading $links"),
+        ("Sites", "/me is on $sites"),
+        ("Titles and browsers", "/me is reading $pages in $browsers"),
     ];
 
     /// <summary>What /www can tell by itself.</summary>
     private static readonly Dictionary<string, string> _parts = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["title"] = "$pagetitle",
-        ["link"] = "$pageurl",
-        ["site"] = "$pagesite",
+        ["title"] = "$title",
+        ["link"] = "$link",
+        ["site"] = "$site",
         ["browser"] = "$browser",
-        ["tabs"] = "$pagecount",
+        ["tabs"] = "$tabs",
     };
 
     private readonly Lock _asking = new();
@@ -113,40 +113,41 @@ public sealed class BrowserExtrasPlugin : IPlugin
         ArgumentNullException.ThrowIfNull(applecat);
         _applecat = applecat;
         applecat.Title = "Browser extras";
+        applecat.VariableSpace = "www";
         _format = applecat.AddSetting(new ExtensionSetting("format", "What /www says", _presets[0].Value)
         {
             HasVariables = true,
             Presets = _presets,
-            WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $pagetitle $pageurl" : null,
+            WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $title $link" : null,
         });
         _browsersFormat = applecat.AddSetting(new ExtensionSetting("browsers_format", "What /browsers says", _browserPresets[0].Value)
         {
             HasVariables = true,
             Presets = _browserPresets,
-            WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $browsertabs" : null,
+            WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $browserswithtabs" : null,
         });
         _pagesFormat = applecat.AddSetting(new ExtensionSetting("pages_format", "What /pages all says", _pagesPresets[0].Value)
         {
             HasVariables = true,
             Presets = _pagesPresets,
-            WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $pagelist" : null,
+            WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $pages" : null,
         });
         _most = applecat.AddSetting(new ExtensionSetting("pages_most", "Most pages that /pages all names", "10") { Kind = ExtensionSettingKind.Number, Least = 1, Most = 50 });
         _skipsMedia = applecat.AddSetting(new ExtensionSetting("skip_media", "Leave YouTube and the like out of /pages all when Now playing is installed", "on") { Kind = ExtensionSettingKind.Switch });
         _ignored = applecat.AddSetting(new ExtensionSetting("ignored_browsers", "Browsers to ignore, such as Edge, Brave"));
 
         void Add(string name, string about, Func<Page, string> read) => applecat.AddVariable(name, about, () => (_told.Value ?? Shown(Pages(), "")) is { } page && WhyNotAt(page) is null ? read(page) : "");
-        Add("pagetitle", "the title of the page in the browser window that you used last", p => p.Title);
-        Add("pageurl", "its address, without what sites add to follow you", p => PageAddresses.Clean(p.Address).Address ?? "");
-        Add("pagesite", "the name of its site, such as YouTube, when it is a known one, or else its address, such as example.org", SiteOf);
+        Add("title", "the title of the page in the browser window that you used last", p => p.Title);
+        Add("link", "its address, without what sites add to follow you", p => PageAddresses.Clean(p.Address).Address ?? "");
+        Add("site", "the name of its site, such as YouTube, when it is a known one, or else its address, such as example.org", SiteOf);
         Add("browser", "the browser that it is in, such as Firefox", p => p.Browser);
-        applecat.AddVariable("pagecount", "how many tabs are open in your browsers, such as 12 tabs. Those of private windows aren't counted", () => Tabs(Pages().Count(p => !p.IsPrivate)));
+        applecat.AddVariable("tabs", "how many tabs are open in your browsers, such as 12 tabs. Those of private windows aren't counted", () => Tabs(Pages().Count(p => !p.IsPrivate)));
         applecat.AddVariable("browsers", "every browser that is open, such as Firefox and Brave", () => string.Join(" and ", ByBrowser().Select(b => b.Key)));
-        applecat.AddVariable("browsertabs", "every browser that is open with how many tabs it has, such as Firefox with 12 tabs", () => string.Join(", ", ByBrowser().Select(b => $"{b.Key} with {Tabs(b.Count())}")));
+        applecat.AddVariable("browserswithtabs", "every browser that is open with how many tabs it has, such as Firefox with 12 tabs", () => string.Join(", ", ByBrowser().Select(b => $"{b.Key} with {Tabs(b.Count())}")));
 
-        applecat.AddVariable("pagelist", "the titles of all your open pages, such as Cats, Dogs and 3 more", () => Some(p => p.Title));
-        applecat.AddVariable("pagelinks", "the same, with the link of each that has one", () => Some(p => PageAddresses.Clean(p.Address).Address is { } link ? $"{p.Title} {link}" : p.Title));
-        applecat.AddVariable("pagesites", "the sites of all your open pages, as far as they are known", () => Some(SiteOf));
+        applecat.AddVariable("pages", "the titles of all your open pages, such as Cats, Dogs and 3 more", () => Some(p => p.Title));
+        applecat.AddVariable("links", "the same, with the link of each that has one", () => Some(p => PageAddresses.Clean(p.Address).Address is { } link ? $"{p.Title} {link}" : p.Title));
+        applecat.AddVariable("sites", "the sites of all your open pages, as far as they are known", () => Some(SiteOf));
         applecat.AddCommand("www", "[BROWSER] [title, link, site, browser or tabs] [-me]", "Tells this conversation which page is open in the browser window that you used last, or in one browser, or only a part of that. With -me, only you hear it",
             WwwAsync, (_, words) => [.. _parts.Keys, .. _last.Where(p => !p.IsPrivate).Select(p => p.Browser).Distinct(), "-me"]);
         applecat.AddCommand("browsers", "[-me]", "Tells this conversation which browsers are open, with how many tabs. With -me, only you hear it", BrowsersAsync, static (_, words) => words.Count == 1 ? ["-me"] : null);
@@ -226,7 +227,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
     /// <summary>Why a page can't be told to others, or null.</summary>
     internal string? WhyNot(Page? page, string? format = null) => page is null ? "No browser has a page open"
-        : WhyNotAt(page) ?? (page.Address.Length == 0 && Regex.Matches(format ?? _format(), @"\$(\w+)").All(n => n.Groups[1].ValueSpan is "pageurl" or "pagesite") ? "The page isn't told. " + PageAddresses.Clean("").WhyNot : null);
+        : WhyNotAt(page) ?? (page.Address.Length == 0 && Regex.Matches(format ?? _format(), @"\$\{?(?:www\.)?(\w+)").All(n => n.Groups[1].ValueSpan is "link" or "site") ? "The page isn't told. " + PageAddresses.Clean("").WhyNot : null);
 
     private async Task<bool> TellAsync(Page page, Func<Task<bool>> tell)
     {
@@ -253,7 +254,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
         }
         else
         {
-            _ = TellAsync(page, () => _applecat.App.TellAsync(where, _format()));
+            _ = TellAsync(page, () => _applecat.TellAsync(where, _format()));
         }
     }
 

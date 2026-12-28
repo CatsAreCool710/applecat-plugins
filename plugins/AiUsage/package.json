@@ -10,6 +10,7 @@
     {
       "version": "1.1.0",
       "what": [
+        "Its variables are $aiusage.agent, $aiusage.tokens and so on now, and only $tokens in its own format",
         "/aiusage takes parts, such as /aiusage context answers, and /aiusage parts shows all 30 of them",
         "Many more variables: context, effort, what is left, each limit by itself, tokens read, written, thought and read again, answers, conversations, time worked, tools used, searches, cost and more",
         "12 presets, such as The work of today, What is left of the limits and Everything",

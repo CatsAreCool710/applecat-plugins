@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
+using AppleCat.Core;
 
 namespace AiUsage;
 
@@ -156,9 +157,9 @@ internal static class Words
     }
 
     /// <summary>1 answer, 5,445 answers, or nothing for none.</summary>
-    public static string Count(int count, string word) => count > 0 ? $"{count.ToString("#,0", CultureInfo.InvariantCulture)} {word}{(count == 1 ? "" : "s")}" : "";
+    public static string Count(int count, string word) => count > 0 ? Phrases.Count(count, word) : "";
 
-    public static string Percent(double part) => Math.Round(part).ToString(CultureInfo.InvariantCulture) + "%";
+    public static string Percent(double part) => Phrases.Percent(part);
 
     /// <summary>All digits: 12,430.</summary>
     public static string Full(long tokens) => tokens > 0 ? tokens.ToString("#,0", CultureInfo.InvariantCulture) : "";

@@ -26,8 +26,8 @@ namespace SystemInfo;
 /// <summary>Tells about the computer, when the user asks for it.</summary>
 public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
 {
-    private const string Usual = "$sysname[ $sysrelease][ $sysedition][ $sysversion] ([$sysbuild, ]$sysarch)[, $cpu], $cores threads[, $gpu][, $memory memory][, $storage][, up $uptime]";
-    private const string Everything = "$sysname[ $sysrelease][ $sysedition][ $sysversion] ([$sysbuild, ]$sysarch)[, installed $installed][, $packages packages][, computer $model][, main board $board][, firmware $bios][, a $case][, Secure Boot $secureboot]"
+    private const string Usual = "$os[ $release][ $edition][ $version] ([$build, ]$arch)[, $cpu], $cores threads[, $gpu][, $memory memory][, $storage][, up $uptime]";
+    private const string Everything = "$os[ $release][ $edition][ $version] ([$build, ]$arch)[, installed $installed][, $packages packages][, computer $model][, main board $board][, firmware $bios][, a $case][, Secure Boot $secureboot]"
         + "[, $cpu][, $physicalcores cores], $cores threads[, $cpuspeed][, now $cpuspeednow][, socket $cpusocket][, $cpubus times $cpumultiplier][, cache $cpucache][, $cpuload busy][, $cputemp][, load average $loadaverage]"
         + "[, $gpu][, $gpumemory graphics memory][, $gpumemoryused of it in use][, graphics $gpuload busy][, graphics at $gpuspeed][, $gputemp][, $gpupower][, fan at $gpufan][, graphics driver $gpudriver]"
         + "[, $memory memory][, $memorytype][, $memorymodules modules][, made by $memorymaker][, room for $memorymost][, $memoryused in use][, $memoryload][, $memoryfree free][, page file $swap][, $swapused of it in use]"
@@ -43,6 +43,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     {
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.Title = "System info";
+        applecat.VariableSpace = "sysinfo";
         var format = applecat.AddSetting(new ExtensionSetting("format", "What /sysinfo says", Usual)
         {
             HasVariables = true,
@@ -54,7 +55,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
                 ("Everything", Everything),
                 ("Everything, with what says something about you, such as your screen reader and private address", Everything
                     + "[, screen reader $screenreader][, contrast theme $contrast][, language $language][, online by $connection][, network adapter $networkadapter][, $bandwidth][, traffic $traffic][, computer name $computername][, user $username][, private address $privateaddress]"),
-                ("Only the system and the time since restart", "$sysname[ $sysrelease][, up $uptime]"),
+                ("Only the system and the time since restart", "$os[ $release][, up $uptime]"),
             ],
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $cpu, $memory memory" : null,
         });
@@ -196,12 +197,12 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         static string Gigahertz(double speed) => speed <= 0 ? "" : speed.ToString("0.0", CultureInfo.InvariantCulture) + " GHz";
         return
         [
-            new("sysname", "System", "the system, such as Windows or Fedora Linux", Once(() => c.System)),
-            new("sysrelease", "Release", "its version, such as 11", Once(() => c.Release)),
-            new("sysedition", "Edition", "its edition, such as Pro", Once(() => c.Edition)),
-            new("sysversion", "Version", "the name of its version, such as 25H2", Once(() => c.Version)),
-            new("sysbuild", "Build", "its build, such as 26100.2314, or the kernel of Linux", Once(() => c.Build)),
-            new("sysarch", "Processor type", "the kind of processor, such as X64", () => RuntimeInformation.OSArchitecture.ToString()),
+            new("os", "System", "the system, such as Windows or Fedora Linux", Once(() => c.System)),
+            new("release", "Release", "its version, such as 11", Once(() => c.Release)),
+            new("edition", "Edition", "its edition, such as Pro", Once(() => c.Edition)),
+            new("version", "Version", "the name of its version, such as 25H2", Once(() => c.Version)),
+            new("build", "Build", "its build, such as 26100.2314, or the kernel of Linux", Once(() => c.Build)),
+            new("arch", "Processor type", "the kind of processor, such as X64", () => RuntimeInformation.OSArchitecture.ToString()),
             new("installed", "Installed", "when Windows was installed, which a large update counts as", Once(() => c.Installed?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "")),
             new("packages", "Packages", "how many packages Linux has, such as 1204 (dpkg)", c.Packages),
             new("model", "Computer", "the maker and model of the computer", Once(() => c.Model)),

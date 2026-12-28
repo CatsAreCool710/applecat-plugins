@@ -81,7 +81,7 @@ public sealed class PluginTests : IDisposable
         var it = Install(t, typeof(SystemInfoPlugin));
         Assert.True(await Type(t, "/sysinfo -me"));
         var said = t.Listener.Said[^1];
-        Assert.Contains(OperatingSystem.IsWindows() ? "Windows" : Variables.Fill("$sysname", t.App.Networks[0]), said, StringComparison.Ordinal);
+        Assert.Contains(OperatingSystem.IsWindows() ? "Windows" : Variables.Fill("$sysinfo.os", t.App.Networks[0]), said, StringComparison.Ordinal);
         Assert.DoesNotContain("(,", said, StringComparison.Ordinal);
         Assert.Contains($"{Environment.ProcessorCount} threads", said, StringComparison.Ordinal);
         Assert.DoesNotContain("$", said, StringComparison.Ordinal);
@@ -106,10 +106,10 @@ public sealed class PluginTests : IDisposable
         Assert.False(await Type(t, "/sysinfo nothing"));
         Assert.Contains("cpuload", Completion.Start(t.Network.Server, "/sysinfo cpu", 12)!.Choices);
         Assert.True(it.OwnSettings[0].HasVariables);
-        Assert.DoesNotContain("$", Variables.Fill("$sysedition $sysversion $sysbuild $cpuspeed $cpuload $gpumemory $screens $scale $theme $audio $connection $traffic $started $processes", t.Network), StringComparison.Ordinal);
+        Assert.DoesNotContain("$", Variables.Fill("$sysinfo.edition $sysinfo.version $sysinfo.build $sysinfo.cpuspeed $sysinfo.cpuload $sysinfo.gpumemory $sysinfo.screens $sysinfo.scale $sysinfo.theme $sysinfo.audio $sysinfo.connection $sysinfo.traffic $sysinfo.started $sysinfo.processes", t.Network), StringComparison.Ordinal);
         foreach (var name in new[] { "memoryused", "memoryfree", "storage", "uptime", "screen" })
         {
-            Assert.NotEqual("$" + name, Variables.Fill("$" + name, t.Network));
+            Assert.NotEqual("$sysinfo." + name, Variables.Fill("$sysinfo." + name, t.Network));
         }
     });
 
@@ -333,7 +333,7 @@ public sealed class PluginTests : IDisposable
         await Type(t, "/np -me");
         Assert.NotEmpty(t.Listener.Said[^1]);
         Assert.DoesNotContain("$", t.Listener.Said[^1], StringComparison.Ordinal);
-        Assert.NotEqual("$albumartist $playstate", Variables.Fill("$albumartist $playstate", t.Network));
+        Assert.NotEqual("$np.albumartist $np.state", Variables.Fill("$np.albumartist $np.state", t.Network));
     });
 
     [Fact]

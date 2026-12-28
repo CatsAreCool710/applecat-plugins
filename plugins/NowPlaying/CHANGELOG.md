@@ -2,6 +2,7 @@
 
 ## 1.6.0
 
+- Its variables are $np.track, $np.artist and so on now, and only $track in its own formats. $trackurl is $link, $trackyear $year, $tracknumber $number, $trackcomment $comment, $audiochannels $channels, $audioformat $format, $mediatype $type, $playstate $state and $listposition $place
 - The link of a track is never taken from a private window, in any language
 - /np all -me tells only you, and a word that /np auto doesn't know changes nothing
 - A track isn't lost when you are offline as it begins

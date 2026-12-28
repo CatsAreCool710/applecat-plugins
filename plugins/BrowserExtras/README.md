@@ -8,7 +8,9 @@ Tells others about the page that you have open in Firefox, Chrome, Brave, Edge o
 - `/browsers` tells which browsers are open, with how many tabs.
 - `/pages` lists the open tabs of every browser, with which of them plays sound. `/pages cat` has only those with that word. You can tell this conversation about one, or copy its link or title. Only you see the list.
 - Its settings are **What /www says**, **What /pages all says** and **What /browsers says**, each with presets, **Most pages that /pages all names**, **Leave YouTube and the like out of /pages all when Now playing is installed**, and **Browsers to ignore, such as Edge, Brave**.
-- The variables are `$pagetitle`, `$pageurl`, `$pagesite` and `$browser` for the page, and `$pagelist`, `$pagelinks`, `$pagesites`, `$pagecount`, `$browsers` and `$browsertabs` for all of them.
+- The variables are `$www.title`, `$www.link`, `$www.site` and `$www.browser` for the page, and `$www.pages`, `$www.links`, `$www.sites`, `$www.tabs`, `$www.browsers` and `$www.browserswithtabs` for all of them.
 - All are in the Extras menu, under Browser, and can have keys.
 
 Browsers give the names of all their tabs, but only the link of the one that each window shows. Links are told without what sites add to follow you. A page in a private window is never told, and neither is one on your own network, or with something in its link that looks like a password, a key or a session. No program can know every site, though, so have a look with `/www -me` before you tell others about a page that you are logged in to. Nothing is asked of any website or service.
+
+In its own format, `$title` is enough. In aliases, messages and scripts it is `$www.title`.

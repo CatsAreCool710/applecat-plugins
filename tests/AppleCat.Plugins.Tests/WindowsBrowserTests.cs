@@ -104,7 +104,7 @@ public sealed class WindowsBrowserTests : IDisposable
         t.App.Current = here;
         Assert.True(await Commands.TypedAsync(t.App, here, "/www -me"));
         Assert.EndsWith("is reading Cats https://example.org/cats in Firefox", t.App.Announcer.Last, StringComparison.Ordinal);
-        Assert.Equal("example.org Firefox 3 tabs", Variables.Fill("$pagesite $browser $pagecount", t.Network));
+        Assert.Equal("example.org Firefox 3 tabs", Variables.Fill("$www.site $www.browser $www.tabs", t.Network));
         Assert.True(await Commands.TypedAsync(t.App, here, "/www brave title, browser -me"));
         Assert.EndsWith("Song - YouTube Brave", t.App.Announcer.Last, StringComparison.Ordinal);
         Assert.False(await Commands.TypedAsync(t.App, here, "/www brave link -me"));
@@ -113,7 +113,7 @@ public sealed class WindowsBrowserTests : IDisposable
         Assert.True(await Commands.TypedAsync(t.App, here, "/pages all -me"));
         Assert.EndsWith("is reading Cats, Song - YouTube and Mail", t.App.Announcer.Last, StringComparison.Ordinal);
         Assert.True(await Commands.TypedAsync(t.App, here, "/set standin.pages_most 1"));
-        Assert.Equal("Cats https://example.org/cats and 2 more", Variables.Fill("$pagelinks", t.Network));
+        Assert.Equal("Cats https://example.org/cats and 2 more", Variables.Fill("$www.links", t.Network));
         Assert.True(await Commands.TypedAsync(t.App, here, "/browsers -me"));
         Assert.EndsWith("has 3 tabs open: Firefox with 1 tab, Brave with 2 tabs", t.App.Announcer.Last, StringComparison.Ordinal);
 
@@ -129,7 +129,7 @@ public sealed class WindowsBrowserTests : IDisposable
         Assert.False(await Commands.TypedAsync(t.App, here, "/www"));
         Assert.Contains("private window", t.App.Announcer.Last, StringComparison.Ordinal);
         Assert.Equal(count, here.Lines.Count);
-        Assert.Equal("[]", Variables.Fill("[$pagetitle$pageurl$pagesite$browser]", t.Network));
+        Assert.Equal("[]", Variables.Fill("[$www.title$www.link$www.site$www.browser]", t.Network));
         pages.Clear();
         await Commands.TypedAsync(t.App, here, "/pages");
         Assert.False(await Commands.TypedAsync(t.App, here, "/www"));

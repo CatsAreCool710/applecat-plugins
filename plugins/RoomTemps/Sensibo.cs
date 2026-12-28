@@ -19,7 +19,6 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using AppleCat.Core;
 
 namespace RoomTemps;
 
@@ -27,7 +26,8 @@ namespace RoomTemps;
 /// Asks Sensibo what its controllers measured. It only ever reads: a key can do everything with an
 /// account, so nothing here changes anything, and the key goes to no other site and in no address.
 /// </summary>
-internal sealed class Sensibo : IDisposable
+/// <param name="send">Asks a site through the user's proxy, and follows it nowhere else.</param>
+internal sealed class Sensibo(Func<HttpRequestMessage, Task<HttpResponseMessage>> send)
 {
     /// <summary>Only what is told. Sensibo would send the address of the house too.</summary>
     private static readonly Uri _rooms = new("https://home.sensibo.com/api/v2/users/me/pods?fields=id,room,measurements,acState,connectionStatus,temperatureUnit");
@@ -35,47 +35,15 @@ internal sealed class Sensibo : IDisposable
     /// <summary>Where the user signs in and makes a key.</summary>
     public static readonly Uri SignInPage = new("https://home.sensibo.com/me/api");
 
-    public const string NoKey = "Sensibo needs an API key. /roomtemp signin opens the page to get one, and takes it";
-    public const string WrongKey = "Sensibo didn't accept the API key. /roomtemp signin opens the page to get another";
-
-    /// <summary>What it asks with. It can stand for the site in a test.</summary>
-    internal static Func<HttpMessageHandler> Handler { get; set; } = static () => new SocketsHttpHandler
-    {
-        // Another site that it is sent on to would get the key as well.
-        AllowAutoRedirect = false,
-        AutomaticDecompression = DecompressionMethods.All,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-    };
-
-    private HttpClient? _web;
-    private HttpMessageHandler? _handler;
     private DateTimeOffset _notBefore;
 
-    public void Dispose()
-    {
-        _web?.Dispose();
-        _handler?.Dispose();
-    }
-
-    private HttpClient Client()
-    {
-        var web = Download.Client(_handler = Handler());
-        web.MaxResponseContentBufferSize = 4 * 1024 * 1024;
-        return web;
-    }
-
-    /// <summary>The rooms, or what went wrong.</summary>
+    /// <summary>The rooms, or what went wrong. Without a problem and without rooms, the key was refused.</summary>
     public async Task<(IReadOnlyList<Room>? Rooms, string? Problem)> AskAsync(string key, TimeProvider clock)
     {
         var now = clock.GetUtcNow();
-        if (key.Length == 0)
+        if (key.Length == 0 || !key.All(char.IsAsciiLetterOrDigit))
         {
-            return (null, NoKey);
-        }
-
-        if (!key.All(char.IsAsciiLetterOrDigit))
-        {
-            return (null, WrongKey);
+            return default;
         }
 
         if (now < _notBefore)
@@ -88,13 +56,13 @@ internal sealed class Sensibo : IDisposable
             using var question = new HttpRequestMessage(HttpMethod.Get, _rooms);
             question.Headers.Add("X-Api-Key", key);
             question.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            using var answer = await (_web ??= Client()).SendAsync(question);
+            using var answer = await send(question);
             switch (answer.StatusCode)
             {
                 case HttpStatusCode.OK:
                     return (Read(await answer.Content.ReadAsStringAsync(), clock.GetUtcNow()), null);
                 case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
-                    return (null, WrongKey);
+                    return default;
                 case HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable:
                     var after = answer.Headers.RetryAfter;
                     var wait = after?.Delta ?? after?.Date - now ?? TimeSpan.FromMinutes(5);

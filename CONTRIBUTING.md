@@ -51,12 +51,30 @@ Every plugin has both in its own folder, and a test looks for them.
 
 How plugins are written is in [AppleCat's guide](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/scripting.md#plugins).
 
+## When it needs a key
+
+Some sites want an API key of the user's own. AppleCat asks for it in the same way for every plugin, so a plugin makes nothing of its own for that:
+
+- Declare it with `AddKey`, with the name of the site, the page where people get a key, and your command. The command then has `signin` and `signout`, such as `/roomtemp signin`. There is no command `/signin`: nobody would know which plugin it is about.
+- Give it a `Check`, which tries the key before it is kept.
+- Ask the site with `SendAsync`. It goes through the user's proxy, and sends the key to nobody else when the site leads elsewhere.
+- Send the key over https, in a header and not in the address. Never show it, log it or put it in a mistake.
+- Without a key, answer with `key.Missing` and ask the site nothing. When the site refuses it later, answer with `key.Refused`.
+- Never ask for the password of an account. People sign in in their browser.
+- Say in the README how to get a key, whether it costs something, what is asked and how often, and what someone who has the key could do.
+- The tests use a made-up key and a made-up site: `new TestApp(web: …)` answers in its place.
+
+[Keys for sites](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/scripting.md#keys-for-sites) has the details, and RoomTemps is an example.
+
 ## What a good plugin does
 
 - It says nothing to others unless the user asks, and nothing private goes into what a command says unless the user puts it in the format.
 - Its settings are AppleCat's own, made with `AddSetting`. What it shows is a list, a page or a question from AppleCat, which work with a screen reader on every system. It has no windows of its own.
 - What it does has a command, so that it can have a key.
+- Its variables are in a space of their own: `$roomtemp.temps`, with the plugin's name or its command before the dot (`VariableSpace`), and a short word after it that doesn't say the same again. In its own formats `$temps` is enough. The README lists the full names. [Names of variables](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/scripting.md#names-of-variables) has the rules.
+- What it says can be changed: a format with variables and some presets, instead of one fixed sentence.
 - Variables can be asked for by any thread, and have to be quick.
+- Counts, lists, sizes, times, temperatures and units come from `Phrases` and `Units`, which every plugin has, so that all of them say it in the same way.
 - Long work happens on other threads, and everything ends when the plugin is unloaded.
 - It uses few libraries, and says why it needs each.
 

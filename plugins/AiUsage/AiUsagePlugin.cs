@@ -37,27 +37,24 @@ public sealed class AiUsagePlugin : IPlugin
     private static readonly TimeSpan _lately = TimeSpan.FromMinutes(10);
     private static readonly ImmutableArray<(string Name, string Value)> _presets =
     [
-        ("Tool, model, limits and tokens", "/me is using $aiagent[ with $aimodel][, $aiusage][, $aitokens tokens today]"),
-        ("Tool and model", "/me is using $aiagent[ with $aimodel]"),
-        ("Tool, model, effort and context", "/me is using $aiagent[ with $aimodel][ at $aieffort effort][, with its context at $aicontext]"),
-        ("Tool and limits", "/me is using $aiagent[, $aiusage]"),
-        ("Limits, and when they start again", "/me is using $aiagent[, $aiusage][, which starts again in $aireset]"),
-        ("What is left of the limits", "/me is using $aiagent[, with $aileft left]"),
-        ("Tool and tokens", "/me is using $aiagent[, $aitokens tokens today]"),
-        ("Tokens in detail", "/me is using $aiagent[, $airead tokens read today][, $aiwritten written][, $aithinking of them thinking][, $airepeated read again]"),
-        ("The work of today", "/me worked with $aiagent today[ for $aitime][ in $aichats][, $aianswers][, $aitools]"),
-        ("Answers, tokens and what they would cost", "/me is using $aiagent[, $aianswers today][, $aitokens tokens][, worth $aicost]"),
-        ("Every tool used today", "/me used $aiall today"),
-        ("Everything", "/me is using $aiagent[ $aiversion][ with $aimodel][ at $aieffort effort][, $aiusage][, which starts again in $aireset][, context $aicontext][, $aianswers][ and $aitokens tokens][ in $aitime today][, $aitools][, worth $aicost]"),
+        ("Tool, model, limits and tokens", "/me is using $agent[ with $model][, $usage][, $tokens tokens today]"),
+        ("Tool and model", "/me is using $agent[ with $model]"),
+        ("Tool, model, effort and context", "/me is using $agent[ with $model][ at $effort effort][, with its context at $context]"),
+        ("Tool and limits", "/me is using $agent[, $usage]"),
+        ("Limits, and when they start again", "/me is using $agent[, $usage][, which starts again in $reset]"),
+        ("What is left of the limits", "/me is using $agent[, with $left left]"),
+        ("Tool and tokens", "/me is using $agent[, $tokens tokens today]"),
+        ("Tokens in detail", "/me is using $agent[, $read tokens read today][, $written written][, $thinking of them thinking][, $repeated read again]"),
+        ("The work of today", "/me worked with $agent today[ for $time][ in $chats][, $answers][, $tools]"),
+        ("Answers, tokens and what they would cost", "/me is using $agent[, $answers today][, $tokens tokens][, worth $cost]"),
+        ("Every tool used today", "/me used $all today"),
+        ("Everything", "/me is using $agent[ $version][ with $model][ at $effort effort][, $usage][, which starts again in $reset][, context $context][, $answers][ and $tokens tokens][ in $time today][, $tools][, worth $cost]"),
     ];
 
     /// <summary>Something to tell of a tool.</summary>
-    /// <param name="Name">What the user types for it. Its variable is the same after "ai".</param>
+    /// <param name="Name">What the user types for it, and its variable.</param>
     /// <param name="IsPrivate">It says something about the user, and not only about the work.</param>
-    private sealed record Part(string Name, string Title, string About, Func<Usage, string> Read, bool IsPrivate = false)
-    {
-        public string Variable => "ai" + Name;
-    }
+    private sealed record Part(string Name, string Title, string About, Func<Usage, string> Read, bool IsPrivate = false);
 
     private readonly List<Part> _parts = [];
     private Func<string> _which = static () => "all";
@@ -97,7 +94,7 @@ public sealed class AiUsagePlugin : IPlugin
         {
             HasVariables = true,
             Presets = _presets,
-            WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as /me is using $aiagent" : null,
+            WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as /me is using $agent" : null,
         });
         _agent = applecat.AddSetting(new ExtensionSetting("tool", "Which AI tool to tell about", "auto")
         {
@@ -126,13 +123,13 @@ public sealed class AiUsagePlugin : IPlugin
         _helpers = applecat.AddSetting(new ExtensionSetting("count_helpers", "Count the helpers that a tool starts by itself", "on") { Kind = ExtensionSettingKind.Switch, Tab = Numbers });
         _warnAt = applecat.AddSetting(new ExtensionSetting("warn_at", "Tell me when I have used this much of a limit (percent, 0 for never)", "0") { Kind = ExtensionSettingKind.Number, Most = 100 });
 
-        applecat.AddVariable("aiagent", "the AI tool that is open, such as Codex or Claude Code. Without one, all of these are empty", () => Now()?.Agent ?? "");
-        applecat.AddVariable("aiall", "every AI tool that you used today, with its tokens, such as Codex (581K tokens) and Claude Code (79.4M tokens)",
+        applecat.AddVariable("agent", "the AI tool that is open, such as Codex or Claude Code. Without one, all of these are empty", () => Now()?.Agent ?? "");
+        applecat.AddVariable("all", "every AI tool that you used today, with its tokens, such as Codex (581K tokens) and Claude Code (79.4M tokens)",
             () => string.Join(" and ", _known.Where(u => TokensOf(u.Usage) > 0).Select(u => $"{u.Agent.Name} ({Write(TokensOf(u.Usage))} tokens)")));
         foreach (var part in Parts(applecat))
         {
             _parts.Add(part);
-            applecat.AddVariable(part.Variable, part.About, () => Now() is { } usage ? part.Read(usage) : "");
+            applecat.AddVariable(part.Name, part.About, () => Now() is { } usage ? part.Read(usage) : "");
         }
 
         applecat.AddCommand(
@@ -270,10 +267,10 @@ public sealed class AiUsagePlugin : IPlugin
         var agent = _agents.FirstOrDefault(a => words.Length > 0 && a.Id == words[0]);
         var names = (agent is null ? words : words[1..]).Select(w => w.Trim(',', '$')).Where(w => w.Length > 0).ToList();
         var isAll = names is ["parts"];
-        var parts = isAll ? _parts : names.Select(n => _parts.Find(p => p.Name == n || p.Variable == n)).OfType<Part>().ToList();
+        var parts = isAll ? _parts : names.Select(n => _parts.Find(p => p.Name == n)).OfType<Part>().ToList();
         if (!isAll && parts.Count < names.Count)
         {
-            return Answer(c, $"There is no part {names.First(n => !_parts.Exists(p => p.Name == n || p.Variable == n))}. /aiusage parts has them all", false);
+            return Answer(c, $"There is no part {names.First(n => !_parts.Exists(p => p.Name == n))}. /aiusage parts has them all", false);
         }
 
         await ReadAsync(applecat);
@@ -299,14 +296,14 @@ public sealed class AiUsagePlugin : IPlugin
         if (parts.Count == 0)
         {
             // What it says is filled in here, so that the choice of a tool holds for it.
-            return await applecat.App.TellAsync(c.Conversation, format(), isOnlyMe);
+            return await applecat.TellAsync(c.Conversation, format(), isOnlyMe);
         }
 
         var told = parts.Select(p => (p.Title, Value: p.Read(usage))).Where(p => p.Value.Length > 0).Select(p => $"{p.Title}: {p.Value}").ToList();
 
         // A $ in it is only text.
         return told.Count == 0 ? Answer(c, $"{usage.Agent} doesn't tell that", false)
-            : await applecat.App.TellAsync(c.Conversation, $"{usage.Agent}. {string.Join(", ", told)}".Replace("$", "$$", StringComparison.Ordinal), isOnlyMe);
+            : await applecat.TellAsync(c.Conversation, $"{usage.Agent}. {string.Join(", ", told)}".Replace("$", "$$", StringComparison.Ordinal), isOnlyMe);
     }
 
     /// <summary>Tells the user, and nobody else, when a limit gets full.</summary>
@@ -398,7 +395,7 @@ public sealed class AiUsagePlugin : IPlugin
             foreach (var where in Due())
             {
                 _told[NameOf(where)] = applecat.App.Clock.GetUtcNow();
-                _ = applecat.App.TellAsync(where, format());
+                _ = applecat.TellAsync(where, format());
             }
         }
         finally

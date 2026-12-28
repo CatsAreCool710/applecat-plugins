@@ -49,6 +49,7 @@ public sealed class NowPlayingPlugin : IPlugin
     {
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.Title = "Now playing";
+        applecat.VariableSpace = "np";
         var format = applecat.AddSetting(new ExtensionSetting("format", "What /np says", _presets[0].Value)
         {
             HasVariables = true,
@@ -75,9 +76,9 @@ public sealed class NowPlayingPlugin : IPlugin
         Add("albumartist", "who made the album", p => p.AlbumArtist);
         Add("composer", "who composed it, when its file is known", p => p.Composer);
         Add("genre", "its genre", p => p.Genre);
-        Add("trackyear", "the year it is from, when its file is known", p => p.Year > 0 ? p.Year.ToString(CultureInfo.InvariantCulture) : "");
+        Add("year", "the year it is from, when its file is known", p => p.Year > 0 ? p.Year.ToString(CultureInfo.InvariantCulture) : "");
         Add("disc", "which disc of the album it is on, when its file is known", p => p.Disc > 0 ? p.Disc.ToString(CultureInfo.InvariantCulture) : "");
-        Add("tracknumber", "its number on the album", p => p.Number > 0 ? p.Number.ToString(CultureInfo.InvariantCulture) : "");
+        Add("number", "its number on the album", p => p.Number > 0 ? p.Number.ToString(CultureInfo.InvariantCulture) : "");
         Add("length", "how long it is, such as 3:45", p => Length(p.Length));
         Add("position", "how far it has played, such as 1:23", p => p.Length > TimeSpan.Zero ? Length(p.Position) : "");
         Add("remaining", "how much is left of it, such as 2:22", p => Length(p.Length - p.Position));
@@ -86,22 +87,22 @@ public sealed class NowPlayingPlugin : IPlugin
         Add("subtitle", "its subtitle", p => p.Subtitle);
         Add("bitrate", "its bitrate, such as 320 kbps, when its file is known", p => p.Bitrate > 0 ? $"{p.Bitrate} kbps" : "");
         Add("samplerate", "its sample rate, such as 44.1 kHz, when its file is known", p => p.SampleRate > 0 ? $"{(p.SampleRate / 1000.0).ToString("0.#", CultureInfo.InvariantCulture)} kHz" : "");
-        Add("audiochannels", "stereo, mono or how many channels it has, when its file is known", p => p.Channels switch { <= 0 => "", 1 => "mono", 2 => "stereo", 6 => "5.1", 8 => "7.1", var n => $"{n} channels" });
-        Add("audioformat", "the kind of its file, such as MP3, when that is known", p => p.Format);
+        Add("channels", "stereo, mono or how many channels it has, when its file is known", p => p.Channels switch { <= 0 => "", 1 => "mono", 2 => "stereo", 6 => "5.1", 8 => "7.1", var n => $"{n} channels" });
+        Add("format", "the kind of its file, such as MP3, when that is known", p => p.Format);
         Add("bpm", "its beats a minute, when its file says so", p => p.Beats > 0 ? p.Beats.ToString(CultureInfo.InvariantCulture) : "");
         Add("publisher", "who published it, when its file says so", p => p.Publisher);
-        Add("trackcomment", "the comment in its file", p => p.Comment);
-        Add("listposition", "its place in the list of Winamp or WACUP, such as 12/80", p => p.Place > 0 && p.ListLength > 0 ? $"{p.Place}/{p.ListLength}" : "");
+        Add("comment", "the comment in its file", p => p.Comment);
+        Add("place", "its place in the list of Winamp or WACUP, such as 12/80", p => p.Place > 0 && p.ListLength > 0 ? $"{p.Place}/{p.ListLength}" : "");
         Add("volume", "how loud Windows is, or the player on Linux, such as 40%", p => p.Volume is { } volume ? $"{volume}%" : "");
         Add("speed", "how fast it plays, such as 1.5x, when that isn't the usual speed", p => p.Speed is > 0 and not 1 ? p.Speed.ToString("0.##", CultureInfo.InvariantCulture) + "x" : "");
-        Add("mediatype", "music, video or image, when the player tells", p => p.Type);
-        Add("playstate", "playing or paused", p => p.IsPlaying ? "playing" : "paused");
+        Add("type", "music, video or image, when the player tells", p => p.Type);
+        Add("state", "playing or paused", p => p.IsPlaying ? "playing" : "paused");
         Add("percent", "how much of it has played, such as 40%", p => p.Length > TimeSpan.Zero ? (int)(100 * p.Position / p.Length) + "%" : "");
         Add("endsat", "when it will be over, such as 14:30", p => p.IsPlaying && p.Length > p.Position && p.Speed > 0
             ? (DateTime.Now + ((p.Length - p.Position) / p.Speed)).ToString("t", CultureInfo.CurrentCulture) : "");
         Add("shuffle", "shuffle, when the player plays in any order", p => p.IsShuffled ? "shuffle" : "");
         Add("repeat", "repeat track or repeat all, when the player does that", p => p.Repeat);
-        Add("trackurl", "its address on the web, when a browser plays it in the tab that it shows, or when the player tells it on Linux", Address);
+        Add("link", "its address on the web, when a browser plays it in the tab that it shows, or when the player tells it on Linux", Address);
         Add("player", "the app that plays it, such as Spotify or Brave", p => p.Player);
         Add("site", "the site that it is on, such as YouTube or Netflix, when a browser plays it and the site is a known one", Site);
         Add("playedon", "the site that it is on, or the app that plays it when there is none", p => Site(p) is { Length: > 0 } site ? site : p.Player);
@@ -130,9 +131,9 @@ public sealed class NowPlayingPlugin : IPlugin
         ("Track, site and app", "/me is listening to $track[ on $site][ in $player]"),
         ("Only the track", "/me is listening to $track"),
         ("Track, album and app", "/me is listening to $track[ from $album][ on $player]"),
-        ("Track, app and link", "/me is listening to $track[ on $player][ $trackurl]"),
+        ("Track, app and link", "/me is listening to $track[ on $player][ $link]"),
         ("Track, time and app", "/me is listening to $track[ ($progress)][ on $player]"),
-        ("Everything", "/me is listening to $track[ from $album][, $trackyear][, disc $disc][, track $tracknumber][ of $tracks][, by $composer][, $genre][ ($progress)][, $audioformat][, $bitrate][, $samplerate][, $audiochannels][ at $speed][, $shuffle][, $repeat][ on $site][ in $player]"),
+        ("Everything", "/me is listening to $track[ from $album][, $year][, disc $disc][, track $number][ of $tracks][, by $composer][, $genre][ ($progress)][, $format][, $bitrate][, $samplerate][, $channels][ at $speed][, $shuffle][, $repeat][ on $site][ in $player]"),
     ];
 
     private static readonly ImmutableArray<(string Name, string Value)> _videoPresets =
@@ -141,7 +142,7 @@ public sealed class NowPlayingPlugin : IPlugin
         ("Video and app", "/me is watching $track[ on $player]"),
         ("Video, site and app", "/me is watching $track[ on $site][ in $player]"),
         ("Only the video", "/me is watching $track"),
-        ("Video and link", "/me is watching $track[ $trackurl]"),
+        ("Video and link", "/me is watching $track[ $link]"),
         ("Video, time and app", "/me is watching $track[ ($progress)][ on $player]"),
     ];
 
@@ -228,7 +229,7 @@ public sealed class NowPlayingPlugin : IPlugin
 
         foreach (var place in places)
         {
-            await applecat.App.TellAsync(place, format());
+            await applecat.TellAsync(place, format());
         }
 
         return Answer(c, places.Count == 1 ? "Told in 1 place" : $"Told in {places.Count} places", true);
@@ -280,7 +281,7 @@ public sealed class NowPlayingPlugin : IPlugin
         _announced.Value = playing;
         foreach (var place in due)
         {
-            _ = applecat.App.TellAsync(all[place], format());
+            _ = applecat.TellAsync(all[place], format());
         }
 
         _announced.Value = null;
@@ -304,8 +305,7 @@ public sealed class NowPlayingPlugin : IPlugin
         return known.Find(p => p.IsPlaying) ?? (takesPaused ? known.FirstOrDefault() : null);
     }
 
-    internal static string Length(TimeSpan time) => time <= TimeSpan.Zero ? ""
-        : time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time:mm\\:ss}" : time.ToString(@"m\:ss", CultureInfo.InvariantCulture);
+    internal static string Length(TimeSpan time) => time <= TimeSpan.Zero ? "" : Phrases.Duration(time, DurationStyle.Clock);
 
     /// <summary>Its address. A browser is only asked for it when a text has it, because that makes the browser work for screen readers.</summary>
     private static string Address(Playing playing) => playing.Address.Length > 0 ? playing.Address : Ask(playing, Players.AddressOf);

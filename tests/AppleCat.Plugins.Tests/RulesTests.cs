@@ -73,12 +73,19 @@ public sealed class RulesTests : IDisposable
     [MemberData(nameof(Plugins))]
     public void Every_plugin_has_a_README_with_all_that_it_adds(string name) => OneThread.Run(async () =>
     {
+#if !WINDOWS
+        using (var package = JsonDocument.Parse(File.ReadAllText(Path.Combine(_root, "plugins", name, "package.json"))))
+        {
+            Assert.SkipWhen(package.RootElement.TryGetProperty("systems", out var systems) && !systems.EnumerateArray().Any(s => s.GetString() != "windows"), "Only for Windows");
+        }
+#endif
+
         var type = AppDomain.CurrentDomain.GetAssemblies().Concat(Directory.EnumerateFiles(AppContext.BaseDirectory, name + ".dll").Select(System.Reflection.Assembly.LoadFrom))
             .First(a => a.GetName().Name == name).GetExportedTypes().Single(t => typeof(IPlugin).IsAssignableFrom(t));
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
         var it = PluginTests.Install(t, type, _folder);
         var text = File.ReadAllText(Path.Combine(_root, "plugins", name, "README.md"));
-        var missing = it.Commands.Select(c => "/" + c.Command.Name).Concat(it.Variables.Select(v => "$" + v.Name)).Concat(it.OwnSettings.Select(s => s.Label.Split(" (")[0].Split(':')[0]))
+        var missing = it.Commands.Select(c => "/" + c.Command.Name).Concat(it.Variables.Select(v => $"${it.VariableSpace}.{v.Name}")).Concat(it.OwnSettings.Select(s => s.Label.Split(" (")[0].Split(':')[0]))
             .Where(n => !text.Contains(n, StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.True(missing.Count == 0, $"{name}'s README doesn't have {string.Join(", ", missing)}");
     });

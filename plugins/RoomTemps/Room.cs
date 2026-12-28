@@ -15,7 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using System.Globalization;
+using AppleCat.Core;
 
 namespace RoomTemps;
 
@@ -38,33 +38,19 @@ internal static class Words
 {
     public static double ToCelsius(double fahrenheit) => (fahrenheit - 32) / 1.8;
 
-    /// <summary>Such as 23.4°C. <paramref name="unit"/> is C, F or both.</summary>
-    public static string Degrees(double celsius, string unit) => unit switch
+    /// <summary>Such as cooling, or off.</summary>
+    public static string Mode(Conditioner it) => !it.IsOn ? "off" : it.Mode switch
     {
-        "F" => $"{Number(celsius * 1.8 + 32)}°F",
-        "both" => $"{Degrees(celsius, "C")} ({Degrees(celsius, "F")})",
-        _ => $"{Number(celsius)}°C",
+        "cool" => "cooling",
+        "heat" => "heating",
+        "dry" => "drying",
+        "fan" => "only blowing",
+        _ => "on",
     };
 
-    public static string Percent(double humidity) => Math.Round(humidity, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture) + "%";
+    /// <summary>What it is set to, or nothing while it is off or doesn't aim for a temperature.</summary>
+    public static string Target(Conditioner it, string unit) => it is { IsOn: true, Mode: "cool" or "heat", Target: { } target } ? Phrases.Temperature(target, unit) : "";
 
-    /// <summary>Adding nothing makes a zero of what would be minus zero.</summary>
-    private static string Number(double value) => (Math.Round(value, 1, MidpointRounding.AwayFromZero) + 0.0).ToString("0.#", CultureInfo.InvariantCulture);
-
-    public static string Of(Conditioner it, string unit)
-    {
-        var to = it.Target is { } target ? $" to {Degrees(target, unit)}" : "";
-        return !it.IsOn ? "off" : it.Mode switch
-        {
-            "cool" => "cooling" + to,
-            "heat" => "heating" + to,
-            "dry" => "drying",
-            "fan" => "only blowing",
-            _ => "on",
-        };
-    }
-
-    /// <summary>One, one and another, or one, another and a third.</summary>
-    public static string Join(IReadOnlyList<string> all) =>
-        all.Count < 2 ? string.Concat(all) : $"{string.Join(", ", all.Take(all.Count - 1))} and {all[^1]}";
+    /// <summary>Both, such as cooling to 25°C.</summary>
+    public static string Of(Conditioner it, string unit) => Target(it, unit) is { Length: > 0 } target ? $"{Mode(it)} to {target}" : Mode(it);
 }

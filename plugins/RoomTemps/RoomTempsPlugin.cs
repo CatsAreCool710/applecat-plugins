@@ -23,7 +23,7 @@ using AppleCat.Core.Extensions;
 namespace RoomTemps;
 
 /// <summary>Tells how warm the rooms are that the user has a Sensibo controller in, when they ask for it.</summary>
-public sealed class RoomTempsPlugin : IPlugin, IDisposable
+public sealed class RoomTempsPlugin : IPlugin
 {
     private const string Announcing = "Announcing";
     private static readonly TimeSpan _step = TimeSpan.FromSeconds(30);
@@ -38,21 +38,30 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
     private static readonly TimeSpan _readEvery = TimeSpan.FromMinutes(15);
     private static readonly ImmutableArray<(string Name, string Value)> _presets =
     [
-        ("Temperatures", "/me has $roomtemps"),
-        ("Temperatures and humidity", "/me has $roomclimate"),
-        ("What the rooms feel like", "/me has rooms that feel like $roomfeels"),
-        ("Temperatures and air conditioning", "/me has $roomtemps[, and the air conditioning is $roomac]"),
+        ("Temperatures", "/me has $temps"),
+        ("Temperatures and humidity", "/me has $climates"),
+        ("What the rooms feel like", "/me has rooms that feel like $feels"),
+        ("Temperatures and air conditioning", "/me has $temps[, and the air conditioning is $acs]"),
+        ("Average, coldest and warmest", "/me has $average on average[, from $coldest][ to $warmest]"),
+        ("Each room in your own words, as set below", "/me has $rooms"),
     ];
 
-    private readonly ExtensionSetting _apiKey = new("api_key", "Sensibo API key, from home.sensibo.com/me/api") { Kind = ExtensionSettingKind.Secret };
+    private static readonly ImmutableArray<(string Name, string Value)> _roomPresets =
+    [
+        ("Temperature and room", "$temp in $room"),
+        ("Room and temperature", "$room: $temp"),
+        ("Room, temperature and humidity", "$room: $temp[, $humidity humidity]"),
+        ("Everything", "$room: $temp[, $humidity humidity][, feels like $feel][, air conditioning $ac][, measured $measured]"),
+    ];
+
     private readonly ExtensionSetting _announcing = new("announce", "Announce your room temperatures here", "off") { Kind = ExtensionSettingKind.Switch };
 
     /// <summary>Where it was announced, and when.</summary>
     private readonly Dictionary<string, DateTimeOffset> _told = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Sensibo _sensibo = new();
+    private Sensibo _sensibo = null!;
+    private SiteKey _key = null!;
     private Func<Conversation, string> _isAnnounced = static _ => "off";
     private Func<string> _every = static () => "60";
-    private Func<string> _key = static () => "";
     private Func<string> _unit = static () => "auto";
     private Func<string> _hidden = static () => "";
     private volatile IReadOnlyList<Room> _known = [];
@@ -62,23 +71,38 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
     private DateTimeOffset _askedAt;
     private string? _toldAbout;
     private bool _isWatching;
+    private bool _hasBegun;
 
     /// <summary>The room that a command is about, instead of all.</summary>
     private readonly AsyncLocal<string?> _chosen = new();
-
-    public void Dispose() => _sensibo.Dispose();
+    private readonly AsyncLocal<bool> _isAtEach = new();
 
     public void Start(Extension applecat)
     {
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.Title = "Room temperatures";
-        _key = applecat.AddSetting(_apiKey);
+        applecat.VariableSpace = "roomtemp";
+        _sensibo = new Sensibo(q => applecat.SendAsync(q));
+        _key = applecat.AddKey(new ExtensionKey("Sensibo")
+        {
+            Page = Sensibo.SignInPage,
+            Command = "roomtemp",
+            About = "Whoever has the key can control your air conditioners, so give it to nobody.",
+            Check = typed => TryAsync(typed, applecat.App.Clock),
+        });
         var format = applecat.AddSetting(new ExtensionSetting("format", "What /roomtemp says", _presets[0].Value)
         {
             HasVariables = true,
             Presets = _presets,
-            WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as /me has $roomtemps" : null,
+            WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as /me has $temps" : null,
         });
+        var each = applecat.AddSetting(new ExtensionSetting("room_format", "How $rooms tells each room", _roomPresets[0].Value)
+        {
+            HasVariables = true,
+            Presets = _roomPresets,
+            WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $temp in $room" : null,
+        });
+        var between = applecat.AddSetting(new ExtensionSetting("between", "Between the rooms in $rooms (empty for commas and an and)"));
         _unit = applecat.AddSetting(new ExtensionSetting("unit", "Temperatures in", "auto")
         {
             Kind = ExtensionSettingKind.Choice,
@@ -89,33 +113,83 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
         _isAnnounced = applecat.AddConversationSetting(_announcing);
         _every = applecat.AddSetting(new ExtensionSetting("announce_every", "When announcing is turned on, minutes between announcements", "60") { Kind = ExtensionSettingKind.Number, Least = 10, Most = 1440, Tab = Announcing });
 
-        void Add(string name, string about, Func<Room, string> read) => applecat.AddVariable(name, about,
-            () => Words.Join([.. Told(applecat.App.Clock.GetUtcNow()).Select(r => (r.Name, Text: read(r))).Where(r => r.Text.Length > 0).Select(r => $"{r.Text} in {r.Name}")]));
-        Add("roomtemps", "how warm your rooms are, such as 23.4°C in Bedroom. Without a reading from the last half hour, all of these are empty", r => Degrees(r, r.Temperature));
-        Add("roomhumidity", "how humid they are, such as 51% in Bedroom", r => r.Humidity is { } humidity ? Words.Percent(humidity) : "");
-        Add("roomclimate", "both, such as 23.4°C with 51% humidity in Bedroom", Climate);
-        Add("roomfeels", "how warm they feel, such as 24°C in Bedroom", r => r.FeelsLike is { } feels ? Degrees(r, feels) : "");
-        Add("roomac", "what the air conditioners are set to, such as cooling to 25°C in Bedroom", r => r.Conditioner is { } it ? Words.Of(it, UnitOf(r)) : "");
+        // Those of one room: the one that is asked for, the one that $rooms is at, or else the first.
+        var clock = applecat.App.Clock;
+        void One(string name, string about, Func<Room, string> read) => applecat.AddVariable(name, about, () => Told(clock.GetUtcNow()).FirstOrDefault() is { } room ? read(room) : "");
+        string Feel(Room room) => room.FeelsLike is { } feels ? Degrees(room, feels) : "";
+        string Humidity(Room room) => room.Humidity is { } humidity ? Phrases.Percent(humidity) : "";
+        string Cooling(Room room) => room.Conditioner is { } it ? Words.Of(it, UnitOf(room)) : "";
+        One("room", "the name of the room. With several, this and all up to $measured are about the one you asked for, or the first", r => r.Name);
+        One("temp", "how warm it is, such as 23.4°C", r => Degrees(r, r.Temperature));
+        One("humidity", "how humid it is, such as 51%", Humidity);
+        One("climate", "both, such as 23.4°C with 51% humidity", Climate);
+        One("feel", "how warm it feels, such as 24°C", Feel);
+        One("ac", "what its air conditioner is set to, such as cooling to 25°C", Cooling);
+        One("mode", "only what that does, such as cooling, heating or off", r => r.Conditioner is { } it ? Words.Mode(it) : "");
+        One("target", "only the temperature that it is set to, such as 25°C", r => r.Conditioner is { } it ? Words.Target(it, UnitOf(r)) : "");
+        One("measured", "when that was measured, such as 2 minutes ago", r => Phrases.Ago(clock.GetUtcNow() - r.At));
+
+        void All(string name, string about, Func<Room, string> read) => applecat.AddVariable(name, about,
+            () => Phrases.Join(Told(clock.GetUtcNow()).Select(r => (r.Name, Text: read(r))).Where(r => r.Text.Length > 0).Select(r => $"{r.Text} in {r.Name}")));
+        All("temps", "how warm all your rooms are, such as 23.4°C in Bedroom and 21°C in Kitchen. Without a reading from the last half hour, all of these are empty", r => Degrees(r, r.Temperature));
+        All("humidities", "how humid all of them are", Humidity);
+        All("climates", "how warm and humid all of them are", Climate);
+        All("feels", "how warm all of them feel", Feel);
+        All("acs", "what all the air conditioners are set to", Cooling);
+
+        void Among(string name, string about, Func<IReadOnlyList<Room>, string> read) => applecat.AddVariable(name, about, () => Told(clock.GetUtcNow()).ToList() is { Count: > 0 } rooms ? read(rooms) : "");
+        Among("rooms", "every room, in the words that you set for each", rooms => EachIn(applecat, rooms, each(), between()));
+        Among("names", "the names of your rooms", rooms => Phrases.Join(rooms.Select(r => r.Name)));
+        Among("count", "how many rooms that is", rooms => rooms.Count.ToString(CultureInfo.InvariantCulture));
+        Among("average", "how warm they are on average", rooms => Phrases.Temperature(rooms.Average(r => r.Temperature), UnitOf(rooms[0])));
+        Among("coldest", "the coldest of several rooms, such as 19°C in Kitchen", rooms => rooms.Count > 1 && rooms.MinBy(r => r.Temperature) is { } room ? $"{Degrees(room, room.Temperature)} in {room.Name}" : "");
+        Among("warmest", "the warmest of several rooms", rooms => rooms.Count > 1 && rooms.MaxBy(r => r.Temperature) is { } room ? $"{Degrees(room, room.Temperature)} in {room.Name}" : "");
 
         applecat.AddCommand(
-            "roomtemp", "[room, list, auto on, auto off, auto list, signin, or settings] [-me]",
-            "Tells this conversation how warm your rooms are, from your Sensibo controllers. With -me, only you hear it. auto announces it here, list shows all that is known about every room, and signin opens the page of Sensibo where you get the key that it needs",
+            "roomtemp", "[room, list, auto on, auto off, auto list, signin, signout, or settings] [-me]",
+            "Tells this conversation how warm your rooms are, from your Sensibo controllers. With -me, only you hear it. auto announces it here, list shows all that is known about every room, and signin opens the page of Sensibo where you get the key that it needs, and signout deletes that key here",
             c => RunAsync(c, applecat, format),
-            (_, words) => words.Count == 1 ? [.. _known.Where(r => !IsHidden(r)).Select(r => r.Name), "list", "auto", "signin", "settings", "-me"]
+            (_, words) => words.Count == 1 ? [.. _known.Where(r => !IsHidden(r)).Select(r => r.Name), "list", "auto", "settings", "-me"]
                 : words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? ["on", "off", "list"] : ["-me"]);
         void Offer(string name, string title, string command, Func<ActionTarget, bool> isFor) => applecat.AddAction(
             new ExtensionAction(name, title, t => _ = Commands.DoAsync(applecat.App, t.Conversation!, command)) { Place = ActionPlace.Extras, Group = "Room temperatures", IsFor = isFor });
         Offer("hear_roomtemp", "Hear your room temperatures", "/roomtemp -me", static t => t.Conversation is not null);
         Offer("tell_roomtemp", "Tell your room temperatures", "/roomtemp", static t => t.Conversation?.IsTalk == true);
-        Offer("signin_roomtemp", "Sign in to Sensibo", "/roomtemp signin", static t => t.Conversation is not null);
+        Offer("signin_roomtemp", "Sign in to Sensibo", "/roomtemp signin", t => t.Conversation is not null && !_key.IsThere);
         applecat.AddTimer(_step, () => _ = WatchAsync(applecat, format), isRepeated: true);
+    }
+
+    /// <summary>Each room in the user's words. The variables of one room are about each in turn meanwhile.</summary>
+    private string EachIn(Extension applecat, IReadOnlyList<Room> rooms, string format, string between)
+    {
+        // $rooms in the words for one of them would never end.
+        if (_isAtEach.Value || applecat.App.Networks.FirstOrDefault() is not { } network)
+        {
+            return "";
+        }
+
+        var before = _chosen.Value;
+        _isAtEach.Value = true;
+        try
+        {
+            var told = rooms.Select(r =>
+            {
+                _chosen.Value = r.Id;
+                return Variables.Compose(format, network, null, applecat.VariableSpace).Text;
+            }).Where(t => t.Length > 0).ToList();
+            return between.Length > 0 ? string.Join(between.Trim() is "," or ";" ? between.Trim() + " " : $" {between.Trim()} ", told) : Phrases.Join(told);
+        }
+        finally
+        {
+            (_isAtEach.Value, _chosen.Value) = (false, before);
+        }
     }
 
     private string UnitOf(Room room) => _unit() is var unit && unit == "auto" ? room.Unit : unit;
 
-    private string Degrees(Room room, double celsius) => Words.Degrees(celsius, UnitOf(room));
+    private string Degrees(Room room, double celsius) => Phrases.Temperature(celsius, UnitOf(room));
 
-    private string Climate(Room room) => Degrees(room, room.Temperature) + (room.Humidity is { } humidity ? $" with {Words.Percent(humidity)} humidity" : "");
+    private string Climate(Room room) => Degrees(room, room.Temperature) + (room.Humidity is { } humidity ? $" with {Phrases.Percent(humidity)} humidity" : "");
 
     private bool IsHidden(Room room) => _hidden().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Contains(room.Name, StringComparer.OrdinalIgnoreCase);
 
@@ -125,7 +199,7 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
     /// <summary>Asks Sensibo, unless what is known is young enough. Returns what went wrong. Everything here is on the window's thread, so who asks meanwhile gets the same answer.</summary>
     private async Task<string?> ReadAsync(Extension applecat, TimeSpan atMost)
     {
-        var key = _key().Trim();
+        var key = _key.Value;
         if (key == _keyOfKnown && key.Length > 0 && applecat.App.Clock.GetUtcNow() - _readAt < atMost)
         {
             return null;
@@ -163,8 +237,16 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
                 (_known, _readAt) = (rooms, applecat.App.Clock.GetUtcNow());
             }
 
-            return problem;
+            return rooms is null ? problem ?? _key.Refused : null;
         }
+    }
+
+    /// <summary>Tries a key that the user gave, before it is kept.</summary>
+    private async Task<KeyCheck> TryAsync(string typed, TimeProvider clock)
+    {
+        var (rooms, problem) = await _sensibo.AskAsync(typed, clock);
+        return rooms is null ? new(problem is null ? false : null, problem ?? "")
+            : new(true, rooms.Count == 0 ? "Your account has no room with a temperature" : $"Your rooms: {Phrases.Join(rooms.Select(r => r.Name))}");
     }
 
     private static bool Answer(CommandCall c, string text, bool isDone)
@@ -183,8 +265,6 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
             case "settings":
                 applecat.OpenSettings();
                 return true;
-            case "signin":
-                return await SignInAsync(c, applecat);
             case "auto list":
                 var on = applecat.App.Conversations.Where(w => w.IsTalk && _isAnnounced(w) == "on").ToList();
                 on.ForEach(w => c.Show(NameOf(w)));
@@ -193,10 +273,9 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
                 return Auto(c, applecat, rest.Length > 4 ? rest[5..].ToLowerInvariant() : null);
         }
 
-        if (_key().Trim().Length == 0)
+        if (!_key.IsThere)
         {
-            // What was typed isn't told afterwards. Getting a key takes a while, and others may be talking by then.
-            return await SignInAsync(c, applecat);
+            return Answer(c, _key.Missing, false);
         }
 
         if (await ReadAsync(applecat, _justNow) is { } problem)
@@ -220,7 +299,7 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
             fitting = fitting.Count > 0 ? fitting : [.. _known.Where(r => r.Name.Contains(rest, StringComparison.OrdinalIgnoreCase))];
             if (fitting is not [var room])
             {
-                return Answer(c, fitting.Count == 0 ? $"You have no room {rest}. Your rooms: {Words.Join([.. _known.Select(r => r.Name)])}" : $"More than one room fits {rest}: {Words.Join([.. fitting.Select(r => r.Name)])}", false);
+                return Answer(c, fitting.Count == 0 ? $"You have no room {rest}. Your rooms: {Phrases.Join(_known.Select(r => r.Name))}" : $"More than one room fits {rest}: {Phrases.Join(fitting.Select(r => r.Name))}", false);
             }
 
             if (IsHidden(room))
@@ -237,42 +316,8 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
         }
 
         // Nothing goes to the conversation when there is nothing to tell.
-        return Told(c.App.Clock.GetUtcNow()).Any() ? await applecat.App.TellAsync(c.Conversation, format(), isOnlyMe)
+        return Told(c.App.Clock.GetUtcNow()).Any() ? await applecat.TellAsync(c.Conversation, format(), isOnlyMe)
             : Answer(c, _known.All(IsHidden) ? "All of your rooms are ones never to tell about" : "None of your controllers is connected", false);
-    }
-
-    /// <summary>
-    /// Opens the page of Sensibo in the browser, and asks for the key that the user gets there. The
-    /// user signs in to Sensibo in the browser alone, and nothing of that comes here.
-    /// </summary>
-    private async Task<bool> SignInAsync(CommandCall c, Extension applecat)
-    {
-        applecat.Browse(Sensibo.SignInPage);
-        var answers = await applecat.AskAsync(new Question(
-            "Sign in to Sensibo",
-            "A page of Sensibo opens in your browser. Sign in there, add an API key and copy it. Then come back to this window and paste it. Whoever has the key can control your air conditioners, so give it to nobody.",
-            [new ExtensionSetting("api_key", "API key") { Kind = ExtensionSettingKind.Secret }])
-        { Yes = "Save" });
-        var before = _key();
-        if (answers is not [var given] || given.Trim() is not { Length: > 0 } key)
-        {
-            return Answer(c, before.Trim().Length == 0 ? Sensibo.NoKey : "The API key stays as it was", false);
-        }
-
-        if (applecat.Change(_apiKey, key) is { } trouble)
-        {
-            return Answer(c, trouble, false);
-        }
-
-        var problem = await ReadAsync(applecat, TimeSpan.Zero);
-        if (problem == Sensibo.WrongKey)
-        {
-            // One that worked isn't lost to a slip.
-            applecat.Change(_apiKey, before);
-        }
-
-        return problem is not null ? Answer(c, problem == Sensibo.WrongKey ? problem : $"The key is saved, but not tried yet. {problem}", false)
-            : Answer(c, _known.Count == 0 ? "The key works, but your account has no room with a temperature" : $"The key works. Your rooms: {Words.Join([.. _known.Select(r => r.Name)])}", true);
     }
 
     private bool List(CommandCall c)
@@ -283,14 +328,14 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
             string[] parts = room.IsNow(now)
                 ?
                 [
-                    Degrees(room, room.Temperature), room.Humidity is { } humidity ? $"{Words.Percent(humidity)} humidity" : "", room.FeelsLike is { } feels ? $"feels like {Degrees(room, feels)}" : "",
+                    Degrees(room, room.Temperature), room.Humidity is { } humidity ? $"{Phrases.Percent(humidity)} humidity" : "", room.FeelsLike is { } feels ? $"feels like {Degrees(room, feels)}" : "",
                     room.Conditioner is { } it ? $"air conditioning {Words.Of(it, UnitOf(room))}" : "",
                 ]
                 : ["not connected"];
             c.Show($"{room.Name}: {string.Join(", ", parts.Append(IsHidden(room) ? "never told" : "").Where(p => p.Length > 0))}");
         }
 
-        return Answer(c, _known.Count == 1 ? "1 room listed" : $"{_known.Count} rooms listed", true);
+        return Answer(c, $"{Phrases.Count(_known.Count, "room")} listed", true);
     }
 
     // ---- Announcing it, where the user wants that.
@@ -306,9 +351,9 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
         }
 
         var isWanted = how is null ? _isAnnounced(where) != "on" : how == "on";
-        if (isWanted && _key().Trim().Length == 0)
+        if (isWanted && !_key.IsThere)
         {
-            return Answer(c, Sensibo.NoKey, false);
+            return Answer(c, _key.Missing, false);
         }
 
         return applecat.Change(_announcing, where, isWanted ? "on" : "off") is { } problem ? Answer(c, problem, false)
@@ -326,9 +371,19 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
                 && (!_told.TryGetValue(NameOf(c), out var before) || now - before >= every))];
         }
 
-        if (_isWatching || _key().Trim() is not { Length: > 0 } key)
+        if (_isWatching || _key.Value is not { Length: > 0 } key)
         {
             return;
+        }
+
+        if (!_hasBegun)
+        {
+            // Where it was on already, it was told not long ago as far as anyone knows. AppleCat can start often.
+            _hasBegun = true;
+            foreach (var where in applecat.App.Conversations.Where(w => w.IsTalk && _isAnnounced(w) == "on"))
+            {
+                _told[NameOf(where)] = applecat.App.Clock.GetUtcNow();
+            }
         }
 
         _isWatching = true;
@@ -340,7 +395,7 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
                 var problem = await ReadAsync(applecat, isDue ? _lately : _readEvery);
 
                 // Someone who waits for announcements hears once why there are none.
-                if (problem == Sensibo.WrongKey && isDue && _toldAbout != key)
+                if (problem == _key.Refused && isDue && _toldAbout != key)
                 {
                     applecat.App.Announcer.Answer(problem);
                     _toldAbout = key;
@@ -355,7 +410,7 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
             foreach (var where in Due())
             {
                 _told[NameOf(where)] = now;
-                _ = applecat.App.TellAsync(where, format());
+                _ = applecat.TellAsync(where, format());
             }
         }
         finally
