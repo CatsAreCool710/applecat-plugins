@@ -69,6 +69,19 @@ public sealed class AiUsagePlugin : IPlugin
     private Func<string> _repeated = static () => "off";
     private Func<string> _helpers = static () => "on";
     private Func<string> _warnAt = static () => "0";
+    private Func<string> _tellsDone = static () => "off";
+    private Func<string> _doneAfter = static () => "30";
+    private readonly ExtensionSetting _tellingDone = new("tell_done", "Tell me when an AI app is done or needs my answer", "off") { Kind = ExtensionSettingKind.Switch };
+
+    /// <summary>How often it is looked for whether one is done, and how old that can be to still be news.</summary>
+    private static readonly TimeSpan _look = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _news = TimeSpan.FromMinutes(2);
+
+    /// <summary>What the user was told of, and since when they want to be. A conversation that goes on from another has a copy of what was in that one.</summary>
+    private readonly HashSet<(string Agent, Doing Doing, DateTimeOffset At)> _heard = [];
+    private DateTimeOffset _heardSince;
+    private volatile IReadOnlyList<(IAgent Agent, Work Work)> _works = [];
+    private bool _isLooking;
 
     /// <summary>The limits that the user was told of, until they start again, and when that is.</summary>
     private readonly Dictionary<(string Tool, string Limit), DateTimeOffset?> _warned = [];
@@ -134,6 +147,9 @@ public sealed class AiUsagePlugin : IPlugin
         _repeated = applecat.AddSetting(new ExtensionSetting("count_repeated", "Count what it read again in the tokens of today", "off") { Kind = ExtensionSettingKind.Switch, Tab = Numbers });
         _helpers = applecat.AddSetting(new ExtensionSetting("count_helpers", "Count the helpers that an AI app starts by itself", "on") { Kind = ExtensionSettingKind.Switch, Tab = Numbers });
         _warnAt = applecat.AddSetting(new ExtensionSetting("warn_at", "Tell me when I have used this much of a limit (percent, 0 for never)", "0") { Kind = ExtensionSettingKind.Number, Most = 100 });
+        _tellsDone = applecat.AddSetting(_tellingDone);
+        _doneAfter = applecat.AddSetting(new ExtensionSetting("done_after", "Tell that it is done only when it took at least (seconds)", "30") { Kind = ExtensionSettingKind.Number, Most = 3600 });
+        _heardSince = applecat.App.Clock.GetUtcNow();
 
         applecat.AddVariable("agent", "the AI app that is open, such as Codex or Claude Code. Without one, all of these are empty", () => Now()?.Agent ?? "");
         applecat.AddVariable("all", "every AI app that you used today, with its tokens, such as Codex (581K tokens) and Claude Code (79.4M tokens)",
@@ -156,16 +172,19 @@ public sealed class AiUsagePlugin : IPlugin
             ("App and tokens", "$agent[: $tokens tokens today]"),
         ]);
         applecat.AddCommand(
-            "aiusage", "[codex or claude] [PART…, parts, list, auto on, auto off, auto list, or settings] [-me]",
-            "Tells this channel or chat how much you have used the AI app that you work with, or only some parts of it, such as context. With -me, only you get it. parts shows every part, list shows every AI app that you use, and auto announces it here while you work",
+            "aiusage", "[codex or claude] [PART…, parts, list, auto on, auto off, auto list, done, done on, done off, or settings] [-me]",
+            "Tells this channel or chat how much you have used the AI app that you work with, or only some parts of it, such as context. With -me, only you get it. parts shows every part, list shows every AI app that you use, auto announces it here while you work, and done tells only you whether it is done, or with on, each time that it is",
             c => RunAsync(c, applecat, format),
             (_, words) => words.Count > 1 && words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? words.Count == 2 ? ["on", "off", "list"] : null
-                : [.. words.Count == 1 ? [.. _agents.Select(a => a.Id), "list", "auto", "settings"] : Array.Empty<string>(), "parts", .. _parts.Select(p => p.Name), "-me"]);
+                : words.Count > 1 && words[1].Equals("done", StringComparison.OrdinalIgnoreCase) ? words.Count == 2 ? ["on", "off"] : null
+                : [.. words.Count == 1 ? [.. _agents.Select(a => a.Id), "list", "auto", "done", "settings"] : Array.Empty<string>(), "parts", .. _parts.Select(p => p.Name), "-me"]);
         void Offer(string name, string title, string command, Func<ActionTarget, bool> isFor) => applecat.AddAction(
             new ExtensionAction(name, title, t => _ = Commands.DoAsync(applecat.App, t.Conversation!, command)) { Place = ActionPlace.Extras, Group = "AI usage", IsFor = isFor });
         Offer("hear_aiusage", "Hear your AI usage", "/aiusage -me", static t => t.Conversation is not null);
         Offer("tell_aiusage", "Tell your AI usage", "/aiusage", static t => t.Conversation?.IsTalk == true);
+        Offer("aiusage_done", "Hear whether your AI app is done", "/aiusage done", static t => t.Conversation is not null);
         applecat.AddTimer(_step, () => _ = WatchAsync(applecat, format), isRepeated: true);
+        applecat.AddTimer(_look, () => _ = LookAsync(applecat), isRepeated: true);
 
         // The first time takes longest, so it is done before anyone asks.
         _ = ReadAsync(applecat);
@@ -237,6 +256,7 @@ public sealed class AiUsagePlugin : IPlugin
             {
                 _open = _agents.Where(a => IsRunning(a.Program)).Select(a => a.Id).ToHashSet();
                 _known = [.. _agents.Select(a => (Agent: a, Usage: a.Read(now))).Where(u => u.Usage is not null).Select(u => (u.Agent, u.Usage!)).OrderByDescending(u => u.Item2.UsedAt)];
+                _works = [.. _agents.SelectMany(a => a.Works.Select(w => (a, w)))];
             }
         });
     }
@@ -278,6 +298,12 @@ public sealed class AiUsagePlugin : IPlugin
             case ["list"]:
                 await ReadAsync(applecat);
                 return List(c);
+            case ["done"]:
+                await ReadAsync(applecat);
+                return Tell(c);
+            case ["done", "on" or "off"]:
+                return applecat.Change(_tellingDone, words[1]) is { } problem ? Answer(c, problem, false)
+                    : Answer(c, words[1] == "on" ? $"You are told when an AI app needs your answer, or is done{(After > TimeSpan.Zero ? $" after {InFull(After)} or more" : "")}" : "You aren't told any more when an AI app is done", true);
             case ["auto", "list"]:
                 var on = applecat.App.Conversations.Where(w => w.IsTalk && _isAnnounced(w) == "on").ToList();
                 on.ForEach(w => c.Show(NameOf(w)));
@@ -355,6 +381,83 @@ public sealed class AiUsagePlugin : IPlugin
                 app.Current?.Network.Print(app.Current, LineKind.Info, Levels.ClientCrap, text);
                 app.Announcer.Hint(text);
             }
+        }
+    }
+
+    private static string InFull(TimeSpan time) => Phrases.Duration(TimeSpan.FromSeconds(Math.Max(1, Math.Round(time.TotalSeconds))));
+
+    private TimeSpan After => TimeSpan.FromSeconds(int.Parse(_doneAfter(), CultureInfo.InvariantCulture));
+
+    /// <summary>Tells what each conversation does that something happened in lately.</summary>
+    private bool Tell(CommandCall c)
+    {
+        var now = c.App.Clock.GetUtcNow();
+        string Of(IAgent agent, Work work) => agent.Name + work.Doing switch
+        {
+            Doing.Working => $" has worked for {InFull(now - work.Began)}",
+            Doing.Asking => $" has needed your answer for {InFull(now - work.At)}",
+            var how => $"{(how == Doing.Failed ? " stopped with a problem" : " was done")} {(now - work.At < TimeSpan.FromMinutes(1) ? "just now" : $"{Words.Of(now - work.At)} ago")}, after {InFull(work.Took)}",
+        };
+        var all = _works.Where(w => w.Work.Doing != Doing.Nothing && now - w.Work.At < Works.Longest).OrderByDescending(w => w.Work.At).DistinctBy(w => (w.Agent.Id, w.Work)).ToList();
+        return all.Count == 0 ? Answer(c, "No AI app did anything in the last hour", false) : Answer(c, string.Join(". ", all.Select(w => Of(w.Agent, w.Work))), true);
+    }
+
+    /// <summary>Looks whether one is done, while the user wants to be told.</summary>
+    private async Task LookAsync(Extension applecat)
+    {
+        var app = applecat.App;
+        if (_tellsDone() != "on")
+        {
+            // What happens until it is turned on is no news then.
+            _heardSince = app.Clock.GetUtcNow();
+            _heard.Clear();
+            return;
+        }
+
+        if (_isLooking)
+        {
+            return;
+        }
+
+        _isLooking = true;
+        try
+        {
+            await ReadAsync(applecat);
+            if (!_isOver && _tellsDone() == "on")
+            {
+                // This was a look at the limits too, and the next one is only minutes after the last of any kind.
+                Warn(app);
+                TellDone(app);
+            }
+        }
+        finally
+        {
+            _isLooking = false;
+        }
+    }
+
+    /// <summary>Tells the user, and nobody else, what is done or needs their answer.</summary>
+    private void TellDone(ChatApp app)
+    {
+        var now = app.Clock.GetUtcNow();
+        _heard.RemoveWhere(h => now - h.At > _news);
+        foreach (var (agent, work) in _works.OrderBy(w => w.Work.At))
+        {
+            if (work.At <= _heardSince || now - work.At > _news || work.Doing is Doing.Nothing or Doing.Working || (work.Doing != Doing.Asking && work.Took < After)
+                || !_heard.Add((agent.Id, work.Doing, work.At)))
+            {
+                continue;
+            }
+
+            var others = _works.Count(w => w.Agent == agent && w.Work.Doing == Doing.Working && now - w.Work.At < Works.Longest);
+            var text = agent.Name + work.Doing switch
+            {
+                Doing.Asking => " needs your answer",
+                Doing.Failed => $" stopped with a problem, after {InFull(work.Took)}",
+                _ => $" is done, after {InFull(work.Took)}",
+            } + (others == 0 ? "" : $". It still works in {(others == 1 ? "1 other conversation" : $"{others} other conversations")}");
+            app.Current?.Network.Print(app.Current, LineKind.Info, Levels.ClientCrap, text);
+            app.Announcer.Hint(text);
         }
     }
 

@@ -30,6 +30,7 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
     /// <summary>What it did today besides, by its id: each tool that it used, and each time that a conversation was made shorter.</summary>
     private readonly Dictionary<string, (DateTimeOffset Time, bool IsTool)> _done = [];
     private IReadOnlyDictionary<string, ClaudePrice> _prices = new Dictionary<string, ClaudePrice>();
+    private readonly Works _works = new();
     private DateTimeOffset _usedAt;
     private string _version = "";
 
@@ -43,6 +44,8 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
     public string Name => "Claude Code";
 
     public string Program => "claude";
+
+    public IReadOnlyList<Work> Works => _works.All;
 
     public static ClaudeCode OfUser()
     {
@@ -66,7 +69,7 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
         }
 
         (var plan, _prices) = limits.Account();
-        _lines.Read(today, now - Day.Longest, (_, line) => See(line, today), static _ => { }, () => _last.At > DateTimeOffset.MinValue);
+        _lines.Read(today, now - Day.Longest, (file, line) => See(file, line, today), _works.Forget, () => _last.At > DateTimeOffset.MinValue);
         if (_usedAt < now - Day.Longest)
         {
             return null;
@@ -101,11 +104,61 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
             : first > 4 || (first == 4 && parts.Length > 3 && parts[3].Length < 3 && int.TryParse(parts[3], out var second) && second >= 6) ? 1_000_000 : 200_000;
     }
 
-    private void See(ReadOnlyMemory<byte> line, DateTimeOffset today)
+    /// <summary>Follows what it does. Of what the user wrote, only what Claude Code itself puts at its beginning matters.</summary>
+    private void Follow(string file, JsonElement? all, DateTimeOffset at)
+    {
+        // Other programs start it too, and get their answers themselves.
+        if (all.In("isSidechain") is { ValueKind: JsonValueKind.True } || all.In("entrypoint").Text().StartsWith("sdk", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var message = all.In("message");
+        var content = message.In("content");
+        List<JsonElement?> parts = content is { ValueKind: JsonValueKind.Array } array ? [.. array.EnumerateArray()] : [];
+        switch (all.In("type").Text())
+        {
+            case "user" when parts.Exists(p => p.In("type").Text() == "tool_result"):
+                parts.ForEach(p => _works.Answer(file, at, p.In("tool_use_id").Text()));
+                break;
+            case "user" when all.In("isMeta") is not { ValueKind: JsonValueKind.True } && all.In("isCompactSummary") is not { ValueKind: JsonValueKind.True }:
+                var text = content.Text() is { Length: > 0 } whole ? whole : parts.Select(p => p.In("text").Text()).FirstOrDefault(t => t.Length > 0) ?? "";
+                if (text.StartsWith("[Request interrupted", StringComparison.Ordinal))
+                {
+                    _works.End(file, at, Doing.Nothing);
+                }
+                else if (!text.StartsWith("<local-command", StringComparison.Ordinal) && !text.StartsWith("<bash-", StringComparison.Ordinal))
+                {
+                    _works.Ask(file, at, isSure: !text.StartsWith("<command-", StringComparison.Ordinal));
+                }
+
+                break;
+            case "assistant" when all.In("isApiErrorMessage") is { ValueKind: JsonValueKind.True }:
+                _works.End(file, at, Doing.Failed);
+                break;
+            case "assistant" when message.In("model").Text() is { Length: > 0 } model && model[0] != '<':
+                if (parts.Find(p => p.In("name").Text() is "AskUserQuestion" or "ExitPlanMode") is { } question)
+                {
+                    _works.Question(file, at, ((JsonElement?)question).In("id").Text());
+                }
+                else if (message.In("stop_reason").Text() is "" or "tool_use" or "pause_turn")
+                {
+                    _works.GoOn(file, at);
+                }
+                else
+                {
+                    _works.End(file, at, Doing.Done);
+                }
+
+                break;
+        }
+    }
+
+    private void See(string file, ReadOnlyMemory<byte> line, DateTimeOffset today)
     {
         // Most lines are something else, and long.
         var isShortened = line.Span.IndexOf("\"compact_boundary\""u8) >= 0;
-        if ((!isShortened && line.Span.IndexOf("\"usage\""u8) < 0) || !Json.TryParse(line, out var document))
+        if ((!isShortened && line.Span.IndexOf("\"usage\""u8) < 0 && line.Span.IndexOf("\"type\":\"user\""u8) < 0 && line.Span.IndexOf("\"isApiErrorMessage\""u8) < 0) || !Json.TryParse(line, out var document))
         {
             return;
         }
@@ -118,6 +171,7 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
                 return;
             }
 
+            Follow(file, all, time);
             var isHelper = all.In("isSidechain") is { ValueKind: JsonValueKind.True };
             if (isShortened && all.In("type").Text() == "system" && all.In("subtype").Text() == "compact_boundary")
             {

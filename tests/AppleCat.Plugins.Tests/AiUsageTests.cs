@@ -433,6 +433,80 @@ public sealed class AiUsageTests : IDisposable
         Assert.Equal([true, false, false, true], new[] { 80, 90, 5, 85 }.Select(p => Told(p, null)));
     }
 
+    /// <summary>A line of Claude Code with what matters for whether it works.</summary>
+    private static string Line(DateTimeOffset time, string type, string message, string more = "") =>
+        $$$"""{"type":"{{{type}}}","timestamp":"{{{Text(time)}}}"{{{more}}},"message":{{{message}}}}""" + "\n";
+
+    private static string User(DateTimeOffset time, string text, string more = "") => Line(time, "user", $$"""{"content":"{{text}}"}""", more);
+
+    private static string Result(DateTimeOffset time, string id) => Line(time, "user", $$"""{"content":[{"type":"tool_result","tool_use_id":"{{id}}","content":"[Request interrupted"}]}""");
+
+    private static string Said(DateTimeOffset time, string stop, string tool = "", string id = "", string more = "", string model = "claude-opus-5-6") => Line(time, "assistant",
+        $$$"""{"id":"{{{Guid.NewGuid()}}}","model":"{{{model}}}","stop_reason":"{{{stop}}}","usage":{"output_tokens":1},"content":[{"type":"{{{(tool.Length > 0 ? "tool_use" : "text")}}}","name":"{{{tool}}}","id":"{{{id}}}"}]}""", more);
+
+    [Fact]
+    public void Claude_Code_is_followed_until_it_is_done()
+    {
+        var claude = new ClaudeCode(_folder, Plan());
+        var at = _now.AddMinutes(-20);
+        (Doing Doing, double Seconds)? After(string lines)
+        {
+            Write("projects/a/1.jsonl", lines);
+            claude.Read(_now);
+            return claude.Works is [var work] ? (work.Doing, work.Took.TotalSeconds) : null;
+        }
+
+        // What the app does itself is no work.
+        Assert.Null(After(User(at, "<command-name>/usage</command-name>") + User(at, "<local-command-stdout></local-command-stdout>") + User(at, "Caveat", ",\"isMeta\":true")));
+        Assert.Equal((Doing.Working, 0), After(User(at, "Hello")));
+        Assert.Equal((Doing.Working, 10), After(Said(at.AddSeconds(10), "tool_use", "Bash", "a")));
+        Assert.Equal((Doing.Working, 20), After(Result(at.AddSeconds(20), "a")));
+
+        // What is written meanwhile belongs to the same work, and helpers don't end it.
+        Assert.Equal((Doing.Working, 30), After(User(at.AddSeconds(30), "And this")));
+        Assert.Equal((Doing.Working, 30), After(Said(at.AddSeconds(35), "end_turn", more: ",\"isSidechain\":true") + Said(at.AddSeconds(36), "stop_sequence", model: "<synthetic>")));
+
+        // A question waits for its own answer, and not for that of another tool.
+        Assert.Equal((Doing.Asking, 40), After(Said(at.AddSeconds(40), "tool_use", "AskUserQuestion", "q") + Said(at.AddSeconds(41), "tool_use", "Read", "r") + Result(at.AddSeconds(42), "r")));
+        Assert.Equal((Doing.Working, 50), After(Result(at.AddSeconds(50), "q")));
+        Assert.Equal((Doing.Done, 60), After(Said(at.AddSeconds(60), "end_turn") + Said(at.AddSeconds(61), "end_turn")));
+        Assert.Equal((Doing.Done, 60), After(User(at.AddSeconds(70), "<command-name>/clear</command-name>") + User(at.AddSeconds(71), "Summary", ",\"isCompactSummary\":true")));
+
+        // A command of the user's own is work once it is answered.
+        Assert.Equal((Doing.Done, 5), After(Said(at.AddSeconds(75), "end_turn")));
+        Assert.Equal((Doing.Nothing, 5), After(User(at.AddSeconds(80), "Go") + User(at.AddSeconds(85), "[Request interrupted by user]")));
+        Assert.Equal((Doing.Failed, 5), After(User(at.AddSeconds(90), "Go") + Said(at.AddSeconds(95), "stop_sequence", more: ",\"isApiErrorMessage\":true", model: "<synthetic>")));
+        Assert.Equal((Doing.Asking, 1), After(User(at.AddSeconds(100), "Go") + Said(at.AddSeconds(101), "tool_use", "ExitPlanMode", "p")));
+
+        // One that was closed in the middle doesn't make the next work longer, and other programs aren't told of.
+        Assert.Equal((Doing.Working, 0), After(User(at.AddHours(2), "Later")));
+        Write("projects/a/2.jsonl", User(at, "Hello", ",\"entrypoint\":\"sdk-cli\""));
+        Assert.Equal((Doing.Working, 0), After(""));
+    }
+
+    [Fact]
+    public void Codex_is_followed_until_it_is_done()
+    {
+        var codex = new Codex(_folder);
+        var at = _now.AddMinutes(-20);
+        string Event(int seconds, string type) => $$$"""{"type":"event_msg","timestamp":"{{{Text(at.AddSeconds(seconds))}}}","payload":{"type":"{{{type}}}"}}""" + "\n";
+        string Item(int seconds, string type, string name, string id) => $$$"""{"type":"response_item","timestamp":"{{{Text(at.AddSeconds(seconds))}}}","payload":{"type":"{{{type}}}","name":"{{{name}}}","call_id":"{{{id}}}"}}""" + "\n";
+        (Doing Doing, double Seconds) After(string lines)
+        {
+            Write("sessions/1.jsonl", lines);
+            codex.Read(_now);
+            var work = Assert.Single(codex.Works);
+            return (work.Doing, work.Took.TotalSeconds);
+        }
+
+        Write("sessions/2.jsonl", Begin("helper", """{"subagent":{"other":"review"}}""") + Event(0, "task_started"));
+        Assert.Equal((Doing.Working, 0), After(Begin("one") + Event(0, "task_started")));
+        Assert.Equal((Doing.Asking, 5), After(Item(5, "function_call", "request_user_input", "q") + Item(6, "function_call_output", "", "other")));
+        Assert.Equal((Doing.Working, 9), After(Item(9, "function_call_output", "", "q")));
+        Assert.Equal((Doing.Done, 12), After(Event(12, "task_complete")));
+        Assert.Equal((Doing.Nothing, 3), After(Event(20, "task_started") + Event(23, "turn_aborted")));
+    }
+
     [Fact]
     public void Lengths_of_time_are_in_words() => Assert.Equal(["a moment", "1 minute", "59 minutes", "1 hour", "23 hours", "5 days"],
         new[] { 0.5, 1, 59.9, 60, 1439, 7300 }.Select(m => Words.Of(TimeSpan.FromMinutes(m))));
@@ -603,6 +677,51 @@ public sealed class AiUsageTests : IDisposable
             await Pass(TimeSpan.FromMinutes(62));
             Assert.Equal(3, Sent());
             Assert.DoesNotContain(t.Conversation("#b").Lines, l => l.Kind == LineKind.Action);
+
+            // Only the user is told when one is done, and only once they want that.
+            int Heard(string text) => channel.Lines.Count(l => l.Text == text);
+            const string Asks = "Claude Code needs your answer";
+            const string IsDone = "Claude Code is done, after 45 seconds";
+            Assert.False(await Type("/aiusage done"));
+            var began = clock.GetUtcNow();
+            Write("claude/projects/a/1.jsonl", User(began.AddSeconds(-45), "Hello") + Said(began, "end_turn"));
+            await Pass(TimeSpan.FromMinutes(1));
+            Assert.Equal(0, Heard(IsDone));
+            Assert.True(await Type("/aiusage done"));
+            Assert.Equal("! Claude Code was done 1 minute ago, after 45 seconds", t.Listener.Said[^1]);
+            Assert.True(await Type("/aiusage done on"));
+            Assert.Equal("! You are told when an AI app needs your answer, or is done after 30 seconds or more", t.Listener.Said[^1]);
+            Assert.False(await Type("/aiusage done maybe"));
+            await Pass(TimeSpan.FromMinutes(1));
+            Assert.Equal(0, Heard(IsDone));
+
+            // A question at once, what took long enough once, also when another conversation has a copy of it, and what was quick not at all.
+            began = clock.GetUtcNow();
+            Write("claude/projects/a/1.jsonl", User(began, "Go") + Said(began.AddSeconds(1), "tool_use", "AskUserQuestion", "q"));
+            await Pass(TimeSpan.FromMinutes(1));
+            await t.Until(() => Heard(Asks) == 1, "the question");
+            Assert.Contains(Asks, t.Listener.Said[^1], StringComparison.Ordinal);
+            began = clock.GetUtcNow();
+            var done = User(began.AddSeconds(-45), "Go") + Said(began, "end_turn");
+            Write("claude/projects/a/1.jsonl", Result(began.AddSeconds(-50), "q") + Said(began.AddSeconds(-49), "end_turn") + done);
+            Write("claude/projects/a/3.jsonl", done);
+            await Pass(TimeSpan.FromMinutes(1));
+            await t.Until(() => Heard(IsDone) == 1, "the end");
+            began = clock.GetUtcNow();
+            Write("claude/projects/a/3.jsonl", User(began, "Work"));
+            Write("claude/projects/a/1.jsonl", User(began.AddSeconds(-5), "Quick") + Said(began, "end_turn"));
+            await Pass(TimeSpan.FromMinutes(3));
+            Assert.DoesNotContain(channel.Lines, l => l.Text.StartsWith("Claude Code is done, after 5 ", StringComparison.Ordinal));
+            Assert.True(await Type("/set AiUsage.done_after 0"));
+            began = clock.GetUtcNow();
+            Write("claude/projects/a/1.jsonl", User(began.AddSeconds(-5), "Quick") + Said(began, "end_turn"));
+            await Pass(TimeSpan.FromMinutes(1));
+            await t.Until(() => Heard("Claude Code is done, after 5 seconds. It still works in 1 other conversation") == 1, "the quick one");
+            Assert.True(await Type("/aiusage done off"));
+            began = clock.GetUtcNow();
+            Write("claude/projects/a/1.jsonl", User(began.AddSeconds(-45), "Go") + Said(began, "end_turn"));
+            await Pass(TimeSpan.FromMinutes(1));
+            Assert.Equal((1, 1, 3), (Heard(Asks), Heard(IsDone), Sent()));
         }
         finally
         {

@@ -37,6 +37,7 @@ AiUsage AiUsage.announce
 AiUsage AiUsage.announce_every
 AiUsage AiUsage.count_helpers
 AiUsage AiUsage.count_repeated
+AiUsage AiUsage.done_after
 AiUsage AiUsage.format
 AiUsage AiUsage.limits
 AiUsage AiUsage.limits = all
@@ -47,6 +48,7 @@ AiUsage AiUsage.numbers = full
 AiUsage AiUsage.numbers = short
 AiUsage AiUsage.statusbar
 AiUsage AiUsage.statusbar_format
+AiUsage AiUsage.tell_done
 AiUsage AiUsage.tool
 AiUsage AiUsage.tool = auto
 AiUsage AiUsage.tool = claude

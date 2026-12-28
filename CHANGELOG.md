@@ -6,6 +6,7 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Added
 
+- AiUsage 1.3.0: `/aiusage done on` tells only you when Codex or Claude Code is done or needs your answer.
 - NowPlaying 1.10.0, MediaControl 1.3.0, BrowserExtras 1.4.0 and SystemInfo 1.10.0 work on the Mac. macOS asks once for each player or browser whether AppleCat may, and only when you use a command that needs it.
 - System info: /netstats, /appstats, /diskspace, /sysmem and /screens.
 - Variables of every plugin begin with whose they are, such as `$np.track` and `$sysinfo.cpu`. In the plugin's own formats `$track` is enough.

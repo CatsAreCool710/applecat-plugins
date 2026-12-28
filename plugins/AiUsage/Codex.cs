@@ -34,6 +34,7 @@ internal sealed class Codex(string folder) : IAgent
 
     /// <summary>A model can have a limit of its own, besides the one of the plan.</summary>
     private readonly Dictionary<string, (DateTimeOffset At, List<Limit> Limits, string Plan)> _limits = [];
+    private readonly Works _works = new();
     private string _version = "";
     private DateTimeOffset _versionAt;
 
@@ -106,6 +107,8 @@ internal sealed class Codex(string folder) : IAgent
 
     public string Program => "codex";
 
+    public IReadOnlyList<Work> Works => _works.All;
+
     public static Codex OfUser() => new(Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } own ? own
         : Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE") ?? Environment.GetEnvironmentVariable("HOME") ?? "", ".codex"));
 
@@ -117,7 +120,11 @@ internal sealed class Codex(string folder) : IAgent
             one.Drop(today);
         }
 
-        _lines.Read(today, now - Day.Longest, (file, line) => See(file, line, today), file => _conversations.Remove(file),
+        _lines.Read(today, now - Day.Longest, (file, line) => See(file, line, today), file =>
+            {
+                _conversations.Remove(file);
+                _works.Forget(file);
+            },
             () => _conversations.Values.Any(c => c.IsHelper != true && (c.Counted ?? (object?)c.Recorded) is not null));
 
         // The first of them that has something is where it was, and the others have copies. Nothing depends on which file was read first.
@@ -205,7 +212,8 @@ internal sealed class Codex(string folder) : IAgent
         var span = line.Span;
         var isDone = span.IndexOf("_call\""u8) >= 0 && span.IndexOf("\"response_item\""u8) >= 0;
         var isShortened = span[..Math.Min(span.Length, 200)].IndexOf("\"compacted\""u8) >= 0;
-        if ((!isDone && !isShortened && span.IndexOf("\"token_count\""u8) < 0 && span.IndexOf("\"token_usage_record\""u8) < 0 && span.IndexOf("\"turn_context\""u8) < 0 && span.IndexOf("\"session_meta\""u8) < 0)
+        var isEvent = span.IndexOf("\"task_started\""u8) >= 0 || span.IndexOf("\"task_complete\""u8) >= 0 || span.IndexOf("\"turn_aborted\""u8) >= 0 || span.IndexOf("\"function_call_output\""u8) >= 0;
+        if ((!isDone && !isShortened && !isEvent && span.IndexOf("\"token_count\""u8) < 0 && span.IndexOf("\"token_usage_record\""u8) < 0 && span.IndexOf("\"turn_context\""u8) < 0 && span.IndexOf("\"session_meta\""u8) < 0)
             || !Json.TryParse(line, out var document))
         {
             return;
@@ -222,6 +230,11 @@ internal sealed class Codex(string folder) : IAgent
 
             var time = all.In("timestamp").Time();
             conversation.Began ??= time;
+            if (conversation.IsHelper != true && time is { } now)
+            {
+                Follow(file, all.In("type").Text(), its, now);
+            }
+
             switch (all.In("type").Text())
             {
                 case "session_meta":
@@ -272,6 +285,29 @@ internal sealed class Codex(string folder) : IAgent
                     conversation.Shortened.Add(at);
                     break;
             }
+        }
+    }
+
+    /// <summary>It says when it begins and ends. A question to the user is one of its tools.</summary>
+    private void Follow(string file, string type, JsonElement? its, DateTimeOffset at)
+    {
+        switch (type, its.In("type").Text())
+        {
+            case ("event_msg", "task_started"):
+                _works.Ask(file, at);
+                break;
+            case ("event_msg", "task_complete"):
+                _works.End(file, at, Doing.Done);
+                break;
+            case ("event_msg", "turn_aborted"):
+                _works.End(file, at, Doing.Nothing);
+                break;
+            case ("response_item", "function_call") when its.In("name").Text() == "request_user_input":
+                _works.Question(file, at, its.In("call_id").Text());
+                break;
+            case ("response_item", "function_call_output"):
+                _works.Answer(file, at, its.In("call_id").Text());
+                break;
         }
     }
 

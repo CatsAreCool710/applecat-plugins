@@ -8,7 +8,7 @@ Once a plugin is loaded, its settings have a page of their own in AppleCat's set
 
 ## AiUsage
 
-`/aiusage` tells others how much you have used Codex or Claude Code, with its model, your limits and today's tokens. It can announce it while you work. For Windows. [All about it](plugins/AiUsage/README.md).
+`/aiusage` tells others how much you have used Codex or Claude Code, with its model, your limits and today's tokens. It can announce it while you work, and tell you when one is done or needs your answer. For Windows. [All about it](plugins/AiUsage/README.md).
 
 ## BrowserExtras
 

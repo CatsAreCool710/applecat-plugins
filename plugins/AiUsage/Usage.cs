@@ -114,6 +114,9 @@ internal interface IAgent
 
     /// <summary>Its use up to now, or null when it wasn't used in the last days.</summary>
     Usage? Read(DateTimeOffset now);
+
+    /// <summary>What it did in each conversation with the user when it was last read, without those of helpers.</summary>
+    IReadOnlyList<Work> Works { get; }
 }
 
 /// <summary>Writes it all in words.</summary>

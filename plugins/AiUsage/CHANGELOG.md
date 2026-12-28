@@ -1,5 +1,11 @@
 # Changes in AiUsage
 
+## 1.3.0
+
+- /aiusage done on tells you, and nobody else, when Codex or Claude Code is done, needs your answer, or stopped with a problem, also while you are in another window. It is off at first
+- /aiusage done tells you what they do now. It is in the Extras menu too
+- A setting says how long one has to work before you are told that it is done: 30 seconds at first. A question to you is always told
+
 ## 1.2.5
 
 - /aiusage claude usage says why your limits aren't known and what to do, instead of only that Claude Code doesn't tell them

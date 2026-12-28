@@ -9,15 +9,19 @@ Tells others how much you have used the AI coding app that you work with. It kno
 - `/aiusage context answers` tells only those parts, and `/aiusage claude context` those of one app. A part has the name of its variable without "ai", and `/aiusage parts` shows you all of them with their values.
 - `/aiusage list` shows every AI app that you used in the last 7 days. Only you see it.
 - `/aiusage auto on` announces it in this channel or private chat while you work, at most once an hour and only when you used the app since. `/aiusage auto off` ends it, and `/aiusage auto list` shows where it is on. **Announce your AI usage here while you work**, in Buffer settings, does the same.
+- `/aiusage done on` tells you when an app is done, needs your answer, or stopped with a problem, so that you don't have to go and look. Only you are told, also while you are in another window. `/aiusage done off` ends it.
+- `/aiusage done` tells you what they do now, such as "Claude Code has worked for 5 minutes and 10 seconds". It has every conversation in which something happened in the last hour.
 - `/aiusage settings` opens its settings.
 
-**Hear your AI usage** and **Tell your AI usage** are in the Extras menu, and can have keys.
+**Hear your AI usage**, **Tell your AI usage** and **Hear whether your AI app is done** are in the Extras menu, and can have keys.
 
 ## Settings
 
 - **What /aiusage says**: choose one of the 12 presets, such as **The work of today**, **What is left of the limits** or **Everything**, or write your own. Put a part in brackets to leave it out when there is nothing to fill in.
 - **Which AI app to tell about**: whichever is open, or always the same.
 - **Tell me when I have used this much of a limit**: only you are told, once for each limit until it starts again. It is off at first.
+- **Tell me when an AI app is done or needs my answer**: the same as `/aiusage done on`. It is off at first.
+- **Tell that it is done only when it took at least (seconds)**: 30 at first, and 0 tells it every time. A question to you is always told.
 - **Limits to tell**: all of them, only the one that is used most, or only the one that starts again first.
 - **Tokens are written**: short, such as 12.4K, or in full.
 - **Count what it read again in the tokens of today**: off at first, since that counts for much less. It holds for the tokens of a conversation too.
@@ -66,9 +70,17 @@ Some are blank when the app doesn't write them down: Codex tells no prices, and 
 
 ## What it reads
 
-The files that these apps keep in your own folder, and whether one of them is open. From them it takes only numbers, times, the names of the model and the plan, and the ids of answers, conversations and the account, which it needs to count nothing twice. What you say to a tool and the names of your folders are never told or kept. It never starts a tool, and asks no website or service.
+The files that these apps keep in your own folder, and whether one of them is open. From them it takes only numbers, times, the names of the model and the plan, the ids of answers, conversations and the account, which it needs to count nothing twice, and when they begin to work, ask you something and are done. What you say to a tool and the names of your folders are never told or kept. It never starts a tool, and asks no website or service.
 
 The numbers are of this computer. Only the limits also count what you used elsewhere.
+
+## When one is done
+
+The apps write down when they begin and when they are done, and it looks there every 5 seconds while you want to be told.
+
+- Claude Code writes down that it asks you a question or wants you to look at a plan. When it only asks whether it may use a tool, it writes nothing, so you aren't told of that. `/aiusage done` then says that it works.
+- What their helpers do, and what other programs ask Claude Code by themselves, isn't told.
+- When several conversations are at work, you hear in how many others it still works. Which ones those are isn't told.
 
 ## Limits of Claude Code
 
