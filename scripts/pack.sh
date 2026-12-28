@@ -31,7 +31,11 @@ dotnet build $tool --configuration Release $quiet
 for plugin in plugins/*/*.csproj; do
     name=$(basename "$plugin" .csproj)
     # One that is built for each system has its libraries in a folder for each.
-    if grep -q '<TargetFrameworks>' "$plugin"; then kinds='net11.0:linux net11.0-windows10.0.17763.0:windows'
+    if grep -q '<TargetFrameworks>' "$plugin"; then
+        kinds='net11.0-windows10.0.17763.0:windows'
+        for system in linux macos; do
+            ! grep -q "^    \"$system\"" "plugins/$name/package.json" || kinds="net11.0:$system $kinds"
+        done
     elif grep -q '<TargetFramework>net11.0-windows' "$plugin"; then kinds='net11.0-windows10.0.17763.0:windows'
     else kinds='net11.0:.'; fi
     for kind in $kinds; do

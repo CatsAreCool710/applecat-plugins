@@ -12,13 +12,24 @@
 - **Players to ignore** keeps a browser out of it, for example.
 - **Titles to ignore** leaves out advertisements, for example.
 - **Include what is paused** also takes what you just paused.
-- Variables: `$np.track` (artist and title), `$np.artist`, `$np.title`, `$np.subtitle`, `$np.album`, `$np.albumartist`, `$np.composer`, `$np.genre`, `$np.year`, `$np.disc`, `$np.number`, `$np.tracks`, `$np.length`, `$np.position`, `$np.remaining`, `$np.progress`, `$np.percent`, `$np.endsat`, `$np.speed`, `$np.shuffle`, `$np.repeat`, `$np.type`, `$np.state`, `$np.volume`, `$np.bitrate`, `$np.samplerate`, `$np.channels`, `$np.format`, `$np.bpm`, `$np.publisher`, `$np.comment`, `$np.site`, `$np.playedon`, `$np.place`, `$np.link`, `$np.player` (the app) and `$np.players` (every app that has something open). What the player doesn't tell is read from the file, such as the bitrate, year and composer. Which file it is can only be known from Winamp, WACUP, and players on Linux.
+- Variables: `$np.track` (artist and title), `$np.artist`, `$np.title`, `$np.subtitle`, `$np.album`, `$np.albumartist`, `$np.composer`, `$np.genre`, `$np.year`, `$np.disc`, `$np.number`, `$np.tracks`, `$np.length`, `$np.position`, `$np.remaining`, `$np.progress`, `$np.percent`, `$np.endsat`, `$np.speed`, `$np.shuffle`, `$np.repeat`, `$np.type`, `$np.state`, `$np.volume`, `$np.bitrate`, `$np.samplerate`, `$np.channels`, `$np.format`, `$np.bpm`, `$np.publisher`, `$np.comment`, `$np.site`, `$np.playedon`, `$np.place`, `$np.link`, `$np.player` (the app) and `$np.players` (every app that has something open). What the player doesn't tell is read from the file, such as the bitrate, year and composer. Which file it is can only be known from Winamp, WACUP, and players on Linux. On the Mac, Apple Music tells those itself.
 
 On Windows it knows every player that works with the media keys. VLC, foobar2000, Winamp, WACUP, mpv, SMPlayer, MPC-HC, MPC-BE and PotPlayer are read from the title of their window when they don't, which has no times. Winamp and WACUP answer more, so they have everything. On Linux it asks the players over D-Bus, as nearly all of them can be.
 
+## On the Mac
+
+It knows Apple Music, Spotify, Apple TV, VLC and QuickTime Player, and what Chrome, Brave, Edge, Vivaldi, Opera and Chromium play.
+
+- When you first use `/np` or turn on `/np auto`, macOS asks for each player that is open whether AppleCat may control it. It has no smaller permission for asking what plays. Without your answer nothing is asked, and nothing is started.
+- If you say no, `/np` tells you so. You can change it in System Settings, Privacy & Security, Automation.
+- Apple Music and Spotify also announce each new song to every program, so new songs of theirs are known without the permission. What played before AppleCat was opened isn't.
+- In macOS 26, Apple Music doesn't answer about songs that aren't in your library. AppleCat goes by what it announces then.
+- Browsers don't tell which tab makes the sound. AppleCat names a song or video when a browser is heard and only one of its tabs is one, on a site that it knows. With several, it says that it doesn't know which.
+- Safari and Firefox aren't asked: Safari doesn't tell which of its windows are private, and Firefox takes no questions.
+
 `$np.site` is the site that a browser plays from, such as YouTube, YouTube Music, Netflix or Spotify. It is found by the names of the tabs, so it also works for one in the background. Only well-known sites for music and videos are named, and nothing in a private window is. `$np.playedon` is the site, or the app when there is none. A site that you installed as an app goes by its own name.
 
-`$np.link` only uses what is on this computer. On Windows it has the page that Firefox, Chrome, Brave or Edge plays from, and nothing for Spotify's app, which doesn't tell its link. On Linux, Firefox and Spotify tell theirs, and Chrome and its relatives do with Plasma's browser integration.
+`$np.link` only uses what is on this computer. On Windows it has the page that Firefox, Chrome, Brave or Edge plays from, and nothing for Spotify's app, which doesn't tell its link. On the Mac, Spotify and the browsers named above do. On Linux, Firefox and Spotify tell theirs, and Chrome and its relatives do with Plasma's browser integration.
 
 ## Writing a format
 

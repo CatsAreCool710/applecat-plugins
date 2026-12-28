@@ -179,16 +179,15 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     private readonly List<Part> _parts = [];
 
     /// <summary>This computer, or null on a system that can't be asked much.</summary>
-    internal static Computer? Ask() => OperatingSystem.IsWindows() ? new WindowsComputer() : OperatingSystem.IsLinux() ? new LinuxComputer("/", new Remembered(LinuxComputer.Run).Ask) : null;
+    internal static Computer? Ask() => OperatingSystem.IsWindows() ? new WindowsComputer() : OperatingSystem.IsLinux() ? new LinuxComputer("/", new Remembered(LinuxComputer.Run).Ask)
+        : OperatingSystem.IsMacOS() ? new MacComputer("/", new Remembered(LinuxComputer.Run).Ask, LinuxComputer.Run) : null;
 
     private Computer _computer = new Unknown();
 
     /// <summary>A system without a part of its own here. What .NET knows is told there too.</summary>
     private sealed class Unknown : Computer
     {
-        public override string System => OperatingSystem.IsMacOS() ? "macOS" : RuntimeInformation.OSDescription;
-
-        public override string Release => OperatingSystem.IsMacOS() ? Environment.OSVersion.Version.ToString() : "";
+        public override string System => RuntimeInformation.OSDescription;
     }
 
     private List<Part> Parts()
@@ -273,8 +272,8 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("batteryhealth", "Battery health", "how much the battery holds of what it did when it was new, such as 92%", () => c.Battery()?.Health is { } health ? $"{health}%" : ""),
             new("batterycycles", "Battery cycles", "how often the battery was charged", () => Number(c.Battery()?.Cycles ?? 0)),
             new("powerplan", "Power plan", "how it saves power, such as Balanced", c.PowerPlan),
-            new("uptime", "Up", "how long the computer has been on", () => Length(TimeSpan.FromMilliseconds(Environment.TickCount64), _times())),
-            new("started", "On since", "when the computer was started", () => DateTime.Now.AddMilliseconds(-Environment.TickCount64).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
+            new("uptime", "Up", "how long the computer has been on", () => Length(_computer.Up(), _times())),
+            new("started", "On since", "when the computer was started", () => (DateTime.Now - _computer.Up()).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
             new("uptimerecord", "Longest up", "the longest that the computer was on, since System info was installed", () => Length(Record(), _times())),
             new("processes", "Processes", "how many programs and services are running", () => Number(System.Diagnostics.Process.GetProcesses().Length)),
             new("dotnet", ".NET", "the version of .NET that AppleCat runs on", () => Environment.Version.ToString()),
@@ -390,7 +389,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     private string _recordFile = "";
     private long _record;
 
-    private TimeSpan Record() => TimeSpan.FromMilliseconds(Math.Max(_record, Environment.TickCount64));
+    private TimeSpan Record() => TimeSpan.FromMilliseconds(Math.Max(_record, (long)_computer.Up().TotalMilliseconds));
 
     private void ReadRecord(string folder)
     {
@@ -407,12 +406,13 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
 
     private void KeepRecord()
     {
-        if (Environment.TickCount64 <= _record)
+        var up = (long)_computer.Up().TotalMilliseconds;
+        if (up <= _record)
         {
             return;
         }
 
-        _record = Environment.TickCount64;
+        _record = up;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_recordFile)!);
@@ -447,6 +447,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             ["cthulhu"] = "Cthulhu",
             ["fenrir"] = "Fenrir",
             ["brltty"] = "BRLTTY",
+            ["VoiceOver"] = "VoiceOver",
         };
         var running = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var process in System.Diagnostics.Process.GetProcesses())

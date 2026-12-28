@@ -1,10 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net11.0-windows10.0.17763.0</TargetFramework>
+    <TargetFrameworks>net11.0;net11.0-windows10.0.17763.0</TargetFrameworks>
+    <!-- Each part can be built on any system. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
   <!-- How browsers are asked is the same as in Now playing. -->
   <ItemGroup>
-    <Compile Include="../NowPlaying/WindowsPages.cs;../NowPlaying/WindowsNames.cs;../NowPlaying/WindowTitles.cs;../NowPlaying/FileNames.cs;../NowPlaying/Playing.cs;../NowPlaying/WebSites.cs" LinkBase="Shared" />
+    <Compile Include="../NowPlaying/Page.cs;../NowPlaying/Playing.cs;../NowPlaying/WebSites.cs" LinkBase="Shared" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <Compile Remove="Windows*.cs" />
+    <Compile Include="../NowPlaying/IMacPrograms.cs;../NowPlaying/MacWords.cs;../NowPlaying/MacPrograms.cs;../NowPlaying/MacAsking.cs;../NowPlaying/MacPages.cs;../NowPlaying/WebAddresses.cs" LinkBase="Shared" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
+    <Compile Remove="Mac*.cs" />
+    <Compile Include="../NowPlaying/WindowsPages.cs;../NowPlaying/WindowsNames.cs;../NowPlaying/WindowTitles.cs;../NowPlaying/FileNames.cs" LinkBase="Shared" />
   </ItemGroup>
 </Project>

@@ -15,6 +15,7 @@
     <ProjectReference Include="../../applecat.core/src/AppleCat.Core/AppleCat.Core.csproj" />
     <ProjectReference Include="../../applecat.core/tools/AppleCat.Pack/AppleCat.Pack.csproj" />
     <ProjectReference Include="../../plugins/AiUsage/AiUsage.csproj" />
+    <ProjectReference Include="../../plugins/BrowserExtras/BrowserExtras.csproj" Aliases="browser" />
     <ProjectReference Include="../../plugins/ChannelGuard/ChannelGuard.csproj" />
     <ProjectReference Include="../../plugins/FileServers/FileServers.csproj" />
     <!-- It has some of the same code as Now playing, so its names are kept apart. -->
@@ -30,8 +31,7 @@
     <Compile Remove="Windows*.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
-    <ProjectReference Include="../../plugins/BrowserExtras/BrowserExtras.csproj" Aliases="browser" />
-    <Compile Remove="Linux*.cs" />
+    <Compile Remove="Linux*.cs;Mac*.cs" />
   </ItemGroup>
   <ItemGroup>
     <AssemblyMetadata Include="Plugins" Value="$(PluginsFolder)" />

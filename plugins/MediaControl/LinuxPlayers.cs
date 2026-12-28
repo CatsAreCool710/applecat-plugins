@@ -21,10 +21,24 @@ using Tmds.DBus.Protocol;
 
 namespace MediaControl;
 
-/// <summary>The players that are open, which on Linux nearly all take the same commands over D-Bus.</summary>
+/// <summary>The players that are open, which on Linux nearly all take the same commands over D-Bus. Those of a Mac have a part of their own.</summary>
 internal static class Players
 {
-    public static Task<IReadOnlyList<IPlayer>> FindAsync() => FindAsync(DBusAddress.Session);
+    private static MacControls? _mac;
+
+    /// <summary>Gets ready for as long as the plugin runs.</summary>
+    public static void Start() => _mac = OperatingSystem.IsMacOS() ? new() : null;
+
+    public static void Stop()
+    {
+        _mac?.Dispose();
+        _mac = null;
+    }
+
+    /// <summary>Why the players that are open, or the one with this name, can't be controlled. Empty when nothing is in the way.</summary>
+    public static string WhyNot(string name) => _mac?.WhyNot(name) ?? "";
+
+    public static Task<IReadOnlyList<IPlayer>> FindAsync() => _mac?.FindAsync() ?? FindAsync(DBusAddress.Session);
 
     internal static async Task<IReadOnlyList<IPlayer>> FindAsync(string? address) =>
         [.. (await LinuxBus.FindAsync(address, takesStopped: true).ConfigureAwait(false)).Select(p => new BusPlayer(address!, p.Name, p.Its, p.All))];

@@ -22,9 +22,9 @@ using AppleCat.Core.Extensions;
 namespace MediaControl;
 
 /// <summary>Controls the player that is open on this computer. Nobody else hears of it.</summary>
-public sealed class MediaControlPlugin : IPlugin
+public sealed class MediaControlPlugin : IPlugin, IDisposable
 {
-    private readonly MediaCommands _commands = new(() => Task.Run(Players.FindAsync), TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(200));
+    private readonly MediaCommands _commands = new(() => Task.Run(Players.FindAsync), TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(200), Players.WhyNot);
     private readonly ExtensionSetting _player = new("player", "Player to control, such as Spotify (blank for whichever plays)");
     private Func<string> _ignored = static () => "";
     private Func<string> _step = static () => "10";
@@ -37,6 +37,7 @@ public sealed class MediaControlPlugin : IPlugin
     {
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.Title = "Media control";
+        Players.Start();
         _which = applecat.AddSetting(_player);
         _ignored = applecat.AddSetting(new ExtensionSetting("ignored_players", "Players to leave alone, such as Brave, Edge"));
         _step = applecat.AddSetting(new ExtensionSetting("step", "Forward and back go by (seconds)", "10") { Kind = ExtensionSettingKind.Number, Least = 1, Most = 3600 });
@@ -70,6 +71,8 @@ public sealed class MediaControlPlugin : IPlugin
             applecat.AddAction(new ExtensionAction(name, title, target => _ = RunAsync(applecat, what)) { Place = ActionPlace.Extras, Group = "Media" });
         }
     }
+
+    public void Dispose() => Players.Stop();
 
     private async Task<bool> RunAsync(Extension applecat, string text, Action<string>? show = null)
     {

@@ -52,7 +52,7 @@ internal sealed record MediaAnswer(bool IsDone, string Text)
 
 /// <summary>Understands what comes after /media, and has a player do it.</summary>
 #pragma warning disable CA1001 // What it owns has nothing to give back, as long as nobody asks for its wait handle.
-internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, TimeSpan patience, TimeSpan step)
+internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, TimeSpan patience, TimeSpan step, Func<string, string>? whyNot = null)
 #pragma warning restore CA1001
 {
     /// <summary>What can come after /media, for Tab.</summary>
@@ -94,18 +94,18 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
             var all = await FindAsync(choices).ConfigureAwait(false);
             if (what == "list")
             {
-                return all.Count == 0 ? new(false, "No player is open")
+                return all.Count == 0 ? new(false, Reason("") ?? "No player is open")
                     : new(true, all.Count == 1 ? "1 player listed" : $"{all.Count} players listed") { Lines = [.. all.Select(Describe)], IsAsked = true };
             }
 
             if (what == "use")
             {
-                return Use(rest, all) with { IsAsked = true };
+                return (Use(rest, all) is { IsDone: false } none && rest.Length > 0 && Reason(rest) is { } why ? none with { Text = why } : Use(rest, all)) with { IsAsked = true };
             }
 
             if (Choose(all, wanted) is not { } player)
             {
-                return new(false, wanted.Length > 0 && all.Count > 0 ? $"{wanted} isn't open. /media list has what is" : wanted.Length > 0 ? $"{wanted} isn't open" : "No player is open");
+                return new(false, Reason(wanted) is { } why ? why : wanted.Length > 0 && all.Count > 0 ? $"{wanted} isn't open. /media list has what is" : wanted.Length > 0 ? $"{wanted} isn't open" : "No player is open");
             }
 
             before = player.Now;
@@ -141,6 +141,9 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
         return done with { Text = done.Text + where };
     }
 
+    /// <summary>Why a player that is open can't be controlled, or null when that isn't it.</summary>
+    private string? Reason(string player) => whyNot?.Invoke(player) is { Length: > 0 } why ? why : null;
+
     private async Task<List<IPlayer>> FindAsync(MediaChoices choices) =>
         [.. (await find().ConfigureAwait(false)).Where(p => !choices.Ignored.Contains(p.Now.Player, StringComparer.OrdinalIgnoreCase))];
 
@@ -160,7 +163,8 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
     }
 
     private static IPlayer? Named(List<IPlayer> all, string name) => all.Find(p => p.Now.Player.Equals(name, StringComparison.OrdinalIgnoreCase))
-        ?? all.Find(p => p.Now.Player.StartsWith(name, StringComparison.OrdinalIgnoreCase));
+        ?? all.Find(p => p.Now.Player.StartsWith(name, StringComparison.OrdinalIgnoreCase))
+        ?? all.Find(p => p.Now.Player.Contains(name, StringComparison.OrdinalIgnoreCase));
 
     private static MediaAnswer Use(string name, List<IPlayer> all) => name.ToUpperInvariant() switch
     {

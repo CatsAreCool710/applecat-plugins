@@ -10,7 +10,7 @@ Once a plugin is loaded, its settings have a page of their own in AppleCat's set
 
 ## BrowserExtras
 
-`/www` tells others about the page that is open in Firefox, Chrome, Brave, Edge or another relative of theirs, and `/pages` lists your tabs. For Windows. [All about it](plugins/BrowserExtras/README.md).
+`/www` tells others about the page that is open in Firefox, Chrome, Brave, Edge or another relative of theirs, and `/pages` lists your tabs. For Windows and the Mac. [All about it](plugins/BrowserExtras/README.md).
 
 ## ChannelGuard
 
@@ -34,7 +34,7 @@ Looks after channels where you are an operator: `/protect` against floods and un
 
 ## SystemInfo
 
-`/sysinfo` tells the conversation about your computer, all of it or only the parts you choose, and `/netstats` how much the network was used. For Windows and Linux. [All about it](plugins/SystemInfo/README.md).
+`/sysinfo` tells the conversation about your computer, all of it or only the parts you choose, and `/netstats` how much the network was used. For Windows, Linux and the Mac. [All about it](plugins/SystemInfo/README.md).
 
 ## Adding yours
 

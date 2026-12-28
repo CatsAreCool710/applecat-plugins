@@ -1,5 +1,11 @@
 # Changes in NowPlaying
 
+## 1.7.0
+
+- Works on the Mac: it asks Apple Music, Spotify, Apple TV, VLC and QuickTime Player, and macOS asks you once for each of them whether AppleCat may. That only happens when you use /np
+- New songs of Apple Music and Spotify are known without that permission
+- On the Mac it knows what Chrome, Brave, Edge and their relatives play when only one of their tabs has a song or video
+
 ## 1.6.0
 
 - Its variables are $np.track, $np.artist and so on now, and only $track in its own formats. $trackurl is $link, $trackyear $year, $tracknumber $number, $trackcomment $comment, $audiochannels $channels, $audioformat $format, $mediatype $type, $playstate $state and $listposition $place

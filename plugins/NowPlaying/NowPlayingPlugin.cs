@@ -26,7 +26,7 @@ namespace NowPlaying;
 /// <summary>
 /// Tells what is playing, when the user asks for it. How it is known differs from system to system.
 /// </summary>
-public sealed class NowPlayingPlugin : IPlugin
+public sealed class NowPlayingPlugin : IPlugin, IDisposable
 {
     private static readonly TimeSpan _patience = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan _fresh = TimeSpan.FromSeconds(1);
@@ -50,6 +50,7 @@ public sealed class NowPlayingPlugin : IPlugin
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.Title = "Now playing";
         applecat.VariableSpace = "np";
+        Players.Start();
         var format = applecat.AddSetting(new ExtensionSetting("format", "What /np says", _presets[0].Value)
         {
             HasVariables = true,
@@ -93,7 +94,7 @@ public sealed class NowPlayingPlugin : IPlugin
         Add("publisher", "who published it, when its file says so", p => p.Publisher);
         Add("comment", "the comment in its file", p => p.Comment);
         Add("place", "its place in the list of Winamp or WACUP, such as 12/80", p => p.Place > 0 && p.ListLength > 0 ? $"{p.Place}/{p.ListLength}" : "");
-        Add("volume", "how loud Windows is, or the player on Linux, such as 40%", p => p.Volume is { } volume ? $"{volume}%" : "");
+        Add("volume", "how loud Windows is, or the player on Linux and Mac, such as 40%", p => p.Volume is { } volume ? $"{volume}%" : "");
         Add("speed", "how fast it plays, such as 1.5x, when that isn't the usual speed", p => p.Speed is > 0 and not 1 ? p.Speed.ToString("0.##", CultureInfo.InvariantCulture) + "x" : "");
         Add("type", "music, video or image, when the player tells", p => p.Type);
         Add("state", "playing or paused", p => p.IsPlaying ? "playing" : "paused");
@@ -102,7 +103,7 @@ public sealed class NowPlayingPlugin : IPlugin
             ? (DateTime.Now + ((p.Length - p.Position) / p.Speed)).ToString("t", CultureInfo.CurrentCulture) : "");
         Add("shuffle", "shuffle, when the player plays in any order", p => p.IsShuffled ? "shuffle" : "");
         Add("repeat", "repeat track or repeat all, when the player does that", p => p.Repeat);
-        Add("link", "its address on the web, when a browser plays it in the tab that it shows, or when the player tells it on Linux", Address);
+        Add("link", "its address on the web, when a browser plays it in the tab that it shows, or when the player tells it on Linux and Mac", Address);
         Add("player", "the app that plays it, such as Spotify or Brave", p => p.Player);
         Add("site", "the site that it is on, such as YouTube or Netflix, when a browser plays it and the site is a known one", Site);
         Add("playedon", "the site that it is on, or the app that plays it when there is none", p => Site(p) is { Length: > 0 } site ? site : p.Player);
@@ -122,6 +123,8 @@ public sealed class NowPlayingPlugin : IPlugin
         Offer("tell_playing", "Tell what is playing", "/np");
         applecat.AddTimer(_step, () => Watch(applecat, Format), isRepeated: true);
     }
+
+    public void Dispose() => Players.Stop();
 
     /// <summary>What /np can say, to begin with. What is in brackets is left out when the player doesn't tell it.</summary>
     private static readonly ImmutableArray<(string Name, string Value)> _presets =
@@ -162,6 +165,11 @@ public sealed class NowPlayingPlugin : IPlugin
             return Answer(c, "-me only goes with /np, since the rest is told to nobody", false);
         }
 
+        if (words is not (["SETTINGS", ..] or ["AUTO", "OFF" or "LIST", ..]))
+        {
+            await Players.AllowAsync();
+        }
+
         switch (words.FirstOrDefault(w => w != "ALL" || !words.Contains("-ME")))
         {
             case null or "-ME":
@@ -170,7 +178,7 @@ public sealed class NowPlayingPlugin : IPlugin
                     return await c.TellAsync(format());
                 }
 
-                return Answer(c, _isLate ? "The player didn't answer in time. Try again" : "Nothing is playing", false);
+                return Answer(c, _isLate ? "The player didn't answer in time. Try again" : await NothingAsync(), false);
             case "SETTINGS":
                 applecat.OpenSettings();
                 return true;
@@ -181,7 +189,7 @@ public sealed class NowPlayingPlugin : IPlugin
                     c.Show($"{one.Player}, {(one.IsPlaying ? "playing" : "paused")}: {one.Track}");
                 }
 
-                return Answer(c, all.Count switch { 0 => "No player is open", 1 => "1 player listed", var count => $"{count} players listed" }, all.Count > 0);
+                return Answer(c, all.Count switch { 0 => await NothingAsync("No player is open"), 1 => "1 player listed", var count => $"{count} players listed" }, all.Count > 0);
             case "ALL":
                 return await TellAllAsync(c, applecat, format);
             case "AUTO" when words.ElementAtOrDefault(1) == "LIST":
@@ -196,6 +204,8 @@ public sealed class NowPlayingPlugin : IPlugin
                 return Answer(c, $"/np doesn't know {c.Rest}. Usage: /np [all, auto on, auto off, auto list, list or settings] [-me]", false);
         }
     }
+
+    private static async Task<string> NothingAsync(string text = "Nothing is playing") => await Task.Run(Players.WhyNot) is { Length: > 0 } why ? why : text;
 
     private static bool Answer(CommandCall c, string text, bool isDone)
     {
@@ -218,7 +228,7 @@ public sealed class NowPlayingPlugin : IPlugin
     {
         if (Now() is null)
         {
-            return Answer(c, "Nothing is playing", false);
+            return Answer(c, await NothingAsync(), false);
         }
 
         var places = Announced(applecat).FindAll(CanTell);

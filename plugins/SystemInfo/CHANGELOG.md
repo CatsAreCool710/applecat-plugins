@@ -1,5 +1,11 @@
 # Changes in SystemInfo
 
+## 1.8.0
+
+- Works on the Mac: the system, model, processor, graphics, screens, memory, drives, sound, battery, theme and packages of Homebrew. macOS tells all of it without a permission
+- Knows VoiceOver as a screen reader
+- The time since restart counts the time that a Mac was asleep
+
 ## 1.7.0
 
 - /netstats tells how much the network received and sent since the computer was started, for each of Ethernet, Wi-Fi and the like, and how fast it does now. /netstats applecat tells how much of it was IRC

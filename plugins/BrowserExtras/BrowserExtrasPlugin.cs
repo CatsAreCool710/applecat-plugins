@@ -87,15 +87,21 @@ public sealed class BrowserExtrasPlugin : IPlugin
     private Conversation? _where;
 
     /// <summary>For tests, which have no browser.</summary>
-    internal Func<IReadOnlyList<Page>> Ask { get; set; } = static () => WindowsPages.All(WindowsNames.Of);
+    internal Func<IReadOnlyList<Page>> Ask { get; set; }
+
+    /// <summary>Only on a Mac, which has it.</summary>
+    private Func<string> _safari = static () => "off";
+
+    private bool TakesSafari => _safari() == "on";
 
     public BrowserExtrasPlugin()
     {
+        Ask = () => Browsers.All(TakesSafari);
         static Page PageOf(ListEntry row) => (Page)row.Tag!;
         static bool HasLink(ListEntry row) => PageOf(row).Address.Length > 0;
         _list = new ListContent("Open pages")
         {
-            About = "The tabs of your browsers. Browsers only tell the address of the tab that each window shows.",
+            About = Browsers.About,
             Empty = "No browser has a page open",
             HasFilter = true,
             Buttons =
@@ -136,6 +142,11 @@ public sealed class BrowserExtrasPlugin : IPlugin
         _skipsMedia = applecat.AddSetting(new ExtensionSetting("skip_media", "Leave YouTube and the like out of /pages all when Now playing is installed", "on") { Kind = ExtensionSettingKind.Switch });
         _ignored = applecat.AddSetting(new ExtensionSetting("ignored_browsers", "Browsers to ignore, such as Edge, Brave"));
 
+        if (Browsers.Safari is { } safari)
+        {
+            _safari = applecat.AddSetting(safari);
+        }
+
         void Add(string name, string about, Func<Page, string> read) => applecat.AddVariable(name, about, () => (_told.Value ?? Shown(Pages(), "")) is { } page && WhyNotAt(page) is null ? read(page) : "");
         Add("title", "the title of the page in the browser window that you used last", p => p.Title);
         Add("link", "its address, without what sites add to follow you", p => PageAddresses.Clean(p.Address).Address ?? "");
@@ -172,7 +183,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
         var pages = await RefreshAsync();
         if (browser.Length > 0 && !pages.Any(p => IsIn(p, browser)))
         {
-            return Answer(c, _isLate ? Late : pages.Count == 0 ? "No browser has a page open"
+            return Answer(c, _isLate ? Late : pages.Count == 0 || browser.Equals("Safari", StringComparison.OrdinalIgnoreCase) ? await NothingAsync("No browser has a page open")
                 : $"{browser} isn't open. Open are {string.Join(", ", pages.Select(p => p.Browser).Distinct())}");
         }
 
@@ -180,7 +191,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
         var format = parts.Count > 0 ? string.Join(' ', parts) : _format();
         if (WhyNot(page, format) is { } reason)
         {
-            return Answer(c, page is null && _isLate ? Late : reason);
+            return Answer(c, page is not null ? reason : _isLate ? Late : await NothingAsync(reason));
         }
 
         return await TellAsync(page!, () => c.TellAsync(format));
@@ -193,7 +204,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
             return Answer(c, "/browsers [-me]");
         }
 
-        return (await RefreshAsync()).Any(p => !p.IsPrivate) ? await c.TellAsync(_browsersFormat()) : Answer(c, _isLate ? Late : "No browser is open");
+        return (await RefreshAsync()).Any(p => !p.IsPrivate) ? await c.TellAsync(_browsersFormat()) : Answer(c, _isLate ? Late : await NothingAsync("No browser is open"));
     }
 
     private static string SiteOf(Page page) => WebSites.OfAddress(page.Address) is { Length: > 0 } site ? site : WebSites.OfTitle(page.Title) is { Length: > 0 } its ? its
@@ -258,6 +269,9 @@ public sealed class BrowserExtrasPlugin : IPlugin
         }
     }
 
+    /// <summary>Why nothing is known of the browsers, where the system tells.</summary>
+    private async Task<string> NothingAsync(string text) => await Task.Run(() => Browsers.WhyNot(TakesSafari)) is { Length: > 0 } why ? why : text;
+
     private static bool Answer(CommandCall c, string text)
     {
         c.App.Announcer.Answer(text);
@@ -270,7 +284,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
             && more.All(m => m.Equals("-me", StringComparison.OrdinalIgnoreCase)))
         {
             await RefreshAsync();
-            return Told().Any() ? await c.TellAsync(_pagesFormat()) : Answer(c, _isLate ? Late : "No page is open that can be told");
+            return Told().Any() ? await c.TellAsync(_pagesFormat()) : Answer(c, _isLate ? Late : await NothingAsync("No page is open that can be told"));
         }
 
         await ShowAsync(c.Conversation, c.Rest);
@@ -284,6 +298,10 @@ public sealed class BrowserExtrasPlugin : IPlugin
         if (_isLate)
         {
             _applecat.App.Announcer.Answer(Late);
+        }
+        else if (_last.Count == 0 && await NothingAsync("") is { Length: > 0 } why)
+        {
+            _applecat.App.Announcer.Answer(why);
         }
 
         _applecat.Show(_list);
@@ -309,6 +327,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
     /// <summary>Asks the browsers anew, and lets everything else go on meanwhile.</summary>
     private async Task<IReadOnlyList<Page>> RefreshAsync()
     {
+        await Browsers.AllowAsync(TakesSafari);
         var asking = Task.Run(Ask);
         try
         {

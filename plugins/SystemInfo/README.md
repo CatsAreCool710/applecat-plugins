@@ -28,7 +28,7 @@ For what is asked for most there are short commands. With `-me` after them, only
   - AppleCat: `$sysinfo.dotnet`, `$sysinfo.appmemory` and `$sysinfo.appuptime`.
   - What says something about you: `$sysinfo.screenreader`, `$sysinfo.contrast`, `$sysinfo.language`, `$sysinfo.connection`, `$sysinfo.networkadapter`, `$sysinfo.traffic`, `$sysinfo.adaptertraffic`, `$sysinfo.apptraffic`, `$sysinfo.applines`, `$sysinfo.appruns`, `$sysinfo.appruntime`, `$sysinfo.received`, `$sysinfo.sent`, `$sysinfo.bandwidth`, `$sysinfo.download`, `$sysinfo.upload`, `$sysinfo.computername`, `$sysinfo.username` and `$sysinfo.privateaddress`.
 
-It works on Windows and Linux. What a computer doesn't tell is blank, such as the temperature of the processor on Windows, which only an administrator can read.
+It works on Windows, Linux and the Mac. What a computer doesn't tell is blank, such as the temperature of the processor on Windows, which only an administrator can read. A Mac of Apple's own processors doesn't tell the speed or temperature of the processor, and its graphics use the memory of the computer. On the Mac, `$sysinfo.packages` counts those of Homebrew, and nothing needs a permission.
 
 ## Writing a format
 

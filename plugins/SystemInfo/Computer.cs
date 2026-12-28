@@ -80,6 +80,9 @@ internal abstract class Computer
     /// <summary>How many programs wanted the processor over the last 1, 5 and 15 minutes.</summary>
     public virtual string LoadAverage() => "";
 
+    /// <summary>How long it has been on, with the time that it slept.</summary>
+    public virtual TimeSpan Up() => TimeSpan.FromMilliseconds(Environment.TickCount64);
+
     public virtual IReadOnlyList<string> Graphics => [];
 
     public virtual long GraphicsMemory => 0;

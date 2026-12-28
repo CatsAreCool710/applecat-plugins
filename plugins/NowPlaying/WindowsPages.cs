@@ -20,15 +20,6 @@ using System.Text.RegularExpressions;
 
 namespace NowPlaying;
 
-/// <summary>A page that a browser has open.</summary>
-/// <param name="Address">Its whole address, or empty when the browser doesn't tell it.</param>
-/// <param name="Browser">The name of the browser.</param>
-/// <param name="Window">Which of the browser windows it is in, from 0, the one used last.</param>
-/// <param name="IsShown">It is the one that its window shows.</param>
-/// <param name="IsHeard">It makes a sound.</param>
-/// <param name="IsPrivate">It is in a window that keeps no history.</param>
-internal sealed record Page(string Title, string Address, string Browser, int Window, bool IsShown, bool IsHeard, bool IsPrivate);
-
 /// <summary>
 /// The windows of browsers and what they have open, asked for as a screen reader asks. Pages
 /// themselves are never read, only their titles and addresses.

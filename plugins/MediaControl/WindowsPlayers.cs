@@ -30,6 +30,17 @@ namespace MediaControl;
 /// </summary>
 internal static class Players
 {
+    /// <summary>Windows needs nothing of this. It is the same for every system, though.</summary>
+    public static void Start()
+    {
+    }
+
+    public static void Stop()
+    {
+    }
+
+    public static string WhyNot(string _) => "";
+
     public static async Task<IReadOnlyList<IPlayer>> FindAsync()
     {
         var volumes = WindowsVolume.Read();

@@ -14,6 +14,13 @@
 
 A player decides what other programs can do with it, and you are told when it doesn't let them. On Windows, players that work with the media keys usually take play, pause, next and previous, and some of them the rest. VLC, foobar2000, Winamp, WACUP, mpv, SMPlayer, MPC-HC, MPC-BE and PotPlayer are controlled through their window when they don't. That has play, pause, next and previous, and also seeking in Winamp, WACUP and PotPlayer, and shuffle and repeat in the first two. The volume is there while the player makes sound. On Linux it goes over D-Bus, and most players take nearly everything.
 
+On the Mac it controls Apple Music, Spotify, Apple TV, VLC and QuickTime Player. When you first use `/media`, macOS asks for each of them that is open whether AppleCat may control it. If you say no, `/media` tells you so, and you can change it in System Settings, Privacy & Security, Automation. What they can't do from outside:
+
+- Spotify: stop, and repeat of one track.
+- Apple TV and VLC: shuffle, repeat and speed.
+- QuickTime Player: next, previous and shuffle. It has one video at a time.
+- Browsers can't be controlled.
+
 ## Settings
 
 - **Player to control, such as Spotify**: blank takes the one that plays.

@@ -7,12 +7,12 @@
   <ItemGroup>
     <PackageReference Include="z440.atl.core" />
   </ItemGroup>
-  <!-- Windows has its own way to know what plays. Everything else asks over D-Bus. -->
+  <!-- Windows has its own way to know what plays. Linux asks over D-Bus and a Mac with Apple events, and one library does both. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <Compile Remove="Windows*.cs" />
     <PackageReference Include="Tmds.DBus.Protocol" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
-    <Compile Remove="Linux*.cs" />
+    <Compile Remove="Linux*.cs;Mac*.cs;IMac*.cs" />
   </ItemGroup>
 </Project>

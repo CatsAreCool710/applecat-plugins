@@ -1,5 +1,10 @@
 # Changes in BrowserExtras
 
+## 1.2.0
+
+- Works on the Mac with Chrome, Brave, Edge, Vivaldi, Opera and Chromium, with the link of every tab. macOS asks you once for each of them whether AppleCat may, when you first use a command
+- Safari can be included on the Mac. It is left out at first, since it doesn't tell which of its windows are private
+
 ## 1.1.0
 
 - Its variables are $www.title, $www.link, $www.site and so on now, and only $title in its own formats

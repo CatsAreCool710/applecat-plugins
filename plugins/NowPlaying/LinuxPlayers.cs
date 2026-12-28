@@ -19,16 +19,33 @@ using Tmds.DBus.Protocol;
 
 namespace NowPlaying;
 
-/// <summary>Asks the players themselves, and reads the files that they play for the rest.</summary>
+/// <summary>Asks the players themselves, and on Linux reads the files that they play for the rest.</summary>
 internal static class Players
 {
+    private static MacPlaying? _mac;
+
+    /// <summary>Gets ready for as long as the plugin runs.</summary>
+    public static void Start() => _mac = OperatingSystem.IsMacOS() ? new() : null;
+
+    public static void Stop()
+    {
+        _mac?.Dispose();
+        _mac = null;
+    }
+
+    /// <summary>Has the system ask the user what it must before players can be asked. Only for when the user wants to know what plays.</summary>
+    public static Task AllowAsync() => _mac is { } mac ? Task.Run(mac.AllowAsync) : Task.CompletedTask;
+
+    /// <summary>Why nothing is known to play, when there is a reason.</summary>
+    public static string WhyNot() => _mac?.WhyNot() ?? "";
+
     /// <summary>The players tell it themselves here.</summary>
     public static string AddressOf(Playing playing) => playing.Address;
 
     /// <summary>By its whole address, or else by the title that some sites give to what they play.</summary>
     public static string SiteOf(Playing playing) => WebSites.IsName(playing.Player) ? "" : playing.Site;
 
-    public static Task<IReadOnlyList<Playing>> AskAsync() => AskAsync(DBusAddress.Session);
+    public static Task<IReadOnlyList<Playing>> AskAsync() => _mac?.AskAsync() ?? AskAsync(DBusAddress.Session);
 
     /// <summary>What every player has open, on the bus with this address.</summary>
     internal static async Task<IReadOnlyList<Playing>> AskAsync(string? address) =>

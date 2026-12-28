@@ -26,6 +26,19 @@ namespace NowPlaying;
 /// </summary>
 internal static class Players
 {
+    /// <summary>Windows needs nothing of this. It is the same for every system, though.</summary>
+    public static void Start()
+    {
+    }
+
+    public static void Stop()
+    {
+    }
+
+    public static Task AllowAsync() => Task.CompletedTask;
+
+    public static string WhyNot() => "";
+
     public static string Name(string id) => WindowsHosts.IsPart(id) ? WindowsHosts.Playing() : WindowsApps.NameOf(id) is { Length: > 0 } known ? known : WindowsNames.Of(id);
 
     public static string AddressOf(Playing playing) => WindowsBrowsers.AddressOf(playing);
