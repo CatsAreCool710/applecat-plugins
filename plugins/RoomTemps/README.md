@@ -14,10 +14,10 @@ Keep the key to yourself: whoever has it can control your air conditioners. Appl
 
 ## Commands
 
-- `/roomtemp` tells this conversation how warm your rooms are, such as 23.4°C in Lounge room and 21°C in Bedroom. `/roomtemp -me` tells only you.
+- `/roomtemp` tells this channel or chat how warm your rooms are, such as 23.4°C in Lounge room and 21°C in Bedroom. `/roomtemp -me` tells only you.
 - `/roomtemp bedroom` is about that room. A part of its name is enough.
 - `/roomtemp list` shows all that is known about every room: temperature, humidity, what it feels like, what the air conditioner is set to and how fast it blows, whether Climate React is on and at what limits, and whether the filter needs cleaning. For a controller that isn't connected it says when its last reading was. Only you see it.
-- `/roomtemp auto on` announces it in this channel or private chat, once an hour. `/roomtemp auto off` ends it, and `/roomtemp auto list` shows where it is on. **Announce your room temperatures here**, in Conversation settings, does the same.
+- `/roomtemp auto on` announces it in this channel or private chat, once an hour. `/roomtemp auto off` ends it, and `/roomtemp auto list` shows where it is on. **Announce your room temperatures here**, in Buffer settings, does the same.
 - `/roomtemp signin` opens the page of Sensibo, to get a first key or another one. `/roomtemp signout` deletes the key from this computer.
 - `/roomtemp settings` opens its settings. The key can be changed there too.
 

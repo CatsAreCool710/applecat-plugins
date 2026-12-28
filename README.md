@@ -26,7 +26,7 @@ Looks after channels where you are an operator: `/protect` against floods and un
 
 ## NowPlaying
 
-`/np` tells the conversation what is playing in Spotify, Brave, VLC or nearly any other player or browser, and can announce each new track. [All about it](plugins/NowPlaying/README.md).
+`/np` tells this channel or chat what is playing in Spotify, Brave, VLC or nearly any other player or browser, and can announce each new track. [All about it](plugins/NowPlaying/README.md).
 
 ## RoomTemps
 
@@ -34,7 +34,7 @@ Looks after channels where you are an operator: `/protect` against floods and un
 
 ## SystemInfo
 
-`/sysinfo` tells the conversation about your computer, all of it or only the parts you choose, and `/netstats` how much the network was used. For Windows and Linux. [All about it](plugins/SystemInfo/README.md).
+`/sysinfo` tells this channel or chat about your computer, all of it or only the parts you choose, and `/netstats` how much the network was used. For Windows and Linux. [All about it](plugins/SystemInfo/README.md).
 
 ## Adding yours
 
