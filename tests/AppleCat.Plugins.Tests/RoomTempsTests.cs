@@ -53,6 +53,13 @@ public sealed class RoomTempsTests : IDisposable
 
         public Exception? Trouble { get; set; }
 
+        /// <summary>What it says to a question about the last day of a room.</summary>
+        public string Day { get; set; } = "{}";
+
+        public HttpStatusCode DayStatus { get; set; } = HttpStatusCode.OK;
+
+        public IEnumerable<string> AskedDays => Asked.Select(a => a.Address).Where(a => a.Contains("/historicalMeasurements?days=1", StringComparison.Ordinal));
+
         public List<(HttpMethod Method, string Address, string Key)> Asked { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -63,7 +70,8 @@ public sealed class RoomTempsTests : IDisposable
                 return Task.FromException<HttpResponseMessage>(Trouble);
             }
 
-            var answer = new HttpResponseMessage(Status) { Content = new StringContent(Body) };
+            var isDay = request.RequestUri.AbsolutePath.Contains("/pods/id", StringComparison.Ordinal);
+            var answer = new HttpResponseMessage(isDay ? DayStatus : Status) { Content = new StringContent(isDay ? Day : Body) };
             if (RetryAfter is { } wait)
             {
                 answer.Headers.RetryAfter = new(TimeSpan.FromSeconds(wait));
@@ -133,6 +141,156 @@ public sealed class RoomTempsTests : IDisposable
         var room = Site.Read(All(Pod("a").Replace("\"targetTemperature\":25,\"temperatureUnit\":\"C\"", "\"targetTemperature\":77,\"temperatureUnit\":\"F\"", StringComparison.Ordinal)), _now)[0];
         Assert.Equal("cooling to 25°C", Say.Of(room.Conditioner!, "C"));
     }
+
+    private static string Readings(params (string Time, string Value)[] all)
+    {
+        var each = all.Select(r => $$"""{"time":"{{r.Time}}","value":{{r.Value}} }""");
+        return $$$"""{"status":"success","result":{"temperature":[{{{string.Join(",", each)}}}],"humidity":[]}}""";
+    }
+
+    [Fact]
+    public void Today_begins_at_midnight_where_the_user_is()
+    {
+        var text = Readings(("2026-12-27T13:59:00Z", "5"), ("2026-12-27T14:01:00Z", "18.04"), ("2026-12-28T03:00:00Z", "24"), ("2026-12-28T04:00:00Z", "null"), ("no time", "99"));
+        var east = TimeZoneInfo.CreateCustomTimeZone("east", TimeSpan.FromHours(10), "east", "east");
+        Assert.Equal(new Extremes(new(2026, 12, 28), 18.04, 24, _now), Site.ReadToday(text, _now, east));
+        Assert.Equal((24, 24), Site.ReadToday(text, _now, TimeZoneInfo.Utc) is { } utc ? (utc.Low, utc.High) : default);
+        Assert.All(["{}", """{"result":[]}""", """{"result":{"temperature":{}}}""", Readings()], none => Assert.Null(Site.ReadToday(none, _now, east)));
+    }
+
+    [Fact]
+    public void The_reading_of_now_counts_for_today()
+    {
+        var today = new Extremes(new(2026, 12, 28), 18, 24, _now);
+        Assert.Equal(["a is 21°C, between 18°C and 24°C today", "a is 25°C, between 18°C and 25°C today", "a is 21°C", "a is 21°C"],
+            new[] { (21, today), (25, today), (21, null), (21, today with { Low = 21.01, High = 21.02 }) }.Select(r => Say.Today("a", r.Item1, r.Item2, "C")));
+    }
+
+    [Theory]
+    [InlineData("temperature", true, 20.0, 26.0, "Climate React on, below 20°C and above 26°C")]
+    [InlineData("feelslike", true, 20.0, 26.0, "Climate React on, when it feels below 20°C and above 26°C")]
+    [InlineData("humidity", true, null, 60.0, "Climate React on, above 60% humidity")]
+    [InlineData("temperature", true, null, null, "Climate React on")]
+    [InlineData("temperature", false, 20.0, 26.0, "Climate React off")]
+    public void Climate_React_is_told_with_its_limits(string measures, bool isOn, double? low, double? high, string said) =>
+        Assert.Equal(said, Say.Of(new ClimateReact(isOn, measures, low, high), "C"));
+
+    /// <summary>A program with the plugin and a key, in #a.</summary>
+    private async Task WithRoomsAsync(Pretended site, Func<TestApp, Conversation, FakeTimeProvider, Task> run)
+    {
+        var clock = new FakeTimeProvider(_now);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(_folder, "data"), web: site) { Server = server };
+        var it = PluginTests.Install(t, typeof(RoomTempsPlugin), _folder);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me ann", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsIn: true }, "the channel");
+        t.App.Current = t.Conversation("#a");
+        Assert.Null(it.Change(it.OwnSettings.Single(s => s.Name == "api_key"), Key));
+        await run(t, t.App.Current, clock);
+    }
+
+    private static async Task Pass(TestApp t, FakeTimeProvider clock, double minutes, double step = 1)
+    {
+        for (var end = clock.GetUtcNow() + TimeSpan.FromMinutes(minutes); clock.GetUtcNow() < end;)
+        {
+            clock.Advance(TimeSpan.FromMinutes(step));
+            t.App.Tick();
+            await Task.Delay(5);
+        }
+    }
+
+    [Fact]
+    public void The_lowest_and_highest_are_asked_for_only_where_they_are_told() => OneThread.Run(async () =>
+    {
+        var site = new Pretended { Body = All(Pod("Office", "21"), Pod("Lounge room", "24")), Day = Readings(("2026-12-28T03:00:00Z", "18"), ("2026-12-28T09:00:00Z", "23")) };
+        await WithRoomsAsync(site, async (t, channel, clock) =>
+        {
+            Task<bool> Type(string text) => Commands.TypedAsync(t.App, channel, text);
+            int Shown(string text) => channel.Lines.Count(l => l.Text == text);
+            Assert.True(await Type("/roomtemp -me"));
+            await Pass(t, clock, 40);
+            Assert.Empty(site.AskedDays);
+
+            // One room, and never one that is kept private.
+            Assert.True(await Type("/set RoomTemps.format /me has room temperatures: $today"));
+            Assert.True(await Type("/roomtemp office -me"));
+            Assert.Equal("! me has room temperatures: Office is 21°C, between 18°C and 23°C today", t.Listener.Said[^1]);
+            Assert.Contains("Office", Assert.Single(site.AskedDays), StringComparison.Ordinal);
+            Assert.True(await Type("/set RoomTemps.hidden Office"));
+            Assert.True(await Type("/roomtemp -me"));
+            Assert.Equal("! me has room temperatures: Lounge room is 24°C, between 18°C and 24°C today", t.Listener.Said[^1]);
+            Assert.Equal(2, site.AskedDays.Count());
+            Assert.True(await Type("/set RoomTemps.hidden none"));
+
+            // What is known is used again, and nobody asked for more meanwhile.
+            Assert.True(await Type("/roomtemp -me"));
+            Assert.Equal("! me has room temperatures: Lounge room is 24°C, between 18°C and 24°C today; Office is 21°C, between 18°C and 23°C today", t.Listener.Said[^1]);
+            await Pass(t, clock, 40);
+            Assert.Equal(2, site.AskedDays.Count());
+
+            // Without them the temperatures are told all the same, and the user hears why.
+            site.DayStatus = HttpStatusCode.InternalServerError;
+            await Pass(t, clock, 60 * 13, step: 15);
+            Assert.True(await Type("/roomtemp -me"));
+            Assert.Equal("! me has room temperatures: Lounge room is 24°C; Office is 21°C", t.Listener.Said[^1]);
+            Assert.Equal(1, Shown("Today's lowest and highest are missing. Sensibo couldn't tell the temperatures. Its answer was 500"));
+
+            // It is another day by now, and the first reading of it is all there is.
+            (site.DayStatus, var before) = (HttpStatusCode.OK, site.AskedDays.Count());
+            Assert.True(await Type("/roomtemp -me"));
+            Assert.Equal("! me has room temperatures: Lounge room is 24°C; Office is 21°C", t.Listener.Said[^1]);
+            Assert.Equal(before + 2, site.AskedDays.Count());
+
+            // A message that has it gets it, and an hour later it isn't asked for any more.
+            site.Day = Readings(("2026-12-29T00:30:00Z", "19"));
+            before = site.AskedDays.Count();
+            await Pass(t, clock, 20);
+            Assert.Equal(before, site.AskedDays.Count());
+            Assert.Equal("Lounge room is 24°C; Office is 21°C", Variables.Fill("$roomtemp.today", t.Network));
+            await Pass(t, clock, 2);
+            Assert.Equal(before + 2, site.AskedDays.Count());
+            Assert.Equal("Lounge room is 24°C, between 19°C and 24°C today; Office is 21°C, between 19°C and 21°C today", Variables.Fill("$roomtemp.today", t.Network));
+            await Pass(t, clock, 75);
+            before = site.AskedDays.Count();
+            Assert.InRange(before, 6, 16);
+            await Pass(t, clock, 60);
+            Assert.Equal(before, site.AskedDays.Count());
+
+            // So do your own words for each room.
+            Assert.True(await Type("/set RoomTemps.room_format $room $temp[ ($low to $high)]"));
+            Assert.True(await Type("/set RoomTemps.format /me has $rooms"));
+            Assert.True(await Type("/roomtemp -me"));
+            Assert.Equal(before + 2, site.AskedDays.Count());
+            Assert.Equal("! me has Lounge room 24°C (19°C to 24°C) and Office 21°C (19°C to 21°C)", t.Listener.Said[^1]);
+            Assert.True(await Type("/set RoomTemps.format /me has room temperatures: $today"));
+
+            // An announcement has it too.
+            Assert.True(await Type("/roomtemp auto on"));
+            await Pass(t, clock, 7);
+            await t.Until(() => channel.Lines.Any(l => l.Kind == LineKind.Action), "the announcement");
+            Assert.EndsWith("Office is 21°C, between 19°C and 21°C today", channel.Lines.Last(l => l.Kind == LineKind.Action).Text, StringComparison.Ordinal);
+            Assert.All(site.Asked, a => Assert.Equal((HttpMethod.Get, Key), (a.Method, a.Key)));
+        });
+    });
+
+    [Fact]
+    public void The_list_has_what_only_the_user_wants_to_know() => OneThread.Run(async () =>
+    {
+        var more = Pod("Office", "21").Replace("\"mode\":", "\"fanLevel\":\"medium_low\",\"mode\":", StringComparison.Ordinal);
+        more = more[..^1] + ""","smartMode":{"enabled":true,"type":"temperature","lowTemperatureThreshold":20,"highTemperatureThreshold":26.5},"filtersCleaning":{"shouldCleanFilters":true}}""";
+        var site = new Pretended { Body = All(more, Pod("Shed", on: "false")[..^1] + ""","smartMode":null,"filtersCleaning":{"shouldCleanFilters":false}}""") };
+        await WithRoomsAsync(site, async (t, channel, _) =>
+        {
+            Assert.True(await Commands.TypedAsync(t.App, channel, "/roomtemp list"));
+            Assert.Contains(channel.Lines, l => l.Text == "Office: 21°C, air conditioning cooling to 25°C with the fan on medium low, Climate React on, below 20°C and above 26.5°C, the filter needs cleaning");
+            Assert.Contains(channel.Lines, l => l.Text == "Shed: 23.4°C, air conditioning off");
+            Assert.Empty(site.AskedDays);
+        });
+    });
 
     /// <summary>All of it against a server that is part of the test.</summary>
     [Fact]
@@ -237,7 +395,7 @@ public sealed class RoomTempsTests : IDisposable
         Assert.True(await Type("/roomtemp list"));
         Assert.Equal("! 3 rooms listed", t.Listener.Said[^1]);
         Assert.Contains(channel.Lines, l => l.Text == "Lounge room: 23.4°C, 51% humidity, feels like 23.9°C, air conditioning cooling to 25°C");
-        Assert.Contains(channel.Lines, l => l.Text == "Bedroom 2: not connected");
+        Assert.Contains(channel.Lines, l => l.Text == "Bedroom 2: not connected, last reading 2 hours ago");
         Assert.Single(site.Asked);
         Assert.Equal(
             "51% in Lounge room | 21°C in Bedroom and 23.4°C with 51% humidity in Lounge room | 23.9°C in Lounge room | off in Bedroom and cooling to 25°C in Lounge room",

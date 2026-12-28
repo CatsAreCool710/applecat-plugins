@@ -16,7 +16,7 @@ Keep the key to yourself: whoever has it can control your air conditioners. Appl
 
 - `/roomtemp` tells this conversation how warm your rooms are, such as 23.4°C in Lounge room and 21°C in Bedroom. `/roomtemp -me` tells only you.
 - `/roomtemp bedroom` is about that room. A part of its name is enough.
-- `/roomtemp list` shows all that is known about every room: temperature, humidity, what it feels like and what the air conditioner is set to. Only you see it.
+- `/roomtemp list` shows all that is known about every room: temperature, humidity, what it feels like, what the air conditioner is set to and how fast it blows, whether Climate React is on and at what limits, and whether the filter needs cleaning. For a controller that isn't connected it says when its last reading was. Only you see it.
 - `/roomtemp auto on` announces it in this channel or private chat, once an hour. `/roomtemp auto off` ends it, and `/roomtemp auto list` shows where it is on. **Announce your room temperatures here**, in Conversation settings, does the same.
 - `/roomtemp signin` opens the page of Sensibo, to get a first key or another one. `/roomtemp signout` deletes the key from this computer.
 - `/roomtemp settings` opens its settings. The key can be changed there too.
@@ -41,7 +41,8 @@ In its own formats, `$temps` is enough. In aliases, messages and scripts it is `
 
 All your rooms:
 
-- `$roomtemp.temps`: how warm they are, such as 23.4°C in Bedroom and 21°C in Kitchen. Rooms with the same are named together, here and in the next four, such as 21°C in Bedroom and Kitchen
+- `$roomtemp.temps`: how warm they are, such as 23.4°C in Bedroom and 21°C in Kitchen. Rooms with the same are named together, here and with humidities, climates, feels and acs, such as 21°C in Bedroom and Kitchen
+- `$roomtemp.today`: how warm they are, with the lowest and highest of today, such as Bedroom is 21°C, between 18°C and 24°C today
 - `$roomtemp.humidities`: how humid they are
 - `$roomtemp.climates`: both
 - `$roomtemp.feels`: how warm they feel
@@ -56,10 +57,12 @@ One room, which is the one that you asked for, the one that `$rooms` is at, or e
 - `$roomtemp.temp`, `$roomtemp.humidity` and `$roomtemp.climate`: how warm it is, how humid, and both
 - `$roomtemp.feel`: how warm it feels
 - `$roomtemp.ac`: what its air conditioner is set to, such as cooling to 25°C. `$roomtemp.mode` is only the cooling, and `$roomtemp.target` only the 25°C
+- `$roomtemp.fan`: how fast that blows, such as medium low
+- `$roomtemp.low` and `$roomtemp.high`: the lowest and highest of today
 - `$roomtemp.measured`: when that was measured, such as 2 minutes ago
 
 ## What it asks
 
-It asks `home.sensibo.com`, with your key, for the names of your rooms, what was measured there, and what the air conditioners are set to. It does when you use a command, when it announces, and every 15 minutes for the variables. It doesn't ask for your address, changes nothing in your account, and asks nothing before there is a key. You sign in in your browser, so AppleCat never sees your Sensibo password. When you use a proxy for a network, it goes through that proxy.
+It asks `home.sensibo.com`, with your key, for the names of your rooms, what was measured there, what the air conditioners and Climate React are set to, and whether a filter needs cleaning. It does when you use a command, when it announces, and every 15 minutes for the variables. For the lowest and highest of today it also asks for the readings of each room in the last day, but only where they are told, at most every 15 minutes, and never for a room that you keep to yourself. It doesn't ask for your address, changes nothing in your account, and asks nothing before there is a key. You sign in in your browser, so AppleCat never sees your Sensibo password. When you use a proxy for a network, it goes through that proxy.
 
 It isn't made by Sensibo. It works on Windows, Linux and Mac.
