@@ -1,5 +1,9 @@
 # Changes in AiUsage
 
+## 1.2.5
+
+- /aiusage claude usage says why your limits aren't known and what to do, instead of only that Claude Code doesn't tell them
+
 ## 1.2.4
 
 - Codex and Claude Code are called AI apps, since what they use while they work is called tools too

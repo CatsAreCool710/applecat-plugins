@@ -509,6 +509,8 @@ public sealed class AiUsageTests : IDisposable
             Assert.Equal("! Claude Code. Answers today: 1 answer, Tokens today: 6,200", t.Listener.Said[^1]);
             Assert.False(await Type("/aiusage codex cost"));
             Assert.Equal("! Codex doesn't tell that", t.Listener.Said[^1]);
+            Assert.False(await Type("/aiusage claude usage"));
+            Assert.StartsWith("! Claude Code hasn't written down your limits lately. ", t.Listener.Said[^1], StringComparison.Ordinal);
             Assert.True(await Type("/aiusage parts"));
             Assert.Contains(channel.Lines, l => l.Text == "left, Limits left: 60% of this week's limit");
             foreach (var (part, isRepeated) in new[] { ("tokens", "on"), ("chattokens", "on"), ("tokens", "off"), ("chattokens", "off") })

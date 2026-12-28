@@ -58,6 +58,11 @@ public sealed class AiUsagePlugin : IPlugin
     /// <param name="IsPrivate">It says something about the user, and not only about the work.</param>
     private sealed record Part(string Name, string Title, string About, Func<Usage, string> Read, bool IsPrivate = false);
 
+    /// <summary>Those that are empty when the limits aren't known.</summary>
+    private static readonly string[] _limitParts = ["usage", "left", "reset", "hours", "hoursreset", "week", "weekreset"];
+
+    private const string NoClaudeLimits = "Claude Code hasn't written down your limits lately. It does when you type /usage in its terminal version, and in the Claude app it never does. /aiusage claude tokens tells how much you used today";
+
     private readonly List<Part> _parts = [];
     private Func<string> _which = static () => "all";
     private Func<string> _numbers = static () => "short";
@@ -330,7 +335,7 @@ public sealed class AiUsagePlugin : IPlugin
         var told = parts.Select(p => (p.Title, Value: p.Read(usage))).Where(p => p.Value.Length > 0).Select(p => $"{p.Title}: {p.Value}").ToList();
 
         // A $ in it is only text.
-        return told.Count == 0 ? Answer(c, $"{usage.Agent} doesn't tell that", false)
+        return told.Count == 0 ? Answer(c, usage.Limits.Count == 0 && _agents.Any(a => a.Id == "claude" && a.Name == usage.Agent) && parts.Exists(p => _limitParts.Contains(p.Name)) ? NoClaudeLimits : $"{usage.Agent} doesn't tell that", false)
             : await applecat.TellAsync(c.Conversation, $"{usage.Agent}. {string.Join(", ", told)}".Replace("$", "$$", StringComparison.Ordinal), isOnlyMe);
     }
 
