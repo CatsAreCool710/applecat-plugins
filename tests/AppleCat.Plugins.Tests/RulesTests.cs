@@ -88,5 +88,13 @@ public sealed class RulesTests : IDisposable
         var missing = it.Commands.Select(c => "/" + c.Command.Name).Concat(it.Variables.Select(v => $"${it.VariableSpace}.{v.Name}")).Concat(it.OwnSettings.Select(s => s.Label.Split(" (")[0].Split(':')[0]))
             .Where(n => !text.Contains(n, StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.True(missing.Count == 0, $"{name}'s README doesn't have {string.Join(", ", missing)}");
+
+        // What people have saved goes on working after an update.
+        SavedNames.Check(Path.Combine(_root, "tests", "saved-names.txt"), name + " ",
+        [
+            .. it.Commands.Select(c => $"{name} /{c.Command.Name}"),
+            .. it.Variables.Select(v => $"{name} ${it.VariableSpace}.{v.Name}"),
+            .. it.Settings.SelectMany(s => s.Choices.Where(_ => !s.IsSwitch).Select(c => $"{name} {s.Name} = {c}").Append($"{name} {s.Name}")),
+        ]);
     });
 }
