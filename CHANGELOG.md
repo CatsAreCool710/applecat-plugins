@@ -48,6 +48,15 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Fixed
 
+- AiUsage 1.2.2, BrowserExtras 1.1.2, NowPlaying 1.7.1, RoomTemps 1.1.2 and SystemInfo 1.8.2: `-me` tells only you beside a comma too, as in `/www link,-me`. Before, that went to the conversation.
+- BrowserExtras 1.1.2 and NowPlaying 1.7.1: links with something like a key anywhere in them are told to nobody.
+- NowPlaying 1.7.1: a title that is only the name of a file isn't told to others unless you allow it, and `/np all` says where it couldn't be told.
+- ChannelGuard 1.1.2: op and voice go only to the account that someone has at that moment, `/autoop remove` takes away exactly what you name, and a channel key that an old version kept is deleted.
+- FileServers 1.1.3: only a file with exactly the name that you asked for is taken by itself, and a file is only asked for where it was offered.
+- RoomTemps 1.1.2: after signing out nothing is told of your rooms any more, and rooms with a comma in their name can be kept private.
+- AiUsage 1.2.2: Codex conversations that go on from another count once, and nothing is lost at midnight.
+- MediaControl 1.2.2: the volume of a site that is installed as an app is never that of another program with the same name.
+- SystemInfo 1.8.2: counts how often AppleCat was open rightly when it is opened twice at once.
 - BrowserExtras 1.1.1: `/pages all` leaves out tabs whose address isn't known, since they could be on your own network, and says how many.
 - ChannelGuard 1.1.1: `/modelock` works again after a quarrel about the modes, and automatic op and voice reach everyone, also when many have to be looked up.
 - FileServers 1.1.2: nobody can offer files in the name of another bot.

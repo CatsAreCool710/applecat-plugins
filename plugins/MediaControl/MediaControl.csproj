@@ -10,7 +10,7 @@
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <Compile Remove="Windows*.cs" />
-    <Compile Include="../NowPlaying/LinuxBus.cs;../NowPlaying/WebAddresses.cs;../NowPlaying/WebSites.cs" LinkBase="Shared" />
+    <Compile Include="../NowPlaying/LinuxBus.cs;../NowPlaying/WebAddresses.cs;../NowPlaying/WebSites.cs;../NowPlaying/SafeLinks.cs" LinkBase="Shared" />
     <PackageReference Include="Tmds.DBus.Protocol" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">

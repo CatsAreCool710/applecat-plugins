@@ -1,5 +1,13 @@
 # Changes in NowPlaying
 
+## 1.7.1
+
+- A title that is only the name of a file isn't told to others, unless you turn on Tell others a title that is only the name of a file
+- Links with something like a key in them are told to nobody, and a link is left out when it isn't sure which page plays
+- /np all says where the track couldn't be told
+- -me tells only you beside a comma too, as in /np,-me
+- AppleCat goes on while /np waits for a player, and new tracks are announced on two networks with the same name
+
 ## 1.7.0
 
 - What is playing can be in the status bar, in a format of your own. Turn it on under Status bar in the Extras menu, or with /set NowPlaying.statusbar on

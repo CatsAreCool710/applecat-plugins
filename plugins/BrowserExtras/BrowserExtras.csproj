@@ -5,6 +5,6 @@
   </PropertyGroup>
   <!-- How browsers are asked is the same as in Now playing. -->
   <ItemGroup>
-    <Compile Include="../NowPlaying/WindowsPages.cs;../NowPlaying/WindowsNames.cs;../NowPlaying/WindowTitles.cs;../NowPlaying/FileNames.cs;../NowPlaying/Playing.cs;../NowPlaying/WebSites.cs" LinkBase="Shared" />
+    <Compile Include="../NowPlaying/WindowsPages.cs;../NowPlaying/WindowsNames.cs;../NowPlaying/WindowTitles.cs;../NowPlaying/FileNames.cs;../NowPlaying/Playing.cs;../NowPlaying/WebSites.cs;../NowPlaying/SafeLinks.cs" LinkBase="Shared" />
   </ItemGroup>
 </Project>

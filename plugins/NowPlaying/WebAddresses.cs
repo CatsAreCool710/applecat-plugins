@@ -23,14 +23,12 @@ namespace NowPlaying;
 /// </summary>
 internal static class WebAddresses
 {
-    private static readonly string[] _private = [".local", ".localhost", ".lan", ".home", ".internal", ".intranet", ".home.arpa", ".test", ".onion"];
-
     /// <summary>The address without what is personal, or nothing when it doesn't lead others to the track.</summary>
-    public static string Clean(string address)
+    public static string Clean(string address) => Track(address) is { Length: > 0 } track ? SafeLinks.Clean(track).Address ?? "" : "";
+
+    private static string Track(string address)
     {
-        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http") || uri.HostNameType != UriHostNameType.Dns
-            || !uri.IsDefaultPort || uri.UserInfo.Length > 0 || !uri.Host.Contains('.', StringComparison.Ordinal)
-            || _private.Any(p => uri.Host.EndsWith(p, StringComparison.OrdinalIgnoreCase)))
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http") || !uri.IsDefaultPort || uri.UserInfo.Length > 0)
         {
             return "";
         }

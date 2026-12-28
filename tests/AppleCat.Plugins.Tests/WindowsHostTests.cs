@@ -59,6 +59,9 @@ public sealed class WindowsHostTests
     [Theory]
     [InlineData("YouTube Music", "Brave", "Brave")]
     [InlineData("Spotify", "", "spotify")]
+    [InlineData("Spotify", "Brave", "Brave")]
+    [InlineData("Spotify", "Edge", "")]
+    [InlineData("Brave", "308046B0AF4A39CB", "Brave")]
     [InlineData("foobar2000", "", "")]
     public void Volumes_have_the_name_of_the_program(string player, string browser, string mixer) =>
         Assert.Equal(mixer, media::MediaControl.Players.MixerName(new media::NowPlaying.Playing("Song", player) { Browser = browser }, ["spotify", "Brave"]), ignoreCase: true);

@@ -45,20 +45,28 @@ internal static class AudioFiles
         try
         {
             // It can be on a drive that has to wake up first. Next time it is there.
-            return await last.Facts.WaitAsync(_patience).ConfigureAwait(false) is { } facts ? Join(its, facts) : its;
+            return await last.Facts.WaitAsync(_patience).ConfigureAwait(false) is { } facts ? Join(its, facts) : Named(its, "");
         }
         catch (TimeoutException)
         {
-            return its;
+            return Named(its, "");
         }
     }
+
+    /// <summary>
+    /// A player that finds no title in a file gives its name instead, and doesn't say so. When the file has
+    /// a title after all, that one is told and not its name.
+    /// </summary>
+    private static Playing Named(Playing its, string title) => title.Length > 0
+        ? its.IsFileName ? its with { Title = title, IsFileName = false } : its
+        : its with { IsFileName = its.IsFileName || FileNames.IsOf(its.Title, its.File) || FileNames.IsOf(its.Track, its.File) };
 
     /// <summary>What the player says goes first.</summary>
     internal static Playing Join(Playing its, Playing facts)
     {
         static string Or(string first, string second) => first.Length > 0 ? first : second;
         static int Either(int first, int second) => first > 0 ? first : second;
-        return its with
+        return Named(its, facts.Title) with
         {
             Album = Or(its.Album, facts.Album),
             AlbumArtist = Or(its.AlbumArtist, facts.AlbumArtist),
@@ -88,14 +96,14 @@ internal static class AudioFiles
                 return null;
             }
 
-            var track = new Track(file);
+            var track = new Track(file, new ReadWriteOptions { UseFileNameWhenNoTitle = false });
             if (track.AudioFormat is not { Readable: true } format)
             {
                 return null;
             }
 
             static string Clean(string? text) => (text ?? "").Trim();
-            return new("", "")
+            return new(Clean(track.Title), "")
             {
                 Album = Clean(track.Album),
                 AlbumArtist = Clean(track.AlbumArtist),

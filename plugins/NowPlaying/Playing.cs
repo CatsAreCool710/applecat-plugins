@@ -23,6 +23,9 @@ internal sealed record Playing(string Title, string Player)
     /// <summary>The browser that it plays in, when the player's name is another, such as that of a site installed as an app.</summary>
     public string Browser { get; init; } = "";
 
+    /// <summary>Its title is only the name of a file on this computer, which can say something that was never meant for others.</summary>
+    public bool IsFileName { get; init; }
+
     public string Artist { get; init; } = "";
 
     public string Album { get; init; } = "";

@@ -24,7 +24,7 @@ namespace MediaControl;
 /// <summary>Controls the player that is open on this computer. Nobody else hears of it.</summary>
 public sealed class MediaControlPlugin : IPlugin
 {
-    private readonly MediaCommands _commands = new(() => Task.Run(Players.FindAsync), TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(200));
+    private readonly MediaCommands _commands;
     private readonly ExtensionSetting _player = new("player", "Player to control, such as Spotify (blank for whichever plays)");
     private Func<string> _ignored = static () => "";
     private Func<string> _step = static () => "10";
@@ -32,6 +32,11 @@ public sealed class MediaControlPlugin : IPlugin
     private Func<string> _says = static () => "track";
     private Func<string> _which = static () => "";
     private IReadOnlyList<string> _known = [];
+
+    /// <summary>Finds the players of this computer. Tests have others.</summary>
+    internal Func<Task<IReadOnlyList<IPlayer>>> Find { get; init; } = Players.FindAsync;
+
+    public MediaControlPlugin() => _commands = new(() => Task.Run(() => Find()), TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(200));
 
     public void Start(Extension applecat)
     {

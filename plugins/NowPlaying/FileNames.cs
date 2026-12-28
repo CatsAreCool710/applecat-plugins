@@ -26,6 +26,20 @@ internal static class FileNames
     private static readonly HashSet<string> _music = new(StringComparer.OrdinalIgnoreCase)
         { ".mp3", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".m4b", ".aac", ".wav", ".wma", ".aif", ".aiff", ".ape", ".wv", ".mka", ".ac3", ".dsf", ".mid", ".mod", ".xm", ".s3m", ".it" };
 
+    /// <summary>These are also the endings of sites and of files with code, which a page can have in its title.</summary>
+    private static readonly HashSet<string> _others = new(StringComparer.OrdinalIgnoreCase) { ".ts", ".it", ".mod" };
+
+    /// <summary>Whether a title that a player tells is only the name of a file.</summary>
+    public static bool IsOne(string title) => Path.GetExtension(title) is var ending && (_videos.Contains(ending) || _music.Contains(ending)) && !_others.Contains(ending);
+
+    /// <summary>Whether a title is the name of this very file, with or without its ending.</summary>
+    public static bool IsOf(string title, string file)
+    {
+        var name = Path.GetFileName(file);
+        return title.Length > 0 && file.Length > 0 && (title.Equals(name, StringComparison.OrdinalIgnoreCase) || title.Equals(Path.GetFileNameWithoutExtension(name), StringComparison.OrdinalIgnoreCase)
+            || Read(title).Name.Equals(Read(name).Name, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>The name without its ending, when that is one of music or video, and which it is.</summary>
     public static (string Name, string Type) Read(string name)
     {
@@ -42,6 +56,7 @@ internal static class FileNames
     {
         var (name, type) = Read(text);
         var dash = type == "video" ? -1 : name.IndexOf(" - ", StringComparison.Ordinal);
-        return dash > 0 && name[(dash + 3)..].Trim() is { Length: > 0 } title ? new(title, player) { Artist = name[..dash].Trim(), Type = type } : new(name, player) { Type = type };
+        return dash > 0 && name[(dash + 3)..].Trim() is { Length: > 0 } title ? new(title, player) { Artist = name[..dash].Trim(), Type = type, IsFileName = type.Length > 0 }
+            : new(name, player) { Type = type, IsFileName = type.Length > 0 };
     }
 }

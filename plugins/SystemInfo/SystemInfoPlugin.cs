@@ -88,12 +88,12 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         _computer = Ask() ?? _computer;
         foreach (var part in Parts())
         {
-            applecat.AddVariable(part.Name, part.About, part.Read);
+            applecat.AddVariable(part.Name, part.About, () => _measured.Value?.GetValueOrDefault(part.Name) ?? part.Read());
             _parts.Add(part);
         }
 
         ReadRecord(applecat.DataFolder);
-        _usage = new AppUsage(Path.Combine(applecat.DataFolder, "applecat-usage.txt"), AppUsage.AppStarted(), static () => DateTime.UtcNow);
+        _usage = new AppUsage(Path.Combine(applecat.DataFolder, "applecat-usage.txt"), Environment.ProcessId, AppUsage.AppStarted(), static () => DateTime.UtcNow);
         applecat.AddTimer(TimeSpan.FromHours(1), () =>
         {
             KeepRecord();
@@ -116,9 +116,30 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             (_, words) => _parts.Select(p => p.Name).Concat(words.Count == 1 ? ["list", "settings", "-me"] : ["-me"]));
     }
 
+    /// <summary>
+    /// What follows a command, without -me, and whether that was there. This decides who gets the answer,
+    /// since AppleCat itself doesn't know that these commands take commas too.
+    /// </summary>
+    internal static (List<string> Words, bool IsOnlyMe) Read(string rest)
+    {
+        var all = rest.Split([' ', '\t', '\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries).ToList();
+        return (all.FindAll(w => !w.Equals("-me", StringComparison.OrdinalIgnoreCase)), all.Exists(w => w.Equals("-me", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>What was measured for the text that is told now, so that filling it in takes no time.</summary>
+    private readonly AsyncLocal<Dictionary<string, string>?> _measured = new();
+
+    /// <summary>Measures the parts that a text has on another thread, since some take a moment.</summary>
+    private Task<Dictionary<string, string>> MeasureAsync(string format)
+    {
+        var known = System.Text.RegularExpressions.Regex.Matches(format, @"\$\{?(?:sysinfo\.)?(\w+)").Select(m => m.Groups[1].Value).ToHashSet();
+        return Task.Run(() => _parts.Where(p => known.Contains(p.Name)).ToDictionary(p => p.Name, Try));
+    }
+
     private async Task<bool> RunAsync(CommandCall c, Extension applecat, Func<string> format)
     {
-        var words = c.Rest.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Where(w => !w.Equals("-me", StringComparison.OrdinalIgnoreCase)).Select(w => w.TrimStart('$')).ToList();
+        var (given, isOnlyMe) = Read(c.Rest);
+        var words = given.ConvertAll(w => w.TrimStart('$'));
         if (words is [var only] && only.Equals("settings", StringComparison.OrdinalIgnoreCase))
         {
             applecat.OpenSettings();
@@ -140,10 +161,14 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
 
         if (words.Count == 0)
         {
-            return await c.TellAsync(format());
+            var text = format();
+            _measured.Value = await MeasureAsync(text);
+
+            // Once it is unloaded, its variables would only be their names.
+            return !_isOver && await applecat.TellAsync(c.Conversation, text, isOnlyMe);
         }
 
-        var told = new List<string>();
+        var parts = new List<Part>();
         foreach (var word in words)
         {
             if (_parts.Find(p => p.Name.Equals(word, StringComparison.OrdinalIgnoreCase)) is not { } part)
@@ -152,12 +177,10 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
                 return false;
             }
 
-            if (Try(part) is { Length: > 0 } value)
-            {
-                told.Add($"{part.Title}: {value}");
-            }
+            parts.Add(part);
         }
 
+        var told = await Task.Run(() => parts.Select(p => (p.Title, Value: Try(p))).Where(p => p.Value.Length > 0).Select(p => $"{p.Title}: {p.Value}").ToList());
         if (told.Count == 0)
         {
             c.App.Announcer.Answer("This computer doesn't tell that");
@@ -165,7 +188,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         }
 
         // A $ in it is only text.
-        return await c.TellAsync(string.Join(", ", told).Replace("$", "$$", StringComparison.Ordinal));
+        return await applecat.TellAsync(c.Conversation, string.Join(", ", told).Replace("$", "$$", StringComparison.Ordinal), isOnlyMe);
     }
 
     private static string Try(Part part)
@@ -433,8 +456,11 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         }
     }
 
+    private bool _isOver;
+
     public void Dispose()
     {
+        _isOver = true;
         if (_recordFile.Length > 0)
         {
             KeepRecord();

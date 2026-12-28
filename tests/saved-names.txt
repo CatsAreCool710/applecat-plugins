@@ -166,6 +166,7 @@ NowPlaying /np
 NowPlaying NowPlaying.announce
 NowPlaying NowPlaying.announce_after
 NowPlaying NowPlaying.announce_every
+NowPlaying NowPlaying.file_names
 NowPlaying NowPlaying.format
 NowPlaying NowPlaying.ignored_players
 NowPlaying NowPlaying.ignored_titles

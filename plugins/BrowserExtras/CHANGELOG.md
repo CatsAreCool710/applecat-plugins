@@ -1,5 +1,11 @@
 # Changes in BrowserExtras
 
+## 1.1.2
+
+- Links with something like a key anywhere in them, such as in a link to reset a password, an invitation or behind the #, are told to nobody
+- A YouTube video is told without the list that it is in
+- -me tells only you beside a comma too, as in /www link,-me
+
 ## 1.1.1
 
 - With the setting known_only on, /pages all leaves out tabs whose address the browser doesn't tell, since they could be on your own network

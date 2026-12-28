@@ -1,5 +1,9 @@
 # Changes in MediaControl
 
+## 1.2.2
+
+- The volume of a site that is installed as an app is never that of another program with the same name
+
 ## 1.2.1
 
 - The volume of a site that is installed as an app can be changed, and not only read

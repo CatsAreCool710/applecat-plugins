@@ -15,42 +15,42 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 
 namespace SystemInfo;
 
 /// <summary>
-/// How often and for how long AppleCat was open, since the plugin was installed. A run is known by
-/// when AppleCat was started, so loading the plugin again doesn't count.
+/// How often and for how long AppleCat was open, since the plugin was installed. A run is known by the
+/// number of its process and when that was started, so loading the plugin again doesn't count, and
+/// several that are open at once each do. They share one file, which only one of them changes at a time.
 /// </summary>
 internal sealed class AppUsage
 {
     private readonly string _file;
-    private readonly DateTime _started;
+    private readonly Run _own;
     private readonly Func<DateTime> _now;
-    private long _runs;
-    private long _before;
+    private readonly Func<int, DateTime, bool> _isOpen;
+    private long _runs = 1;
+    private long _others;
 
-    public AppUsage(string file, DateTime started, Func<DateTime> now)
+    /// <param name="Process">0 when it is from before this was kept.</param>
+    /// <param name="Seconds">How long it has been open.</param>
+    private sealed record Run(int Process, long Began, long Seconds)
     {
-        (_file, _started, _now) = (file, started, now);
-        try
-        {
-            // How many runs there were, seconds of those before the last, when the last began, and its seconds.
-            var kept = File.Exists(file) ? File.ReadAllText(file).Split(' ').Select(n => long.Parse(n, CultureInfo.InvariantCulture)).ToArray() : [];
-            if (kept is [var runs, var before, var began, var lasted])
-            {
-                var isSame = Math.Abs(began - started.Ticks) < TimeSpan.TicksPerSecond * 2;
-                (_runs, _before) = isSame ? (runs, before) : (runs + 1, before + lasted);
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or OverflowException)
-        {
-            // It starts again.
-        }
+        /// <summary>The time can be told a little differently each time that it is asked for.</summary>
+        public bool Is(Run other) => (Process == other.Process || Process == 0) && Math.Abs(Began - other.Began) < TimeSpan.TicksPerSecond * 2;
+    }
 
-        _runs = Math.Max(1, _runs);
+    /// <param name="Runs">How many there were, with those that may still be open.</param>
+    /// <param name="Seconds">How long those were open that are over.</param>
+    private sealed record Known(long Runs, long Seconds, List<Run> Open);
+
+    /// <param name="isOpen">Whether a process that was started then still runs.</param>
+    public AppUsage(string file, int process, DateTime started, Func<DateTime> now, Func<int, DateTime, bool>? isOpen = null)
+    {
+        (_file, _own, _now, _isOpen) = (file, new(process, started.Ticks, 0), now, isOpen ?? IsOpen);
         Keep();
     }
 
@@ -63,20 +63,97 @@ internal sealed class AppUsage
     public long Runs => _runs;
 
     /// <summary>How long it is open now.</summary>
-    public TimeSpan Now => _now() is var now && now > _started ? now - _started : TimeSpan.Zero;
+    public TimeSpan Now => _now() - new DateTime(_own.Began, DateTimeKind.Utc) is var time && time > TimeSpan.Zero ? time : TimeSpan.Zero;
 
-    public TimeSpan All => TimeSpan.FromSeconds(_before) + Now;
+    public TimeSpan All => TimeSpan.FromSeconds(_others) + Now;
 
+    /// <summary>Writes down how long this one is open, beside what the others wrote.</summary>
     public void Keep()
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-            File.WriteAllText(_file, string.Create(CultureInfo.InvariantCulture, $"{_runs} {_before} {_started.Ticks} {(long)Now.TotalSeconds}"));
+            using var turn = Turn();
+            if (turn is null)
+            {
+                return;
+            }
+
+            var known = Read();
+            var mine = known.Open.Find(r => r.Is(_own));
+            var others = known.Open.FindAll(r => !r.Is(_own));
+
+            // Those that are over are only a sum from now on.
+            var over = others.FindAll(r => r.Process == 0 || !_isOpen(r.Process, new(r.Began, DateTimeKind.Utc)));
+            var open = others.Except(over).ToList();
+            var seconds = known.Seconds + over.Sum(r => r.Seconds);
+            (_runs, _others) = (Math.Max(1, mine is not null ? known.Runs : known.Runs + 1), seconds + open.Sum(r => r.Seconds));
+            open.Add(_own with { Seconds = Math.Max(mine?.Seconds ?? 0, (long)Now.TotalSeconds) });
+            string Line(params long[] numbers) => string.Join(' ', numbers.Select(n => n.ToString(CultureInfo.InvariantCulture)));
+
+            // In one go, so that nobody ever finds half of it.
+            var fresh = _file + ".new";
+            File.WriteAllLines(fresh, [Line(_runs, seconds), .. open.Select(r => Line(r.Process, r.Began, r.Seconds))]);
+            File.Move(fresh, _file, overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // There is another time in an hour.
+        }
+    }
+
+    /// <summary>What is in the file. Before several could be open, that was one line: how many runs, seconds of those before the last, when the last began, and its seconds.</summary>
+    private Known Read()
+    {
+        try
+        {
+            var lines = File.Exists(_file) ? File.ReadAllLines(_file).Select(l => l.Split(' ').Select(n => long.Parse(n, CultureInfo.InvariantCulture)).ToArray()).ToList() : [];
+            return lines switch
+            {
+                [[var runs, var before, var began, var lasted]] when IsTime(began) => new(runs, before, [new(0, began, lasted)]),
+                [[var runs, var seconds], .. var open] when open.TrueForAll(o => o.Length == 3 && o[0] is > 0 and <= int.MaxValue && IsTime(o[1])) =>
+                    new(runs, seconds, open.ConvertAll(o => new Run((int)o[0], o[1], o[2]))),
+                _ => new(0, 0, []),
+            };
+        }
+        catch (Exception e) when (e is FormatException or OverflowException)
+        {
+            // It starts again.
+            return new(0, 0, []);
+        }
+    }
+
+    private static bool IsTime(long ticks) => ticks >= 0 && ticks <= DateTime.MaxValue.Ticks;
+
+    /// <summary>Waits a moment until no other AppleCat has the file. Null when that takes too long.</summary>
+    private FileStream? Turn()
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            try
+            {
+                return new FileStream(_file + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(10);
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsOpen(int id, DateTime started)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(id);
+            return Math.Abs((process.StartTime.ToUniversalTime() - started).TotalSeconds) < 2;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or Win32Exception)
+        {
+            // It is over, or something of the system has its number now.
+            return false;
         }
     }
 }

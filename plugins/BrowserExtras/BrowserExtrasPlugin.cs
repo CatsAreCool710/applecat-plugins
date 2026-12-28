@@ -83,6 +83,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
     private Func<string> _knownOnly = static () => "off";
     private Func<string> _ignored = static () => "";
     private bool _isLate;
+    private bool _isOver;
     private IReadOnlyList<Page> _last = [];
     private long _askedAt;
     private Conversation? _where;
@@ -102,7 +103,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
             Buttons =
             [
                 new("_Tell this conversation", rows => Tell(PageOf(rows[0]))) { IsFor = r => !PageOf(r).IsPrivate, Closes = true },
-                new("_Copy link", rows => _applecat.Copy(PageAddresses.Clean(PageOf(rows[0]).Address).Address ?? PageOf(rows[0]).Address)) { IsFor = HasLink },
+                new("_Copy link", rows => _applecat.Copy(SafeLinks.Clean(PageOf(rows[0]).Address).Address ?? PageOf(rows[0]).Address)) { IsFor = HasLink },
                 new("Copy t_itle", rows => _applecat.Copy(PageOf(rows[0]).Title)),
                 new("_Refresh", rows => { _ = FillAsync(""); }) { NeedsRow = false },
             ],
@@ -115,6 +116,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
         _applecat = applecat;
         applecat.Title = "Browser extras";
         applecat.VariableSpace = "www";
+        applecat.OnUnload(() => _isOver = true);
         _format = applecat.AddSetting(new ExtensionSetting("format", "What /www says", _presets[0].Value)
         {
             HasVariables = true,
@@ -140,7 +142,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
         void Add(string name, string about, Func<Page, string> read) => applecat.AddVariable(name, about, () => (_told.Value ?? Shown(Pages(), "")) is { } page && WhyNotAt(page) is null ? read(page) : "");
         Add("title", "the title of the page in the browser window that you used last", p => p.Title);
-        Add("link", "its address, without what sites add to follow you", p => PageAddresses.Clean(p.Address).Address ?? "");
+        Add("link", "its address, without what sites add to follow you", p => SafeLinks.Clean(p.Address).Address ?? "");
         Add("site", "the name of its site, such as YouTube, when it is a known one, or else its address, such as example.org", SiteOf);
         Add("browser", "the browser that it is in, such as Firefox", p => p.Browser);
         applecat.AddVariable("tabs", "how many tabs are open in your browsers, such as 12 tabs. Those of private windows aren't counted", () => Tabs(Pages().Count(p => !p.IsPrivate)));
@@ -148,7 +150,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
         applecat.AddVariable("browserswithtabs", "every browser that is open with how many tabs it has, such as Firefox with 12 tabs", () => string.Join(", ", ByBrowser().Select(b => $"{b.Key} with {Tabs(b.Count())}")));
 
         applecat.AddVariable("pages", "the titles of your open pages, such as Cats, Dogs and 3 more", () => Some(p => p.Title));
-        applecat.AddVariable("links", "the same, with the link of each that has one", () => Some(p => PageAddresses.Clean(p.Address).Address is { } link ? $"{p.Title} {link}" : p.Title));
+        applecat.AddVariable("links", "the same, with the link of each that has one", () => Some(p => SafeLinks.Clean(p.Address).Address is { } link ? $"{p.Title} {link}" : p.Title));
         applecat.AddVariable("sites", "the sites of your open pages, as far as they are known", () => Some(SiteOf));
         applecat.AddCommand("www", "[BROWSER] [title, link, site, browser or tabs] [-me]", "Tells this conversation which page is open in the browser window that you used last, or in one browser, or only a part of that. With -me, only you get it",
             WwwAsync, (_, words) => [.. _parts.Keys, .. _last.Where(p => !p.IsPrivate).Select(p => p.Browser).Distinct(), "-me"]);
@@ -169,9 +171,22 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
     private const string Late = "A browser takes too long to answer. Try again in a moment";
 
+    /// <summary>
+    /// What follows a command, without -me, and whether that was there. This decides who gets the answer,
+    /// since AppleCat itself doesn't know that these commands take commas too.
+    /// </summary>
+    private static (List<string> Words, bool IsOnlyMe) Read(string rest)
+    {
+        var all = rest.Split([' ', '\t', '\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries).ToList();
+        return (all.FindAll(w => !w.Equals("-me", StringComparison.OrdinalIgnoreCase)), all.Exists(w => w.Equals("-me", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>Tells what a format says. Once the plugin is unloaded, its variables would only be their names.</summary>
+    private async Task<bool> SayAsync(CommandCall c, string format, bool isOnlyMe) => !_isOver && await _applecat.TellAsync(c.Conversation, format, isOnlyMe);
+
     private async Task<bool> WwwAsync(CommandCall c)
     {
-        var words = c.Rest.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Where(w => !w.Equals("-me", StringComparison.OrdinalIgnoreCase)).ToList();
+        var (words, isOnlyMe) = Read(c.Rest);
         var parts = words.Where(_parts.ContainsKey).Select(w => _parts[w]).ToList();
         var browser = string.Join(' ', words.Where(w => !_parts.ContainsKey(w)));
         var pages = await RefreshAsync();
@@ -188,21 +203,22 @@ public sealed class BrowserExtrasPlugin : IPlugin
             return Answer(c, page is null && _isLate ? Late : reason);
         }
 
-        return await TellAsync(page!, () => c.TellAsync(format));
+        return await TellAsync(page!, () => SayAsync(c, format, isOnlyMe));
     }
 
     private async Task<bool> BrowsersAsync(CommandCall c)
     {
-        if (c.Rest.Length > 0 && !c.Rest.Equals("-me", StringComparison.OrdinalIgnoreCase))
+        var (words, isOnlyMe) = Read(c.Rest);
+        if (words.Count > 0)
         {
             return Answer(c, "/browsers [-me]");
         }
 
-        return (await RefreshAsync()).Any(p => !p.IsPrivate) ? await c.TellAsync(_browsersFormat()) : Answer(c, _isLate ? Late : "No browser is open");
+        return (await RefreshAsync()).Any(p => !p.IsPrivate) ? await SayAsync(c, _browsersFormat(), isOnlyMe) : Answer(c, _isLate ? Late : "No browser is open");
     }
 
     private static string SiteOf(Page page) => WebSites.OfAddress(page.Address) is { Length: > 0 } site ? site : WebSites.OfTitle(page.Title) is { Length: > 0 } its ? its
-        : PageAddresses.Clean(page.Address).Address is { } address ? new Uri(address).Host is var host && host.StartsWith("www.", StringComparison.Ordinal) ? host[4..] : host : "";
+        : SafeLinks.Clean(page.Address).Address is { } address ? new Uri(address).Host is var host && host.StartsWith("www.", StringComparison.Ordinal) ? host[4..] : host : "";
 
     /// <summary>
     /// The pages that /pages all tells of. Browsers keep the addresses of tabs in the background to
@@ -234,11 +250,11 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
     /// <summary>Why nothing about a page can be told to others, or null. One without an address still has a title.</summary>
     private static string? WhyNotAt(Page page) => page.IsPrivate ? "That page is in a private window, so it isn't told"
-        : page.Address.Length > 0 && PageAddresses.Clean(page.Address) is { Address: null, WhyNot: var why } ? "The page isn't told. " + why : null;
+        : page.Address.Length > 0 && SafeLinks.Clean(page.Address) is { Address: null, WhyNot: var why } ? "The page isn't told. " + why : null;
 
     /// <summary>Why a page can't be told to others, or null.</summary>
     internal string? WhyNot(Page? page, string? format = null) => page is null ? "No browser has a page open"
-        : WhyNotAt(page) ?? (page.Address.Length == 0 && Regex.Matches(format ?? _format(), @"\$\{?(?:www\.)?(\w+)").All(n => n.Groups[1].ValueSpan is "link" or "site") ? "The page isn't told. " + PageAddresses.Clean("").WhyNot : null);
+        : WhyNotAt(page) ?? (page.Address.Length == 0 && Regex.Matches(format ?? _format(), @"\$\{?(?:www\.)?(\w+)").All(n => n.Groups[1].ValueSpan is "link" or "site") ? "The page isn't told. " + SafeLinks.Clean("").WhyNot : null);
 
     private async Task<bool> TellAsync(Page page, Func<Task<bool>> tell)
     {
@@ -277,11 +293,10 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
     private async Task<bool> List(CommandCall c)
     {
-        if (c.Rest.Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var first, .. var more] && first.Equals("all", StringComparison.OrdinalIgnoreCase)
-            && more.All(m => m.Equals("-me", StringComparison.OrdinalIgnoreCase)))
+        if (Read(c.Rest) is ([var word], var isOnlyMe) && word.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
             await RefreshAsync();
-            return await TellAllAsync(c, isOnlyForUser: more.Length > 0);
+            return await TellAllAsync(c, isOnlyMe);
         }
 
         await ShowAsync(c.Conversation, c.Rest);
@@ -300,7 +315,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
                 return Answer(c, _isLate ? Late : hidden > 0 ? $"Nothing is told. {Tabs(hidden)} left out. {Why}. /pages lists them, to tell about one" : "No page is open that can be told");
             }
 
-            var isDone = await c.TellAsync(_pagesFormat());
+            var isDone = await SayAsync(c, _pagesFormat(), isOnlyForUser);
             if (isDone && hidden > 0)
             {
                 // After what is told, and without cutting it off.

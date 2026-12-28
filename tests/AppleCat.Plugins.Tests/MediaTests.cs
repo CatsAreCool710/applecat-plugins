@@ -106,6 +106,8 @@ public sealed class MediaTests
         await Says("mute", "Muted");
         await Says("volume", "Muted, volume 30%");
         await Says("mute", "Sound on");
+        await Says("unmute", "The sound is on already");
+        Assert.False(its.IsMuted);
         await Says("shuffle", "Shuffle on");
         await Says("shuffle off", "Shuffle off");
         await Says("repeat", "Repeat all");

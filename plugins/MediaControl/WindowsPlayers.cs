@@ -50,9 +50,12 @@ internal static class Players
         return its with { Volume = isKnown ? volume.Volume : null };
     }
 
-    /// <summary>What a player is called where volumes are, or empty. The sound of a site that is installed as an app belongs to its browser.</summary>
+    /// <summary>
+    /// What a player is called where volumes are, or empty. The sound of a site that is installed as an app
+    /// belongs to its browser, and never to another program that happens to have the name of the site.
+    /// </summary>
     internal static string MixerName(Playing its, IEnumerable<string> names) =>
-        names.Contains(its.Player, StringComparer.OrdinalIgnoreCase) ? its.Player : names.Contains(its.Browser, StringComparer.OrdinalIgnoreCase) ? its.Browser : "";
+        (its.Browser.Length > 0 && !WindowsApps.IsNumber(its.Browser) ? its.Browser : its.Player) is var name && names.Contains(name, StringComparer.OrdinalIgnoreCase) ? name : "";
 
     /// <summary>One that is stuck gets a moment, so that the others can still be controlled.</summary>
     private static async Task<IPlayer?> TryAsync(Session session, Dictionary<string, (int Volume, bool IsMuted)> volumes)

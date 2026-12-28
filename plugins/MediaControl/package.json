@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "MediaControl",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "about": "Adds /media, which controls the music or video that plays in Spotify, Brave, VLC or nearly any other player or browser: play, pause, next, previous, seek, volume, shuffle, repeat and speed, where the player lets it.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
@@ -11,6 +11,12 @@
     "linux"
   ],
   "changes": [
+    {
+      "version": "1.2.2",
+      "what": [
+        "The volume of a site that is installed as an app is never that of another program with the same name"
+      ]
+    },
     {
       "version": "1.2.1",
       "what": [

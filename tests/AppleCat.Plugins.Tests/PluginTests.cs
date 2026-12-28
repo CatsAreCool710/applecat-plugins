@@ -58,16 +58,18 @@ public sealed class PluginTests : IDisposable
 
     private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
 
-    /// <summary>Nothing that would reach a player that is really open.</summary>
+    /// <summary>The players of whoever runs this are never asked nor told anything.</summary>
     [Fact]
     public void Media_control_adds_its_command_and_actions() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
-        var it = Install(t, typeof(media::MediaControl.MediaControlPlugin));
-        Assert.True(await Type(t, "/set MediaControl.player No such player"));
+        var it = Apart.Start(t, new media::MediaControl.MediaControlPlugin { Find = static () => Task.FromResult<IReadOnlyList<media::MediaControl.IPlayer>>([]) });
+        Assert.False(await Type(t, "/media next"));
+        Assert.Equal("! No player is open", t.Listener.Said[^1]);
+        Assert.True(await Type(t, "/set standin.player No such player"));
         Assert.False(await Type(t, "/media next"));
         Assert.Contains("No such player isn't open", t.Listener.Said[^1], StringComparison.Ordinal);
-        Assert.False(await Type(t, "/set MediaControl.step 0"));
+        Assert.False(await Type(t, "/set standin.step 0"));
         Assert.True(await Type(t, "/media use auto"));
         Assert.Equal("! Whichever player plays is controlled", t.Listener.Said[^1]);
         Assert.Equal(5, it.OwnSettings.Count);
@@ -343,26 +345,116 @@ public sealed class PluginTests : IDisposable
         Assert.DoesNotContain(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
     });
 
+    /// <summary>These commands take commas too, so nothing may go out where -me is beside one.</summary>
+    [Fact]
+    public void What_is_only_for_the_user_never_goes_out() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(_folder, "data")) { Server = server };
+        Install(t, typeof(SystemInfoPlugin));
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me ann", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsIn: true }, "the channel");
+        var channel = t.Conversation("#a");
+        foreach (var text in new[] { "/sysinfo cores,-me", "/sysinfo -me,cores", "/sysinfo cores, -ME", "/sysinfo cores ,-Me,", "/sysinfo\t-me", "/sysinfo ,-me", "/sysmem ,-me", "/netstats applecat,-me" })
+        {
+            Assert.True(await Commands.TypedAsync(t.App, channel, text), text + ": " + t.App.Announcer.Last);
+        }
+
+        foreach (var text in new[] { "/sysinfo cores.-me", "/sysinfo cores;-me", "/sysmem --me", "/screens me", "/appstats all" })
+        {
+            Assert.False(await Commands.TypedAsync(t.App, channel, text), text);
+        }
+
+        // This one is for everyone, and the only one that is.
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/sysinfo cores"));
+        Assert.EndsWith($":Threads: {Environment.ProcessorCount}", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
+        Assert.Single(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+    });
+
     [Fact]
     public void How_often_AppleCat_was_open_is_counted_once_for_each_time()
     {
         var (file, now) = (Path.Combine(_folder, "usage.txt"), new DateTime(2026, 12, 27, 12, 0, 0, DateTimeKind.Utc));
-        AppUsage Open(DateTime started) => new(file, started, () => now);
-        var first = Open(now);
+        HashSet<int> open = [];
+        AppUsage Open(DateTime started, int process)
+        {
+            open.Add(process);
+            return new(file, process, started, () => now, (id, _) => open.Contains(id));
+        }
+
+        var first = Open(now, 1);
         now += TimeSpan.FromHours(2);
         first.Keep();
         Assert.Equal((1, TimeSpan.FromHours(2)), (first.Runs, first.All));
 
         // The plugin was loaded again, and AppleCat is the same.
-        Assert.Equal((1, TimeSpan.FromHours(2)), (Open(now.AddHours(-2)).Runs, first.All));
+        var again = Open(now.AddHours(-2).AddMilliseconds(300), 1);
+        Assert.Equal((1, 2), (again.Runs, Math.Round(again.All.TotalHours, 3)));
+        open.Clear();
         now += TimeSpan.FromHours(10);
-        var second = Open(now);
+        var second = Open(now, 2);
         now += TimeSpan.FromHours(1);
         Assert.Equal((2, TimeSpan.FromHours(1), TimeSpan.FromHours(3)), (second.Runs, second.Now, second.All));
 
+        // Another that is started in the same second is one of its own, and neither forgets the other.
+        var third = Open(now.AddHours(-1).AddSeconds(1), 3);
+        now += TimeSpan.FromHours(1);
+        second.Keep();
+        third.Keep();
+        second.Keep();
+        Assert.Equal((3, 3, 6), (second.Runs, third.Runs, Math.Round(second.All.TotalHours, 2)));
+        Assert.Equal(6, Math.Round(third.All.TotalHours, 2));
+        open.Clear();
+        now += TimeSpan.FromHours(1);
+        var fourth = Open(now, 4);
+        Assert.Equal((4, 6), (fourth.Runs, Math.Round(fourth.All.TotalHours, 2)));
+        Assert.Equal(["usage.txt"], Directory.EnumerateFiles(_folder, "usage*").Select(Path.GetFileName));
+
+        // What an older version kept goes on, also in the same run.
+        File.WriteAllText(file, $"5 7200 {now.Ticks} 60");
+        Assert.Equal((5, 2), (Open(now, 5).Runs, Math.Round(Open(now, 5).All.TotalHours, 2)));
+        File.WriteAllText(file, $"5 7200 {now.AddHours(-3).Ticks} 3600");
+        Assert.Equal((6, 3), (Open(now, 5).Runs, Math.Round(Open(now, 5).All.TotalHours, 2)));
+
         // A file that something broke doesn't stop anything.
         File.WriteAllText(file, "no");
-        Assert.Equal(1, Open(now).Runs);
+        Assert.Equal(1, Open(now, 6).Runs);
+    }
+
+    [Fact]
+    public async Task What_is_let_go_of_is_not_asked_any_more()
+    {
+        using var isAsked = new ManualResetEventSlim();
+        using var mayAnswer = new ManualResetEventSlim();
+        var (isOpen, count) = (false, 0);
+        var card = new Lent<int>(() =>
+        {
+            isOpen = true;
+            return 7;
+        }, _ => (isOpen, count) = (false, count + 1));
+        Assert.False(isOpen);
+        var asking = Task.Run(() => card.Ask(it =>
+        {
+            isAsked.Set();
+            mayAnswer.Wait(TimeSpan.FromSeconds(20));
+            return isOpen ? (int?)it : -1;
+        }), TestContext.Current.CancellationToken);
+        Assert.True(isAsked.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+
+        // It is unloaded in the middle of an answer, which still comes.
+        var unloading = Task.Run(card.Dispose, TestContext.Current.CancellationToken);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(unloading.IsCompleted);
+        mayAnswer.Set();
+        Assert.Equal(7, await asking);
+        await unloading;
+        Assert.Null(card.Ask(it => (int?)it));
+        card.Dispose();
+        Assert.Equal((false, 1), (isOpen, count));
     }
 
     [Fact]
@@ -405,40 +497,6 @@ public sealed class PluginTests : IDisposable
                 }
             }
         }
-    });
-
-    [Fact]
-    public void Now_playing_loads_and_always_answers() => OneThread.Run(async () =>
-    {
-        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
-        var it = Install(t, typeof(NowPlayingPlugin));
-        Assert.Equal("Now playing", it.Title);
-
-        // Whatever this computer happens to play, or nothing.
-        await Type(t, "/np -me");
-        Assert.NotEmpty(t.Listener.Said[^1]);
-        Assert.DoesNotContain("$", t.Listener.Said[^1], StringComparison.Ordinal);
-        Assert.NotEqual("$np.albumartist $np.state", Variables.Fill("$np.albumartist $np.state", t.Network));
-    });
-
-    [Fact]
-    public void New_tracks_are_announced_where_the_user_wants_it() => OneThread.Run(async () =>
-    {
-        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
-        var it = Install(t, typeof(NowPlayingPlugin));
-        Assert.False(await Type(t, "/np auto on"));
-        var ann = t.Network.OpenChat("ann");
-        Assert.True(await Commands.TypedAsync(t.App, ann, "/np auto"));
-        var here = Assert.Single(it.SettingsOf(ann));
-        Assert.Equal("on", it.Read(here, ann));
-        Assert.Equal("off", it.Read(here, t.Network.OpenChat("bob")));
-        Assert.True(await Commands.TypedAsync(t.App, ann, "/np auto list"));
-        Assert.EndsWith("in 1 place", t.Listener.Said[^1], StringComparison.Ordinal);
-        Assert.True(await Commands.TypedAsync(t.App, ann, "/np auto off"));
-        Assert.Equal("off", it.Read(here, ann));
-        Assert.False(await Commands.TypedAsync(t.App, ann, "/np all"));
-        Assert.False(await Type(t, "/np dance"));
-        Assert.Contains("dance", t.Listener.Said[^1], StringComparison.OrdinalIgnoreCase);
     });
 
     [Fact]
@@ -610,22 +668,6 @@ public sealed class PluginTests : IDisposable
     [InlineData(65, "1:05")]
     [InlineData(3725, "1:02:05")]
     public void Lengths_are_written_as_players_do(int seconds, string text) => Assert.Equal(text, NowPlayingPlugin.Length(TimeSpan.FromSeconds(seconds)));
-
-    [Theory]
-    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1&t=42s&pp=me", "https://youtu.be/dQw4w9WgXcQ")]
-    [InlineData("https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=me", "https://music.youtube.com/watch?v=dQw4w9WgXcQ")]
-    [InlineData("https://www.youtube.com/feed/subscriptions", "")]
-    [InlineData("https://www.youtube.com/live/abc?si=me", "https://youtube.com/live/abc")]
-    [InlineData("https://open.spotify.com/playlist/abc", "")]
-    [InlineData("https://open.spotify.com/intl-de/track/abc?si=me", "https://open.spotify.com/intl-de/track/abc")]
-    [InlineData("https://soundcloud.com/ann/song?utm_source=me#t=1", "https://soundcloud.com/ann/song")]
-    [InlineData("https://example.org/", "")]
-    [InlineData("https://ann:secret@example.org/song", "")]
-    [InlineData("http://192.168.1.5/song", "")]
-    [InlineData("http://media.lan/song", "")]
-    [InlineData("https://example.org:32400/song", "")]
-    [InlineData("file:///C:/Music/song.mp3", "")]
-    public void Links_are_fit_to_tell_others(string address, string told) => Assert.Equal(told, WebAddresses.Clean(address));
 
 #if WINDOWS
     [Theory]

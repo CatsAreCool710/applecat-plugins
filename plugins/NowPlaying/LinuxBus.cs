@@ -91,6 +91,7 @@ internal static class LinuxBus
         var address = Text(about, "xesam:url");
         var title = Text(about, "xesam:title");
         var ofFile = Uri.TryCreate(address, UriKind.Absolute, out var where) && where.IsFile ? FileNames.Read(Path.GetFileName(where.LocalPath)) : ("", "");
+        var isFileName = title.Length == 0 ? ofFile.Item1.Length > 0 : WebAddresses.Clean(address).Length == 0 && FileNames.IsOne(title);
         if (title.Length == 0)
         {
             title = ofFile.Item1;
@@ -101,6 +102,7 @@ internal static class LinuxBus
         var artist = Text(about, "xesam:artist");
         return new(title, player)
         {
+            IsFileName = isFileName,
             Artist = artist.Length > 0 ? artist : Text(about, "xesam:albumArtist"),
             Album = Text(about, "xesam:album"),
             AlbumArtist = Text(about, "xesam:albumArtist"),

@@ -69,30 +69,6 @@ public sealed class WindowsBrowserTests : IDisposable
     [InlineData("C:/Users/ann/cats.html", "")]
     public void The_address_bar_leaves_some_out(string value, string address) => Assert.Equal(address, Pages.Typed(value));
 
-    [Theory]
-    [InlineData("https://example.org/a?id=5&utm_source=x&fbclid=1#part", "https://example.org/a?id=5#part")]
-    [InlineData("https://www.youtube.com/watch?v=abc&si=me&t=5", "https://www.youtube.com/watch?v=abc&t=5")]
-    [InlineData("https://example.org/reset?token=abc", null)]
-    [InlineData("https://example.org/a?session_id=abc", null)]
-    [InlineData("https://example.org/a?sessionid=abc", null)]
-    [InlineData("https://example.org/a;jsessionid=abc?b=1", null)]
-    [InlineData("https://example.org/a?x-auth-key=abc", null)]
-    [InlineData("https://example.org/a?s=0123456789abcdef0123456789abcdef", null)]
-    [InlineData("https://example.org/a?author=ann&title=some-long-name-of-a-page-from-2026", "https://example.org/a?author=ann&title=some-long-name-of-a-page-from-2026")]
-    [InlineData("https://www.google.com/search?q=cats&ei=0123456789abcdef0123456789abcdef", "https://www.google.com/search?q=cats")]
-    [InlineData("https://example.org/in#access_token=abc", null)]
-    [InlineData("https://ann:pw@example.org/", null)]
-    [InlineData("http://192.168.1.1/admin", null)]
-    [InlineData("https://nas.local/", null)]
-    [InlineData("https://localhost:3000", null)]
-    [InlineData("https://router/", null)]
-    [InlineData("https://my_nas:5000/admin", null)]
-    [InlineData("https://[::1]:8080/a", null)]
-    [InlineData("about:config", null)]
-    [InlineData("file:///C:/a.html", null)]
-    [InlineData("", null)]
-    public void Addresses_are_fit_to_tell_others(string address, string? told) => Assert.Equal(told, PageAddresses.Clean(address).Address);
-
     [Fact]
     public void Tells_the_page_and_lists_the_tabs() => OneThread.Run(async () =>
     {
@@ -117,6 +93,14 @@ public sealed class WindowsBrowserTests : IDisposable
         Assert.Equal("example.org Firefox 3 tabs", Variables.Fill("$www.site $www.browser $www.tabs", t.Network));
         Assert.True(await Commands.TypedAsync(t.App, here, "/www brave title, browser -me"));
         Assert.EndsWith("Song - YouTube Brave", t.App.Announcer.Last, StringComparison.Ordinal);
+        foreach (var text in new[] { "/www link,-me", "/www ,-ME", "/www\t-me", "/browsers ,-me" })
+        {
+            // Nobody is there to get it, so it would fail if it went out.
+            Assert.True(await Commands.TypedAsync(t.App, here, text), text);
+        }
+
+        Assert.True(await Commands.TypedAsync(t.App, here, "/pages all,-me"));
+        Assert.False(await Commands.TypedAsync(t.App, here, "/www link"));
         Assert.False(await Commands.TypedAsync(t.App, here, "/www brave link -me"));
         Assert.False(await Commands.TypedAsync(t.App, here, "/www opera"));
         Assert.Contains("Open are Firefox, Brave", t.App.Announcer.Last, StringComparison.Ordinal);

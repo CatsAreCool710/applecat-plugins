@@ -18,7 +18,7 @@ On Windows it knows every player that works with the media keys. VLC, foobar2000
 
 `$np.site` is the site that a browser plays from, such as YouTube, YouTube Music, Netflix or Spotify. It is found by the names of the tabs, so it also works for one in the background. Only well-known sites for music and videos are named, and nothing in a private window is. `$np.playedon` is the site, or the app when there is none. A site that you installed as an app goes by its own name.
 
-`$np.link` only uses what is on this computer. On Windows it has the page that Firefox, Chrome, Brave or Edge plays from, and nothing for Spotify's app, which doesn't tell its link. On Linux, Firefox and Spotify tell theirs, and Chrome and its relatives do with Plasma's browser integration.
+`$np.link` only uses what is on this computer. On Windows it has the page that Firefox, Chrome, Brave or Edge plays from, and nothing for Spotify's app, which doesn't tell its link. On Linux, Firefox and Spotify tell theirs, and Chrome and its relatives do with Plasma's browser integration. It is empty when it isn't sure which page plays, for a private window, for a page on your own network, and for a link with something like a password, a session, an invitation or a long key in it, also behind the `#`. A YouTube video is told without the list that it is in.
 
 ## Writing a format
 
@@ -26,7 +26,7 @@ A player doesn't always know the album. Put such a part in brackets, and it is l
 
 The variables work in aliases, messages, CTCP replies and scripts too, while the plugin is loaded.
 
-Where a file is on your computer is never told. Some players only show the name of a file that has no title in it, though, and then that name is the title.
+Where a file is on your computer is never told. Some players only show the name of a file that has no title in it, and then that name is the title. It can say more than you want, so others don't get such a title until you turn on **Tell others a title that is only the name of a file**. Until then `/np` says so, nothing is announced, and the variables are about another player or empty. `/np -me` and the status bar still tell you.
 
 ## Settings
 
@@ -37,6 +37,7 @@ Where a file is on your computer is never told. Some players only show the name 
 - **Players to ignore, such as Brave, Edge**, and **Titles to ignore, one per line**.
 - **Announce a track once it has played** for some seconds, so that skipping through songs tells nothing.
 - **Announce at most once every** some minutes.
+- **Tell others a title that is only the name of a file**: off at first.
 - **What is playing in the status bar**, on the tab Status bar: off at first. **What the status bar shows** is its format, and Say status reads it.
 
 In its own format, `$track` is enough. In aliases, messages and scripts it is `$np.track`.

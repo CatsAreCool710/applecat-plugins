@@ -27,7 +27,7 @@ namespace SystemInfo;
 [SupportedOSPlatform("windows")]
 internal sealed partial class WindowsComputer : Computer, IDisposable
 {
-    private readonly Lazy<Nvidia?> _nvidia = new(Nvidia.Find);
+    private readonly Nvidia _nvidia = new();
     private readonly Version _version = Environment.OSVersion.Version;
     private readonly Counters _counters = new();
     private Firmware? _table;
@@ -163,21 +163,15 @@ internal sealed partial class WindowsComputer : Computer, IDisposable
 
     public override int? GraphicsLoad() => _counters.Read().Graphics is { } load ? (int)Math.Clamp(load, 0, 100) : null;
 
-    public override double? GraphicsTemperature() => _nvidia.Value?.Temperature;
+    public override double? GraphicsTemperature() => _nvidia.Temperature;
 
-    public override double? GraphicsPower() => _nvidia.Value?.Power;
+    public override double? GraphicsPower() => _nvidia.Power;
 
-    public override string GraphicsFan() => _nvidia.Value?.Fan is { } fan ? $"{fan}%" : "";
+    public override string GraphicsFan() => _nvidia.Fan is { } fan ? $"{fan}%" : "";
 
-    public override double GraphicsSpeed() => _nvidia.Value?.Speed ?? 0;
+    public override double GraphicsSpeed() => _nvidia.Speed ?? 0;
 
-    public void Dispose()
-    {
-        if (_nvidia.IsValueCreated)
-        {
-            _nvidia.Value?.Dispose();
-        }
-    }
+    public void Dispose() => _nvidia.Dispose();
 
     /// <summary>What Windows keeps of the first graphics adapter that has memory of its own.</summary>
     private static object? Adapter(string name)
