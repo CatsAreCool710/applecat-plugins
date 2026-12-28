@@ -10,7 +10,7 @@ You don't have to send a plugin here to share it. The [plugin template](https://
 
 A pull request adds, changes or removes **one** plugin, so that every change can be read in full. For a new one, open an issue first and say what it is for. That saves you work if it doesn't fit.
 
-1. Fork this repository, make a branch from `dev`, and run `scripts/setup-dev.sh` once (on Windows, in Git Bash). You need the .NET 11 SDK.
+1. Fork this repository and clone your fork. Run `scripts/setup-dev.sh` once (on Windows, in Git Bash), which switches to `dev`, and only then make a branch from there. You need the .NET 11 SDK.
 2. Put your plugin in `plugins/MyPlugin`: a project `MyPlugin.csproj`, a public class that is an `IPlugin`, a `package.json`, a `README.md` and a `CHANGELOG.md`. Add the project to `applecat-plugins.slnx`.
 3. Try it: `scripts/pack.sh` makes `artifacts/packages/MyPlugin.applecat`, and `/plugin install FILE` installs it in AppleCat.
 4. Write a test for what it does, in `tests/AppleCat.Plugins.Tests`.

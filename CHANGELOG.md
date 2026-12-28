@@ -48,6 +48,13 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Fixed
 
+- BrowserExtras 1.1.1: `/pages all` leaves out tabs whose address isn't known, since they could be on your own network, and says how many.
+- ChannelGuard 1.1.1: `/modelock` works again after a quarrel about the modes, and automatic op and voice reach everyone, also when many have to be looked up.
+- FileServers 1.1.2: nobody can offer files in the name of another bot.
+- MediaControl 1.2.1: the volume of a site that is installed as an app can be changed.
+- SystemInfo 1.8.1: drives on Linux are named without your user name.
+- RoomTemps 1.1.1 and AiUsage 1.2.1: Sensibo isn't asked each minute after trouble, and a full limit is told of once.
+- The checks before a push look at exactly what is pushed.
 - NowPlaying 1.4.1 and MediaControl 1.0.1: name the app that plays something, instead of Msedgewebview2, when it shows web pages with a part of Edge.
 - SystemInfo 1.4.0: names a second graphics card that no screen uses, and long names of sound devices in full.
 - NowPlaying 1.4.0: an announcement is about its own track, old answers aren't told as new, and one stuck player doesn't hide the others.
