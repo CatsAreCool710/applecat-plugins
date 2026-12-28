@@ -77,6 +77,8 @@ public sealed class RulesTests : IDisposable
             var part = log[log.IndexOf($"## {change.GetProperty("version").GetString()}\n", StringComparison.Ordinal)..];
             Assert.All(change.GetProperty("what").EnumerateArray(), what => Assert.Contains($"- {what.GetString()}\n", part, StringComparison.Ordinal));
         });
+        Assert.True(package.RootElement.TryGetProperty("apps", out var apps) && apps.EnumerateArray().Select(a => a.GetString()).ToList() is [_, ..] all && all.TrueForAll(a => a is "gui" or "cli"),
+            $"Say in {name}'s package.json with apps whether it works in the desktop version, gui, and in the terminal version, cli");
         Assert.Contains($"(plugins/{name}/README.md)", File.ReadAllText(Path.Combine(_root, "README.md")), StringComparison.Ordinal);
     }
 

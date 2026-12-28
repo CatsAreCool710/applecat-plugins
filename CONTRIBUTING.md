@@ -69,7 +69,7 @@ Some sites want an API key of the user's own. AppleCat asks for it in the same w
 
 ## What a good plugin does
 
-- It works with windows and in a terminal, unless `"apps": ["gui"]` in its `package.json` says that it makes no sense there. AppleCat shows lists, buttons, questions and pages in both. [Windows and terminals](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/scripting.md#windows-and-terminals) has more.
+- It works in the desktop version of AppleCat and in the one for terminals, and `"apps": ["gui", "cli"]` in its `package.json` says so. One that makes no sense in a terminal has `["gui"]`. People see it before they install it, and are only offered what works where they are. AppleCat shows lists, buttons, questions and pages in both. [Windows and terminals](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/scripting.md#windows-and-terminals) has more.
 - It says nothing to others unless the user asks, and nothing private goes into what a command says unless the user puts it in the format.
 - Its settings are AppleCat's own, made with `AddSetting`. What it shows is a list, a page or a question from AppleCat, which work with a screen reader on every system. It has no windows of its own.
 - What it does has a command, so that it can have a key.
