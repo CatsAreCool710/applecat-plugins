@@ -1,5 +1,9 @@
 # Changes in FileServers
 
+## 1.1.1
+
+- The menu item Files that bots offer is called file_offers as a command and for shortcuts, and not file-offers
+
 ## 1.1.0
 
 - A request goes to the channel where the bot offered the file, and never to another that you share with it

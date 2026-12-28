@@ -152,7 +152,7 @@ public sealed class FileServersPlugin : IPlugin
             "Searches the files that bots offer, and gets them one after another", c => RunAsync(c),
             (where, words) => words.Count == 1 ? ["get", "list", "read", "wanted", "stop", "quiet", "settings"]
                 : words.Count == 2 && words[1].ToUpperInvariant() is "GET" or "LIST" ? Bots(where.Network) : null);
-        applecat.AddAction("file-offers", "Files that bots offer", "", () => Search(applecat.App.Current?.Network, ""));
+        applecat.AddAction("file_offers", "Files that bots offer", "", () => Search(applecat.App.Current?.Network, ""));
     }
 
     private static bool IsPrivate(ChatNetwork network, MessageEvent e) => e.Conversation is not { } name || !network.Rules.IsChannel(name) || e.IsPrivateInChannel;
