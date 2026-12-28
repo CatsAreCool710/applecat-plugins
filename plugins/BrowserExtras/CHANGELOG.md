@@ -2,7 +2,7 @@
 
 ## 1.1.1
 
-- /pages all leaves out tabs whose address the browser doesn't tell, since they could be on your own network, and says how many. With -me you still get all of them
+- With the setting known_only on, /pages all leaves out tabs whose address the browser doesn't tell, since they could be on your own network
 - Pages such as localhost:3000 or router/ count as your own network, also when no screen reader runs
 
 ## 1.1.0

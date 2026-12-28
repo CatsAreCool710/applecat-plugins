@@ -97,7 +97,7 @@ public sealed class WindowsBrowserTests : IDisposable
     public void Tells_the_page_and_lists_the_tabs() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
-        Assert.Equal(6, PluginTests.Install(t, typeof(BrowserExtrasPlugin), _folder).OwnSettings.Count);
+        Assert.Equal(7, PluginTests.Install(t, typeof(BrowserExtrasPlugin), _folder).OwnSettings.Count);
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/plugin unload BrowserExtras"));
         List<Page> pages =
         [
@@ -120,6 +120,10 @@ public sealed class WindowsBrowserTests : IDisposable
         Assert.False(await Commands.TypedAsync(t.App, here, "/www brave link -me"));
         Assert.False(await Commands.TypedAsync(t.App, here, "/www opera"));
         Assert.Contains("Open are Firefox, Brave", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Equal("Cats, Song - YouTube and Mail", Variables.Fill("$www.pages", t.Network));
+
+        // Who wants it tells others only of pages whose address is known.
+        Assert.True(await Commands.TypedAsync(t.App, here, "/set standin.known_only on"));
         Assert.True(await Commands.TypedAsync(t.App, here, "/pages all -me"));
         Assert.EndsWith("is reading Cats, Song - YouTube and Mail", here.Lines[^2].Text, StringComparison.Ordinal);
         Assert.StartsWith("Others wouldn't get 2 tabs of these. Browsers only tell", here.Lines[^1].Text, StringComparison.Ordinal);
@@ -129,7 +133,6 @@ public sealed class WindowsBrowserTests : IDisposable
         Assert.True(await Commands.TypedAsync(t.App, here, "/pages all -me"));
         Assert.EndsWith("is reading Cats and 3 more", here.Lines[^2].Text, StringComparison.Ordinal);
 
-        // Whatever others could get has no page of an unknown address.
         Assert.Equal("Cats https://example.org/cats and 1 more", Variables.Fill("$www.links", t.Network));
         pages.RemoveAt(3);
         await Commands.TypedAsync(t.App, here, "/www -me");

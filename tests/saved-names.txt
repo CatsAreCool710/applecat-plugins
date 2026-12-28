@@ -68,6 +68,7 @@ BrowserExtras /www
 BrowserExtras BrowserExtras.browsers_format
 BrowserExtras BrowserExtras.format
 BrowserExtras BrowserExtras.ignored_browsers
+BrowserExtras BrowserExtras.known_only
 BrowserExtras BrowserExtras.pages_format
 BrowserExtras BrowserExtras.pages_most
 BrowserExtras BrowserExtras.skip_media

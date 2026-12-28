@@ -80,6 +80,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
     private Func<string> _pagesFormat = static () => "";
     private Func<string> _most = static () => "10";
     private Func<string> _skipsMedia = static () => "on";
+    private Func<string> _knownOnly = static () => "off";
     private Func<string> _ignored = static () => "";
     private bool _isLate;
     private IReadOnlyList<Page> _last = [];
@@ -134,6 +135,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
         });
         _most = applecat.AddSetting(new ExtensionSetting("pages_most", "Most pages that /pages all names", "10") { Kind = ExtensionSettingKind.Number, Least = 1, Most = 50 });
         _skipsMedia = applecat.AddSetting(new ExtensionSetting("skip_media", "Leave YouTube and the like out of /pages all when Now playing is installed", "on") { Kind = ExtensionSettingKind.Switch });
+        _knownOnly = applecat.AddSetting(new ExtensionSetting("known_only", "Leave tabs whose address isn't known out of /pages all", "off") { Kind = ExtensionSettingKind.Switch });
         _ignored = applecat.AddSetting(new ExtensionSetting("ignored_browsers", "Browsers to ignore, such as Edge, Brave"));
 
         void Add(string name, string about, Func<Page, string> read) => applecat.AddVariable(name, about, () => (_told.Value ?? Shown(Pages(), "")) is { } page && WhyNotAt(page) is null ? read(page) : "");
@@ -145,13 +147,13 @@ public sealed class BrowserExtrasPlugin : IPlugin
         applecat.AddVariable("browsers", "every browser that is open, such as Firefox and Brave", () => string.Join(" and ", ByBrowser().Select(b => b.Key)));
         applecat.AddVariable("browserswithtabs", "every browser that is open with how many tabs it has, such as Firefox with 12 tabs", () => string.Join(", ", ByBrowser().Select(b => $"{b.Key} with {Tabs(b.Count())}")));
 
-        applecat.AddVariable("pages", "the titles of your open pages whose address is known, such as Cats, Dogs and 3 more", () => Some(p => p.Title));
+        applecat.AddVariable("pages", "the titles of your open pages, such as Cats, Dogs and 3 more", () => Some(p => p.Title));
         applecat.AddVariable("links", "the same, with the link of each that has one", () => Some(p => PageAddresses.Clean(p.Address).Address is { } link ? $"{p.Title} {link}" : p.Title));
-        applecat.AddVariable("sites", "the sites of those pages", () => Some(SiteOf));
+        applecat.AddVariable("sites", "the sites of your open pages, as far as they are known", () => Some(SiteOf));
         applecat.AddCommand("www", "[BROWSER] [title, link, site, browser or tabs] [-me]", "Tells this conversation which page is open in the browser window that you used last, or in one browser, or only a part of that. With -me, only you get it",
             WwwAsync, (_, words) => [.. _parts.Keys, .. _last.Where(p => !p.IsPrivate).Select(p => p.Browser).Distinct(), "-me"]);
         applecat.AddCommand("browsers", "[-me]", "Tells this conversation which browsers are open, with how many tabs. With -me, only you get it", BrowsersAsync, static (_, words) => words.Count == 1 ? ["-me"] : null);
-        applecat.AddCommand("pages", "[WORDS] or all [-me]", "Lists the tabs that are open in your browsers, or only those with some words in their title, to tell others about one or copy its link. Only you see the list. all tells this conversation those whose address is known, and with -me tells only you, all of them", List,
+        applecat.AddCommand("pages", "[WORDS] or all [-me]", "Lists the tabs that are open in your browsers, or only those with some words in their title, to tell others about one or copy its link. Only you see the list. all tells this conversation what is open, and with -me only you", List,
             static (_, words) => words.Count == 1 ? ["all"] : words[1].Equals("all", StringComparison.OrdinalIgnoreCase) ? ["-me"] : null);
         applecat.AddAction(new ExtensionAction("tell_page", "Tell the open page", t => _ = Commands.DoAsync(applecat.App, t.Conversation!, "/www")) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
         applecat.AddAction(new ExtensionAction("tell_browsers", "Tell the open browsers", t => _ = Commands.DoAsync(applecat.App, t.Conversation!, "/browsers")) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
@@ -204,9 +206,9 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
     /// <summary>
     /// The pages that /pages all tells of. Browsers keep the addresses of tabs in the background to
-    /// themselves, and such a page can be on the user's own network, so only the user gets those.
+    /// themselves, and such a page can be on the user's own network, so who wants it tells only the others.
     /// </summary>
-    private IEnumerable<Page> Told() => Tellable().Where(p => p.Address.Length > 0 || _isOnlyForUser.Value);
+    private IEnumerable<Page> Told() => Tellable().Where(p => p.Address.Length > 0 || _isOnlyForUser.Value || _knownOnly() != "on");
 
     /// <summary>The same with those whose address isn't known. Now playing has a command of its own for what plays.</summary>
     private IEnumerable<Page> Tellable()
@@ -288,7 +290,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
     private async Task<bool> TellAllAsync(CommandCall c, bool isOnlyForUser)
     {
-        var hidden = Tellable().Count(p => p.Address.Length == 0);
+        var hidden = _knownOnly() == "on" ? Tellable().Count(p => p.Address.Length == 0) : 0;
         const string Why = "Browsers only tell the address of the tab that each window shows, and the others could be on your own network";
         _isOnlyForUser.Value = isOnlyForUser;
         try
