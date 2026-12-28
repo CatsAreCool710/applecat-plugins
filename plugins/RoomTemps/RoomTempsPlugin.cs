@@ -36,11 +36,15 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
 
     /// <summary>How often the variables get new readings. Sensibo doesn't want programs to ask more often without a need.</summary>
     private static readonly TimeSpan _readEvery = TimeSpan.FromMinutes(15);
+
+    /// <summary>The lowest and highest of today stay current for so long after a message or script had them.</summary>
+    private static readonly TimeSpan _usedLately = TimeSpan.FromHours(1);
     private static readonly ImmutableArray<(string Name, string Value)> _presets =
     [
         ("Temperatures", "/me has $roomtemps"),
         ("Temperatures and humidity", "/me has $roomclimate"),
         ("What the rooms feel like", "/me has rooms that feel like $roomfeels"),
+        ("Temperatures, with today's lowest and highest", "/me has room temperatures: $roomtoday"),
         ("Temperatures and air conditioning", "/me has $roomtemps[, and the air conditioning is $roomac]"),
     ];
 
@@ -62,6 +66,16 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
     private DateTimeOffset _askedAt;
     private string? _toldAbout;
     private bool _isWatching;
+
+    /// <summary>The lowest and highest of today by the room's id. It takes a question for each room, so it is only asked for when something tells it.</summary>
+    private volatile ImmutableDictionary<string, Extremes> _today = ImmutableDictionary<string, Extremes>.Empty;
+    private DateTimeOffset _todayFailedAt;
+
+    /// <summary>When a message or script last had $roomtoday, in ticks, as any thread may ask for it.</summary>
+    private long _todayUsedAt;
+
+    /// <summary>It is a command or announcement that fills in the variables. Those ask for what they need themselves.</summary>
+    private readonly AsyncLocal<bool> _isOurs = new();
 
     /// <summary>The room that a command is about, instead of all.</summary>
     private readonly AsyncLocal<string?> _chosen = new();
@@ -97,6 +111,17 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
         Add("roomfeels", "how warm they feel, such as 24°C in Bedroom", r => r.FeelsLike is { } feels ? Degrees(r, feels) : "");
         Add("roomac", "what the air conditioners are set to, such as cooling to 25°C in Bedroom", r => r.Conditioner is { } it ? Words.Of(it, UnitOf(r)) : "");
 
+        applecat.AddVariable("roomtoday", "how warm each room is, with the lowest and highest of today, such as Bedroom is 21°C, between 18°C and 24°C today", () =>
+        {
+            var now = applecat.App.Clock.GetUtcNow();
+            if (!_isOurs.Value)
+            {
+                Interlocked.Exchange(ref _todayUsedAt, now.UtcTicks);
+            }
+
+            return string.Join("; ", Told(now).Select(r => Words.Today(r.Name, r.Temperature, Today(applecat, r), UnitOf(r))));
+        });
+
         applecat.AddCommand(
             "roomtemp", "[room, list, auto on, auto off, auto list, signin, or settings] [-me]",
             "Tells this conversation how warm your rooms are, from your Sensibo controllers. With -me, only you hear it. auto announces it here, list shows all that is known about every room, and signin opens the page of Sensibo where you get the key that it needs",
@@ -121,6 +146,42 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
 
     /// <summary>The rooms that are told about now: those that the user doesn't keep to themselves, with a reading that still counts.</summary>
     private IEnumerable<Room> Told(DateTimeOffset now) => _known.Where(r => r.IsNow(now) && !IsHidden(r) && (_chosen.Value is not { } chosen || r.Id == chosen));
+
+    private Extremes? Today(Extension applecat, Room room) =>
+        _today.GetValueOrDefault(room.Id) is { } it && it.Day == DateOnly.FromDateTime(applecat.App.Clock.GetLocalNow().DateTime) ? it : null;
+
+    private static bool HasToday(string format) => format.Contains("roomtoday", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Asks for the lowest and highest of today in the rooms that are told about, unless it did lately. Returns what went wrong. The rooms are told without it then.</summary>
+    private async Task<string?> ReadTodayAsync(Extension applecat)
+    {
+        var key = _keyOfKnown;
+        foreach (var room in Told(applecat.App.Clock.GetUtcNow()).ToList())
+        {
+            if (Today(applecat, room) is { } known && applecat.App.Clock.GetUtcNow() - known.At < _readEvery)
+            {
+                continue;
+            }
+
+            var (today, problem) = await _sensibo.AskTodayAsync(room.Id, key, applecat.App.Clock);
+            if (key != _keyOfKnown)
+            {
+                return null;
+            }
+
+            if (problem is not null)
+            {
+                _todayFailedAt = applecat.App.Clock.GetUtcNow();
+                return problem;
+            }
+
+            // A day without any reading yet begins with the one of now.
+            var now = applecat.App.Clock.GetUtcNow();
+            _today = _today.SetItem(room.Id, today ?? new(DateOnly.FromDateTime(applecat.App.Clock.GetLocalNow().DateTime), room.Temperature, room.Temperature, now));
+        }
+
+        return null;
+    }
 
     /// <summary>Asks Sensibo, unless what is known is young enough. Returns what went wrong. Everything here is on the window's thread, so who asks meanwhile gets the same answer.</summary>
     private async Task<string?> ReadAsync(Extension applecat, TimeSpan atMost)
@@ -155,6 +216,7 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
             {
                 // Those are the rooms of another account.
                 (_known, _keyOfKnown, _readAt) = ([], key, default);
+                _today = ImmutableDictionary<string, Extremes>.Empty;
             }
 
             var (rooms, problem) = await _sensibo.AskAsync(key, applecat.App.Clock);
@@ -236,6 +298,12 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
             _chosen.Value = room.Id;
         }
 
+        _isOurs.Value = true;
+        if (HasToday(format()) && await ReadTodayAsync(applecat) is { } missing)
+        {
+            c.Show($"Today's lowest and highest are missing. {missing}");
+        }
+
         // Nothing goes to the conversation when there is nothing to tell.
         return Told(c.App.Clock.GetUtcNow()).Any() ? await applecat.App.TellAsync(c.Conversation, format(), isOnlyMe)
             : Answer(c, _known.All(IsHidden) ? "All of your rooms are ones never to tell about" : "None of your controllers is connected", false);
@@ -284,9 +352,10 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
                 ?
                 [
                     Degrees(room, room.Temperature), room.Humidity is { } humidity ? $"{Words.Percent(humidity)} humidity" : "", room.FeelsLike is { } feels ? $"feels like {Degrees(room, feels)}" : "",
-                    room.Conditioner is { } it ? $"air conditioning {Words.Of(it, UnitOf(room))}" : "",
+                    room.Conditioner is { } it ? $"air conditioning {Words.Of(it, UnitOf(room))}{(it.IsOn && it.Fan.Length > 0 ? $" with the fan on {it.Fan}" : "")}" : "",
+                    room.React is { } react ? Words.Of(react, UnitOf(room)) : "", room.NeedsCleaning ? "the filter needs cleaning" : "",
                 ]
-                : ["not connected"];
+                : [$"not connected, last reading {Words.Ago(now - room.At)}"];
             c.Show($"{room.Name}: {string.Join(", ", parts.Append(IsHidden(room) ? "never told" : "").Where(p => p.Length > 0))}");
         }
 
@@ -347,7 +416,15 @@ public sealed class RoomTempsPlugin : IPlugin, IDisposable
                 }
             }
 
-            if (applecat.App.Clock.GetUtcNow() is var now && (now - _readAt > _lately || !Told(now).Any()))
+            _isOurs.Value = true;
+            isDue = isDue && applecat.App.Clock.GetUtcNow() - _readAt <= _lately;
+            var used = new DateTimeOffset(Interlocked.Read(ref _todayUsedAt), TimeSpan.Zero);
+            if (((isDue && HasToday(format())) || applecat.App.Clock.GetUtcNow() - used < _usedLately) && applecat.App.Clock.GetUtcNow() - _todayFailedAt >= _lately)
+            {
+                await ReadTodayAsync(applecat);
+            }
+
+            if (applecat.App.Clock.GetUtcNow() is var now && (!isDue || !Told(now).Any()))
             {
                 return;
             }

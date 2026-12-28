@@ -30,7 +30,7 @@ namespace RoomTemps;
 internal sealed class Sensibo : IDisposable
 {
     /// <summary>Only what is told. Sensibo would send the address of the house too.</summary>
-    private static readonly Uri _rooms = new("https://home.sensibo.com/api/v2/users/me/pods?fields=id,room,measurements,acState,connectionStatus,temperatureUnit");
+    private static readonly Uri _rooms = new("https://home.sensibo.com/api/v2/users/me/pods?fields=id,room,measurements,acState,connectionStatus,temperatureUnit,smartMode,filtersCleaning");
 
     /// <summary>Where the user signs in and makes a key.</summary>
     public static readonly Uri SignInPage = new("https://home.sensibo.com/me/api");
@@ -65,7 +65,14 @@ internal sealed class Sensibo : IDisposable
     }
 
     /// <summary>The rooms, or what went wrong.</summary>
-    public async Task<(IReadOnlyList<Room>? Rooms, string? Problem)> AskAsync(string key, TimeProvider clock)
+    public Task<(IReadOnlyList<Room>? Rooms, string? Problem)> AskAsync(string key, TimeProvider clock) =>
+        AskAsync(_rooms, key, clock, static (text, now) => Read(text, now));
+
+    /// <summary>The lowest and highest of a room since midnight where the user is, or what went wrong. Both are null for a day without readings.</summary>
+    public Task<(Extremes? Today, string? Problem)> AskTodayAsync(string id, string key, TimeProvider clock) =>
+        AskAsync(new Uri($"https://home.sensibo.com/api/v2/pods/{Uri.EscapeDataString(id)}/historicalMeasurements?days=1"), key, clock, (text, now) => ReadToday(text, now, clock.LocalTimeZone));
+
+    private async Task<(T? Answer, string? Problem)> AskAsync<T>(Uri what, string key, TimeProvider clock, Func<string, DateTimeOffset, T?> read) where T : class
     {
         var now = clock.GetUtcNow();
         if (key.Length == 0)
@@ -85,14 +92,14 @@ internal sealed class Sensibo : IDisposable
 
         try
         {
-            using var question = new HttpRequestMessage(HttpMethod.Get, _rooms);
+            using var question = new HttpRequestMessage(HttpMethod.Get, what);
             question.Headers.Add("X-Api-Key", key);
             question.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             using var answer = await (_web ??= Client()).SendAsync(question);
             switch (answer.StatusCode)
             {
                 case HttpStatusCode.OK:
-                    return (Read(await answer.Content.ReadAsStringAsync(), clock.GetUtcNow()), null);
+                    return (read(await answer.Content.ReadAsStringAsync(), clock.GetUtcNow()), null);
                 case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
                     return (null, WrongKey);
                 case HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable:
@@ -118,6 +125,23 @@ internal sealed class Sensibo : IDisposable
     private static string Later(TimeSpan wait) =>
         (int)Math.Ceiling(wait.TotalMinutes) is var minutes && minutes == 1 ? "Sensibo is busy. Try again in a minute" : $"Sensibo is busy. Try again in {minutes} minutes";
 
+    /// <summary>Sensibo gives the last 24 hours, and what is from yesterday doesn't count.</summary>
+    internal static Extremes? ReadToday(string text, DateTimeOffset now, TimeZoneInfo where)
+    {
+        using var all = JsonDocument.Parse(text);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, where).DateTime);
+        if (Part(all.RootElement, "result") is not { } result || !result.TryGetProperty("temperature", out var readings) || readings.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var ofToday = readings.EnumerateArray()
+            .Where(r => r.ValueKind == JsonValueKind.Object && DateTimeOffset.TryParse(Text(r, "time"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+                && DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, where).DateTime) == today)
+            .Select(r => Number(r, "value") ?? Number(r, "temperature")).OfType<double>().ToList();
+        return ofToday.Count == 0 ? null : new(today, ofToday.Min(), ofToday.Max(), now);
+    }
+
     /// <summary>A controller without a temperature, such as one that was never connected, is left out.</summary>
     internal static IReadOnlyList<Room> Read(string text, DateTimeOffset now)
     {
@@ -138,7 +162,10 @@ internal sealed class Sensibo : IDisposable
                 Text(it, "temperatureUnit") == "F" ? "F" : "C",
                 Part(it, "acState") is { } state ? Conditioner(state) : null,
                 now - TimeSpan.FromSeconds(Math.Clamp(ago, 0, 1e9)),
-                Part(it, "connectionStatus") is not { } connection || !connection.TryGetProperty("isAlive", out var alive) || alive.ValueKind != JsonValueKind.False));
+                Part(it, "connectionStatus") is not { } connection || !connection.TryGetProperty("isAlive", out var alive) || alive.ValueKind != JsonValueKind.False,
+                Part(it, "smartMode") is { } react && react.TryGetProperty("enabled", out var isOn) && isOn.ValueKind is JsonValueKind.True or JsonValueKind.False
+                    ? new(isOn.ValueKind == JsonValueKind.True, (Text(react, "type") ?? "temperature").ToLowerInvariant(), Number(react, "lowTemperatureThreshold"), Number(react, "highTemperatureThreshold")) : null,
+                Part(it, "filtersCleaning") is { } filters && filters.TryGetProperty("shouldCleanFilters", out var should) && should.ValueKind == JsonValueKind.True));
         }
 
         return [.. rooms.OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)];
@@ -147,7 +174,8 @@ internal sealed class Sensibo : IDisposable
     private static Conditioner? Conditioner(JsonElement state) =>
         state.TryGetProperty("on", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False
             ? new(on.ValueKind == JsonValueKind.True, Text(state, "mode") ?? "",
-                Number(state, "targetTemperature") is { } target ? Text(state, "temperatureUnit") == "F" ? Words.ToCelsius(target) : target : null)
+                Number(state, "targetTemperature") is { } target ? Text(state, "temperatureUnit") == "F" ? Words.ToCelsius(target) : target : null,
+                Clean(Text(state, "fanLevel") ?? "").Replace('_', ' '))
             : null;
 
     private static JsonElement? Part(JsonElement of, string name) => of.TryGetProperty(name, out var it) && it.ValueKind == JsonValueKind.Object ? it : null;
