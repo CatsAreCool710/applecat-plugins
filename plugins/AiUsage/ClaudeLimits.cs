@@ -92,8 +92,8 @@ internal sealed class ClaudeLimits(string shared, string settings, string status
 
     private static IEnumerable<Limit> Named(string kind, double? percent, DateTimeOffset? resets)
     {
-        var name = kind switch { "five_hour" => "the 5-hour limit", "seven_day" => "this week's limit", _ => "" };
-        return name.Length > 0 && percent is { } used && resets is not null ? [new Limit(name, used, resets)] : [];
+        var (name, length) = kind switch { "five_hour" => ("the 5-hour limit", TimeSpan.FromHours(5)), "seven_day" => ("this week's limit", TimeSpan.FromDays(7)), _ => ("", default) };
+        return name.Length > 0 && percent is { } used && resets is not null ? [new Limit(name, used, resets) { Length = length }] : [];
     }
 
     /// <summary>A file can be missing, or half written.</summary>

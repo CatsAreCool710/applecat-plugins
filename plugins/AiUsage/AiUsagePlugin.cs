@@ -81,6 +81,7 @@ public sealed class AiUsagePlugin : IPlugin
     private volatile IReadOnlyList<(IAgent Agent, Usage Usage)> _known = [];
     private volatile HashSet<string> _open = [];
     private bool _isWatching;
+    private bool _isOver;
 
     /// <summary>How long the variables go without a new look at the files, for messages and scripts that have them.</summary>
     private static readonly TimeSpan _readEvery = TimeSpan.FromMinutes(5);
@@ -93,6 +94,7 @@ public sealed class AiUsagePlugin : IPlugin
     {
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.Title = "AI usage";
+        applecat.OnUnload(() => _isOver = true);
         var format = applecat.AddSetting(new ExtensionSetting("format", "What /aiusage says", _presets[0].Value)
         {
             HasVariables = true,
@@ -128,7 +130,7 @@ public sealed class AiUsagePlugin : IPlugin
 
         applecat.AddVariable("agent", "the AI tool that is open, such as Codex or Claude Code. Without one, all of these are empty", () => Now()?.Agent ?? "");
         applecat.AddVariable("all", "every AI tool that you used today, with its tokens, such as Codex (581K tokens) and Claude Code (79.4M tokens)",
-            () => string.Join(" and ", _known.Where(u => TokensOf(u.Usage) > 0).Select(u => $"{u.Agent.Name} ({Write(TokensOf(u.Usage))} tokens)")));
+            () => _open.Count == 0 ? "" : string.Join(" and ", _known.Where(u => TokensOf(u.Usage) > 0).Select(u => $"{u.Agent.Name} ({Write(TokensOf(u.Usage))} tokens)")));
         foreach (var part in Parts(applecat))
         {
             _parts.Add(part);
@@ -164,7 +166,9 @@ public sealed class AiUsagePlugin : IPlugin
 
     private Share TodayOf(Usage usage) => _helpers() == "on" ? usage.Today : usage.Own;
 
-    private long TokensOf(Usage usage) => TodayOf(usage).Count is var count && _repeated() == "on" ? count.Tokens + count.Repeated : count.Tokens;
+    private long TokensOf(Usage usage) => TokensOf(TodayOf(usage).Count);
+
+    private long TokensOf(Count count) => _repeated() == "on" ? count.Tokens + count.Repeated : count.Tokens;
 
     private string Write(long tokens) => _numbers() == "full" ? Words.Full(tokens) : Words.Of(tokens);
 
@@ -179,7 +183,8 @@ public sealed class AiUsagePlugin : IPlugin
     private IEnumerable<Part> Parts(Extension applecat)
     {
         string Until(DateTimeOffset? resets) => resets is { } at ? Words.Of(at - applecat.App.Clock.GetUtcNow()) : "";
-        static Limit? Find(Usage usage, bool isShort) => usage.Limits.FirstOrDefault(l => isShort == l.Name.EndsWith("-hour limit", StringComparison.Ordinal));
+        static Limit? Find(Usage usage, bool isShort) => isShort ? usage.Limits.Where(l => l.Length < TimeSpan.FromDays(1)).MaxBy(l => l.Length)
+            : usage.Limits.Where(l => l.Length >= TimeSpan.FromDays(1)).MinBy(l => (l.Length - TimeSpan.FromDays(7)).Duration());
         return
         [
             new("model", "Model", "the model that it used", u => u.Model),
@@ -195,7 +200,7 @@ public sealed class AiUsagePlugin : IPlugin
             new("context", "Context", "how full its context is in your last conversation, such as 46% of 1M", Words.Context),
             new("contexttokens", "Tokens in the context", "how many tokens your last conversation has in it now", u => Write(u.Context)),
             new("tokens", "Tokens today", "how many tokens it read and wrote today, such as 1.2M", u => Write(TokensOf(u))),
-            new("chattokens", "Tokens of this conversation", "how many of them your last conversation took", u => Write(u.Conversation.Tokens)),
+            new("chattokens", "Tokens of this conversation", "how many of them your last conversation took", u => Write(TokensOf(u.Conversation))),
             new("read", "Tokens read", "how many tokens it read today for the first time", u => Write(TodayOf(u).Count.Read)),
             new("written", "Tokens written", "how many tokens it wrote today", u => Write(TodayOf(u).Count.Written)),
             new("thinking", "Tokens of thinking", "how many of those were thinking", u => Write(TodayOf(u).Count.Thinking)),
@@ -253,7 +258,9 @@ public sealed class AiUsagePlugin : IPlugin
 
     private async Task<bool> RunAsync(CommandCall c, Extension applecat, Func<string> format)
     {
-        var words = c.Rest.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var words = c.Rest.ToLowerInvariant().Split([' ', '\t', '\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries);
+
+        // This decides who gets the answer, so it counts beside a comma too.
         var isOnlyMe = words.Contains("-me");
         words = [.. words.Where(w => w != "-me")];
         switch (words)
@@ -279,7 +286,7 @@ public sealed class AiUsagePlugin : IPlugin
     private async Task<bool> TellAsync(CommandCall c, Extension applecat, Func<string> format, string[] words, bool isOnlyMe)
     {
         var agent = _agents.FirstOrDefault(a => words.Length > 0 && a.Id == words[0]);
-        var names = (agent is null ? words : words[1..]).Select(w => w.Trim(',', '$')).Where(w => w.Length > 0).ToList();
+        var names = (agent is null ? words : words[1..]).Select(w => w.Trim('$')).Where(w => w.Length > 0).ToList();
         var isAll = names is ["parts"];
         var parts = isAll ? _parts : names.Select(n => _parts.Find(p => p.Name == n)).OfType<Part>().ToList();
         if (!isAll && parts.Count < names.Count)
@@ -288,6 +295,11 @@ public sealed class AiUsagePlugin : IPlugin
         }
 
         await ReadAsync(applecat);
+        if (_isOver)
+        {
+            return false;
+        }
+
         _chosen.Value = agent?.Id;
         if (Now() is not { } usage)
         {
@@ -384,6 +396,9 @@ public sealed class AiUsagePlugin : IPlugin
 
     private static string NameOf(Conversation where) => $"{where.Network.Title}/{where.Name}";
 
+    /// <summary>The same for the plugin itself, since two networks can have one name.</summary>
+    private static string KeyOf(Conversation where) => $"{where.Network.Config.Id}/{where.Name}";
+
     private bool Auto(CommandCall c, Extension applecat, string? how)
     {
         var where = c.Conversation;
@@ -406,7 +421,7 @@ public sealed class AiUsagePlugin : IPlugin
             var every = TimeSpan.FromMinutes(int.Parse(_every(), CultureInfo.InvariantCulture));
             return Now() is { } usage && now - usage.UsedAt < _lately
                 ? [.. applecat.App.Conversations.Where(c => c.IsTalk && _isAnnounced(c) == "on" && c.Network.IsConnected && (c.Kind != ConversationKind.Channel || c.IsIn)
-                    && (!_told.TryGetValue(NameOf(c), out var before) || now - before >= every))] : [];
+                    && (!_told.TryGetValue(KeyOf(c), out var before) || now - before >= every))] : [];
         }
 
         var isAnnouncedAnywhere = applecat.App.Conversations.Any(c => c.IsTalk && _isAnnounced(c) == "on");
@@ -419,6 +434,11 @@ public sealed class AiUsagePlugin : IPlugin
         try
         {
             await ReadAsync(applecat);
+            if (_isOver)
+            {
+                return;
+            }
+
             Warn(applecat.App);
             if (!isAnnouncedAnywhere || Due().Count == 0)
             {
@@ -427,7 +447,7 @@ public sealed class AiUsagePlugin : IPlugin
 
             foreach (var where in Due())
             {
-                _told[NameOf(where)] = applecat.App.Clock.GetUtcNow();
+                _told[KeyOf(where)] = applecat.App.Clock.GetUtcNow();
                 _ = applecat.TellAsync(where, format());
             }
         }

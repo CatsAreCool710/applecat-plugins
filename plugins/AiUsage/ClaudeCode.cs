@@ -72,7 +72,9 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
             return null;
         }
 
-        var all = _answers.Values;
+        // A read can end after midnight. What is of tomorrow waits for it.
+        var all = _answers.Values.Where(a => Day.Start(a.Time) == today).ToList();
+        var done = _done.Values.Where(d => Day.Start(d.Time) == today).ToList();
         Share Of(bool isHelper) => all.Where(a => a.IsHelper == isHelper).Aggregate(default(Share), (sum, a) => sum + new Share(a.Count, 1, a.Cost));
         return new Usage(Name, Words.Model(_last.Model), Of(isHelper: false), Of(isHelper: true), limits.Read(now, _usedAt), _usedAt)
         {
@@ -84,9 +86,9 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
             Conversation = all.Where(a => a.Conversation == _last.Conversation).Aggregate(default(Count), (sum, a) => sum + a.Count),
             Models = [.. all.GroupBy(a => Words.Model(a.Model)).OrderByDescending(g => g.Count()).Select(g => g.Key)],
             Worked = Words.Worked(all.Select(a => a.Time)),
-            Tools = _done.Values.Count(d => d.IsTool),
+            Tools = done.Count(d => d.IsTool),
             Searches = all.Sum(a => a.Searches),
-            Shortened = _done.Values.Count(d => !d.IsTool),
+            Shortened = done.Count(d => !d.IsTool),
             Version = _version,
         };
     }

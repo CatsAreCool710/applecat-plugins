@@ -20,7 +20,7 @@ Tells others how much you have used the AI coding tool that you work with. It kn
 - **Tell me when I have used this much of a limit**: only you are told, once for each limit until it starts again. It is off at first.
 - **Limits to tell**: all of them, only the one that is used most, or only the one that starts again first.
 - **Tokens are written**: short, such as 12.4K, or in full.
-- **Count what it read again in the tokens of today**: off at first, since that counts for much less.
+- **Count what it read again in the tokens of today**: off at first, since that counts for much less. It holds for the tokens of a conversation too.
 - **Count the helpers that a tool starts by itself**: on at first.
 - **Announce at most once every (minutes)**: 60 at first, and 10 at least.
 - **Your AI usage in the status bar**, on the tab Status bar: off at first. **What the status bar shows** is its format, and Say status reads it. It is only there while a tool is open.

@@ -22,7 +22,11 @@ namespace AiUsage;
 
 /// <summary>How much of an allowance is used, and when it starts again.</summary>
 /// <param name="Name">What it is called in a sentence, such as "this week's limit".</param>
-public sealed record Limit(string Name, double Percent, DateTimeOffset? Resets);
+public sealed record Limit(string Name, double Percent, DateTimeOffset? Resets)
+{
+    /// <summary>The time that it is for, such as 5 hours.</summary>
+    public TimeSpan Length { get; init; }
+}
 
 /// <summary>Tokens of one answer, or of several.</summary>
 /// <param name="Read">What it read for the first time.</param>
