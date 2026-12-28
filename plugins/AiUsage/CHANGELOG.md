@@ -1,5 +1,9 @@
 # Changes in AiUsage
 
+## 1.2.3
+
+- It is only for Windows for now
+
 ## 1.2.2
 
 - The tokens of today are right for Codex conversations that go on from another, whichever is read first, also at midnight and when a file gets shorter

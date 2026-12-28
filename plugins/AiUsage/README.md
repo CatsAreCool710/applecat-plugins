@@ -84,6 +84,6 @@ If you have a status line already, let its command write what it gets to that fi
 
 With the extension [plain-usage](https://github.com/liseo21/plain-usage), it is written down more often when **Save the figures for other programs** is on.
 
-It works on Windows, Linux and Mac.
+It works on Windows only for now.
 
 In its own format, `$agent` is enough. In aliases, messages and scripts it is `$aiusage.agent`.
