@@ -24,4 +24,8 @@ namespace NowPlaying;
 /// <param name="IsShown">It is the one that its window shows.</param>
 /// <param name="IsHeard">It makes a sound.</param>
 /// <param name="IsPrivate">It is in a window that keeps no history.</param>
-internal sealed record Page(string Title, string Address, string Browser, int Window, bool IsShown, bool IsHeard, bool IsPrivate);
+internal sealed record Page(string Title, string Address, string Browser, int Window, bool IsShown, bool IsHeard, bool IsPrivate)
+{
+    /// <summary>It stands for a browser whose tabs changed while it was asked, so nothing of them is known for sure. It is told to nobody, as a private one.</summary>
+    public bool IsUnsure { get; init; }
+}

@@ -30,7 +30,7 @@ internal sealed class MacPlaying : IDisposable
     public MacPlaying()
     {
         var programs = new MacPrograms();
-        (_players, _pages) = (new(programs, _news.Last), new(programs));
+        (_players, _pages) = (new(programs, p => _news.Last(p.Name, programs.StartedAt(p))), new(programs));
     }
 
     public async Task<IReadOnlyList<Playing>> AskAsync()

@@ -27,7 +27,7 @@ internal sealed record MacPlayer(MacProgram Program, Playing Its)
 /// Asks the players that take questions, each in its own words, and goes by what Music and Spotify
 /// announce where they don't answer.
 /// </summary>
-internal sealed class MacPlayers(IMacPrograms programs, Func<string, Playing?> news)
+internal sealed class MacPlayers(IMacPrograms programs, Func<MacProgram, Announced?> news)
 {
     /// <summary>The players that can be asked, and how each is called here.</summary>
     private static readonly Dictionary<string, string> _names = new(StringComparer.Ordinal)
@@ -85,7 +85,7 @@ internal sealed class MacPlayers(IMacPrograms programs, Func<string, Playing?> n
     }
 
     /// <summary>What it announced, when that is all there is to go by.</summary>
-    private MacPlayer? Told(MacProgram program) => news(program.Name) is { Title.Length: > 0 } its ? new(program, its) : null;
+    private MacPlayer? Told(MacProgram program) => news(program) is { IsOver: false, Its: { Title.Length: > 0 } its } ? new(program, its) : null;
 
     /// <summary>Music, TV and Spotify, which have most words in common.</summary>
     private MacPlayer? Usual(Questions its)
@@ -109,10 +109,10 @@ internal sealed class MacPlayers(IMacPrograms programs, Func<string, Playing?> n
         var isTv = program.Name == "TV";
         var title = its.Text("pnam/pTrk");
         var about = new Playing(title, name);
-        if (title.Length == 0 && news(program.Name) is { } told)
+        if (title.Length == 0 && news(program) is { } told)
         {
             // Music doesn't answer about a song that isn't in the library, but it does announce it.
-            about = told;
+            about = told.Its;
         }
         else if (title.Length > 0)
         {

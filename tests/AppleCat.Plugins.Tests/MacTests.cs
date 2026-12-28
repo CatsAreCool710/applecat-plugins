@@ -53,7 +53,12 @@ public sealed class MacTests : IDisposable
 
         public IReadOnlyList<MacProgram> Heard(IReadOnlyList<MacProgram> of) => [.. of.Where(p => p.Name == Loud)];
 
-        public IReadOnlyList<MacProgram> InOrder(IReadOnlyList<MacProgram> of) => of;
+        /// <summary>Those that have a window on the screen, the one used last first. All of them when this isn't set.</summary>
+        public string[]? Front { get; set; }
+
+        public IReadOnlyList<MacProgram> InFront(IReadOnlyList<MacProgram> of) => Front is null ? of : [.. Front.Select(f => of.FirstOrDefault(p => p.Name == f)).OfType<MacProgram>()];
+
+        public DateTimeOffset? StartedAt(MacProgram program) => null;
 
         public MacConsent ConsentOf(MacProgram program, bool asks)
         {
@@ -90,7 +95,7 @@ public sealed class MacTests : IDisposable
 
     private static readonly TimeSpan _patience = TimeSpan.FromMinutes(1);
 
-    private static async Task<IReadOnlyList<Playing>> Find(Programs programs, Func<string, Playing?>? news = null, bool takesStopped = false) =>
+    private static async Task<IReadOnlyList<Playing>> Find(Programs programs, Func<MacProgram, Announced?>? news = null, bool takesStopped = false) =>
         [.. (await new MacPlayers(programs, news ?? (static _ => null)).FindAsync(takesStopped, _patience)).Select(p => p.Its)];
 
     [Fact]
@@ -113,7 +118,7 @@ public sealed class MacTests : IDisposable
 
         // It answers nothing about a song that isn't in the library, but it has announced it.
         programs.Its.Remove("pnam/pTrk");
-        var told = Assert.Single(await Find(programs, static _ => new("Streamed", "Apple Music") { Artist = "The Dogs", Length = TimeSpan.FromMinutes(3) }));
+        var told = Assert.Single(await Find(programs, static _ => new(new("Streamed", "Apple Music") { Artist = "The Dogs", Length = TimeSpan.FromMinutes(3) }, IsOver: true)));
         Assert.Equal(("The Dogs - Streamed", TimeSpan.FromSeconds(83.4), true, 40), (told.Track, told.Position, told.IsPlaying, told.Volume));
         Assert.Empty(await Find(programs));
 
@@ -156,7 +161,7 @@ public sealed class MacTests : IDisposable
     public async Task Nobody_is_asked_until_the_user_wants_to_know()
     {
         var programs = new Programs("Music", "Spotify", "VLC") { Consent = { ["Music"] = MacConsent.Unknown, ["Spotify"] = MacConsent.Refused } };
-        var players = new MacPlayers(programs, static name => name == "Spotify" ? new("Purr", "Spotify") : null);
+        var players = new MacPlayers(programs, static p => p.Name == "Spotify" ? new(new("Purr", "Spotify")) : null);
 
         // What a player announces needs no permission.
         Assert.Equal("Purr", Assert.Single(await players.FindAsync(false, _patience)).Its.Title);
@@ -192,10 +197,38 @@ public sealed class MacTests : IDisposable
             Type = "music",
             Address = "https://open.spotify.com/track/abc123",
         }, its);
-        Assert.Equal((TimeSpan.FromSeconds(70.5), its.Length), (MacNews.Now(its, TimeSpan.FromMinutes(1)).Position, MacNews.Now(its, TimeSpan.FromHours(1)).Position));
         Assert.Equal(("", false), MacNews.Read("Music", "<plist><dict><key>Player State</key><string>Stopped</string><key>Name</key><string>Purr</string></dict></plist>") is { } end ? (end.Title, end.IsPlaying) : default);
         Assert.Null(MacNews.Read("Music", ""));
         Assert.Null(MacNews.Read("Music", "<plist><dict><key>Name</key></dict></plist>"));
+    }
+
+    [Fact]
+    public async Task An_announcement_is_forgotten_when_it_can_not_be_right_any_more()
+    {
+        var its = new Playing("Purr", "Spotify") { Length = TimeSpan.FromSeconds(200), Position = TimeSpan.FromSeconds(10) };
+        var at = new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+        var started = at.AddHours(-1);
+        Announced? After(double seconds, Playing? its_ = null) => MacNews.Now(its_ ?? its, at, started, at.AddSeconds(seconds));
+        Assert.Equal((TimeSpan.FromSeconds(70), false), After(60) is { } now ? (now.Its.Position, now.IsOver) : default);
+
+        // The next one is announced a moment after the end. When it isn't, the player was closed or broke down.
+        Assert.Equal((its.Length, false), After(195) is { } end ? (end.Its.Position, end.IsOver) : default);
+        Assert.Equal((its.Length, true), After(300) is { } over ? (over.Its.Position, over.IsOver) : default);
+
+        // Music doesn't tell where it is, and a station not how long it is.
+        Assert.Equal((TimeSpan.Zero, true), After(300, its with { Position = TimeSpan.Zero }) is { } unknown ? (unknown.Its.Position, unknown.IsOver) : default);
+        Assert.Equal((false, true), (After(500, its with { Length = TimeSpan.Zero })!.IsOver, After(700, its with { Length = TimeSpan.Zero })!.IsOver));
+        Assert.False(After(9000, its with { IsPlaying = false })!.IsOver);
+
+        // It was opened again after that, or nobody knows when.
+        Assert.Null(MacNews.Now(its, at, at.AddSeconds(30), at.AddSeconds(60)));
+        Assert.Null(MacNews.Now(its with { IsPlaying = false }, at, at.AddSeconds(30), at.AddSeconds(60)));
+        Assert.Null(MacNews.Now(its, at, null, at.AddSeconds(60)));
+
+        var programs = new Programs("Spotify") { Consent = { ["Spotify"] = MacConsent.Refused } };
+        Assert.Single(await Find(programs, p => After(60)));
+        Assert.Empty(await Find(programs, p => After(300)));
+        Assert.Empty(await Find(programs, static _ => null));
     }
 
     [Fact]
@@ -233,7 +266,7 @@ public sealed class MacTests : IDisposable
         {
             Its =
             {
-                ["Google Chrome mode/cwin:all"] = new List<object?> { "normal", "incognito", null },
+                ["Google Chrome ID  /cwin:all"] = new List<object?> { "1", "2", "3" }, ["Google Chrome mode/cwin:all"] = new List<object?> { "normal", "incognito", null },
                 ["pnam/CrTb:all/cwin:1"] = new List<object?> { "Cats", "Dogs" }, ["URL /CrTb:all/cwin:1"] = new List<object?> { "https://example.org/cats", "https://example.org/dogs" }, ["acTI/cwin:1"] = 2L,
                 ["pnam/CrTb:all/cwin:2"] = new List<object?> { "Secret" }, ["URL /CrTb:all/cwin:2"] = new List<object?> { "https://example.org/secret" },
                 ["ID  /cwin:all"] = 77L, ["pnam/bTab:all/cwin:1"] = "Birds", ["pURL/bTab:all/cwin:1"] = "https://example.org/birds", ["pidx/cTab/cwin:1"] = 1L,
@@ -245,16 +278,13 @@ public sealed class MacTests : IDisposable
             new("Cats", "https://example.org/cats", "Chrome", 0, false, false, false), new("Dogs", "https://example.org/dogs", "Chrome", 0, true, false, false),
             new("", "", "Chrome", 1, true, false, true), new("", "", "Chrome", 2, true, false, true),
         ];
-        Assert.Equal(chrome, pages.All(takesSafari: false));
+        Assert.Equal(chrome, pages.All(takesSafari: false, []).Pages);
 
         // Safari doesn't tell which are private, so it is only there when the user wants that.
-        Assert.Equal([.. chrome, new("Birds", "https://example.org/birds", "Safari", 3, true, false, false)], pages.All(takesSafari: true));
+        Assert.Equal([.. chrome, new("Birds", "https://example.org/birds", "Safari", 3, true, false, false)], pages.All(takesSafari: true, []).Pages);
 
-        // A tab was closed between the two questions.
-        programs.Its["URL /CrTb:all/cwin:1"] = new List<object?> { "https://example.org/dogs" };
-        Assert.All(pages.All(takesSafari: false), p => Assert.Equal("", p.Address));
         programs.Consent["Google Chrome"] = MacConsent.Unknown;
-        Assert.Empty(pages.All(takesSafari: false));
+        Assert.Empty(pages.All(takesSafari: false, []).Pages);
         Assert.Empty(programs.Asked);
     }
 
@@ -264,8 +294,12 @@ public sealed class MacTests : IDisposable
         static Page Tab(string title, string address, bool isPrivate = false) => new(title, address, "Brave", 0, false, false, isPrivate);
         var video = Tab("(3) Cats at night - YouTube", "https://www.youtube.com/watch?v=abc&t=5");
         var home = Tab("YouTube", "https://www.youtube.com/");
-        Assert.Equal(new("Cats at night", "Brave") { Site = "YouTube", Address = "https://youtu.be/abc", Type = "video" }, MacPages.Choose([home, video, Tab("News", "https://example.org/news")]));
-        Assert.Null(MacPages.Choose([video, Tab("Dogs - YouTube", "https://www.youtube.com/watch?v=def")]));
+        Assert.Equal(new("Cats at night", "Brave") { Site = "YouTube", Address = "https://youtu.be/abc", Type = "video" }, MacPages.Choose([Tab("New Tab", "chrome://newtab/"), video, Tab("", "about:blank")]));
+
+        // The video can be paused, and any other page be what is heard.
+        Assert.All(["https://example.org/news", "https://www.youtube.com/", "https://www.youtube.com/watch?v=def", "https://open.spotify.com/playlist/abc", "", "chrome-extension://abc/player.html"],
+            address => Assert.Null(MacPages.Choose([video, Tab("Dogs", address)])));
+        Assert.Null(MacPages.Choose([]));
         Assert.Null(MacPages.Choose([video with { IsPrivate = true }, home]));
 
         // It can be what is heard, and nobody may know that it is there.
@@ -275,18 +309,131 @@ public sealed class MacTests : IDisposable
         Assert.All(["https://www.youtube.com/@cats", "https://studio.youtube.com/video/abc/edit", "https://www.netflix.com/browse", "https://www.twitch.tv/directory", "https://www.reddit.com/r/cats", "https://www.bbc.co.uk/news",
             "https://vimeo.com/features", "https://ann.bandcamp.com/album/cats"], address => Assert.Null(MacPages.Choose([Tab("Cats", address)])));
         Assert.All(["https://www.netflix.com/watch/80100172", "https://www.twitch.tv/ann", "https://vimeo.com/12345", "https://ann.bandcamp.com/track/cats", "https://music.youtube.com/watch?v=abc", "https://www.youtube.com/shorts/abc"],
-            address => Assert.NotNull(MacPages.Choose([Tab("Cats", address), home])));
-
-        // This one goes on playing whatever page of it is shown.
-        Assert.Null(MacPages.Choose([video, Tab("Ann's songs", "https://open.spotify.com/playlist/abc")]));
+            address => Assert.NotNull(MacPages.Choose([Tab("Cats", address)])));
 
         var programs = new Programs("Brave Browser")
         {
-            Its = { ["mode/cwin:all"] = "normal", ["pnam/CrTb:all/cwin:1"] = video.Title, ["URL /CrTb:all/cwin:1"] = video.Address, ["acTI/cwin:1"] = 1L },
+            Its = { ["ID  /cwin:all"] = "1", ["mode/cwin:all"] = "normal", ["pnam/CrTb:all/cwin:1"] = video.Title, ["URL /CrTb:all/cwin:1"] = video.Address, ["acTI/cwin:1"] = 1L },
         };
         Assert.Empty(new MacPages(programs).Playing());
         programs.Loud = "Brave Browser";
         Assert.Equal("Cats at night", Assert.Single(new MacPages(programs).Playing()).Title);
+
+        // The news are heard, and the video is paused.
+        programs.Its["pnam/CrTb:all/cwin:1"] = new List<object?> { video.Title, "News" };
+        programs.Its["URL /CrTb:all/cwin:1"] = new List<object?> { video.Address, "https://example.org/news" };
+        Assert.Empty(new MacPages(programs).Playing());
+        Assert.StartsWith("Brave plays something, but not what", new MacPages(programs).WhyNotHeard(), StringComparison.Ordinal);
+
+        // A site that is an app of its own makes its sound in its browser.
+        var withApp = new Programs("Brave Browser", "app_mode_loader") { Loud = "Brave Browser", Its = { ["ID  /cwin:all"] = "1", ["mode/cwin:all"] = "normal", ["pnam/CrTb:all/cwin:1"] = video.Title, ["URL /CrTb:all/cwin:1"] = video.Address, ["acTI/cwin:1"] = 1L } };
+        Assert.Empty(new MacPages(withApp).Playing());
+    }
+
+    /// <summary>Browsers with one window that has one page, by the name of the program.</summary>
+    private static Programs WithPages(params string[] names)
+    {
+        var programs = new Programs(names);
+        foreach (var name in names)
+        {
+            (programs.Its[name + " ID  /cwin:all"], programs.Its[name + " mode/cwin:all"], programs.Its[name + " acTI/cwin:1"]) = ("1", "normal", 1L);
+            (programs.Its[name + " pnam/CrTb:all/cwin:1"], programs.Its[name + " URL /CrTb:all/cwin:1"]) = ("Page of " + name, "https://example.org/page");
+        }
+
+        return programs;
+    }
+
+    [Fact]
+    public void The_page_of_another_browser_is_not_taken_for_the_one_used_last()
+    {
+        var programs = WithPages("Google Chrome", "Brave Browser", "Safari", "firefox");
+        var pages = new MacPages(programs);
+        string Why(bool takesSafari = false, params string[] ignored) => pages.All(takesSafari, ignored).WhyNotLast;
+
+        programs.Front = ["Brave Browser", "Google Chrome"];
+        Assert.Equal(("Brave, Chrome", ""), (string.Join(", ", pages.All(false, []).Pages.Select(p => p.Browser)), Why()));
+
+        // The user said no to Chrome, or nothing yet. Brave can still be read, for when they name it.
+        programs.Front = ["Google Chrome", "Brave Browser"];
+        foreach (var consent in new[] { MacConsent.Refused, MacConsent.Unknown, MacConsent.None })
+        {
+            programs.Consent["Google Chrome"] = consent;
+            Assert.Equal("Brave", Assert.Single(pages.All(false, []).Pages).Browser);
+            Assert.Contains("Chrome", Why(), StringComparison.Ordinal);
+        }
+
+        Assert.Equal("", Why(ignored: "chrome"));
+        programs.Consent.Clear();
+
+        // These can't be asked at all.
+        programs.Front = ["firefox", "Brave Browser"];
+        Assert.Equal(("Firefox doesn't tell its pages to other programs on the Mac", ""), (Why(), Why(ignored: "Firefox")));
+        programs.Front = ["Safari", "Brave Browser"];
+        Assert.StartsWith("Safari doesn't tell which of its windows are private", Why(), StringComparison.Ordinal);
+
+        // It is busy and answers nothing.
+        programs.Front = ["Google Chrome", "Brave Browser"];
+        programs.Its.Remove("Google Chrome ID  /cwin:all");
+        Assert.True(pages.All(false, []).Pages[0] is { Browser: "Chrome", IsUnsure: true, IsShown: true });
+        programs.Its["Google Chrome ID  /cwin:all"] = new List<object?>();
+        programs.Its["Google Chrome mode/cwin:all"] = new List<object?>();
+        Assert.Equal("Chrome doesn't tell its page now", Why());
+
+        // No window is on the screen, and any of them can have been the last.
+        programs.Front = [];
+        Assert.Equal("It isn't known which browser you used last", Why());
+        var one = WithPages("Brave Browser");
+        one.Front = [];
+        Assert.Equal((1, ""), (new MacPages(one).All(false, []).Pages.Count, new MacPages(one).All(false, []).WhyNotLast));
+        Assert.Equal("", new MacPages(WithPages()).All(false, []).WhyNotLast);
+
+        programs.Consent["Google Chrome"] = MacConsent.Refused;
+        Assert.Contains("ask Chrome", pages.WhyNot(false, [], "chrome"), StringComparison.Ordinal);
+        Assert.StartsWith("Firefox doesn't tell", pages.WhyNot(false, [], "fire"), StringComparison.Ordinal);
+        Assert.Equal(("", ""), (pages.WhyNot(false, [], "brave"), pages.WhyNot(false, [], "opera")));
+    }
+
+    [Fact]
+    public void The_title_of_one_tab_never_goes_with_the_address_of_another()
+    {
+        var programs = new Programs("Google Chrome") { Its = { ["ID  /cwin:all"] = "1", ["mode/cwin:all"] = "normal", ["acTI/cwin:1"] = 1L } };
+        void Tabs(params string[] names) => (programs.Its["pnam/CrTb:all/cwin:1"], programs.Its["URL /CrTb:all/cwin:1"]) =
+            (names.Select(object? (n) => n).ToList(), names.Select(object? (n) => "https://example.org/" + n).ToList());
+        IReadOnlyList<Page> Read(string after, bool isOnce, params string[] then)
+        {
+            Tabs("cats", "dogs");
+            var isDone = false;
+            programs.After = what =>
+            {
+                if (what.StartsWith(after, StringComparison.Ordinal) && !(isDone && isOnce))
+                {
+                    Tabs(isDone ? ["cats", "dogs"] : then);
+                    isDone = !isDone || isOnce;
+                }
+            };
+            return new MacPages(programs).All(false, []).Pages;
+        }
+
+        // Moved, closed, opened, and gone to another page, after each of the questions. The second time it all fits.
+        foreach (var after in new[] { "URL ", "pnam", "acTI" })
+        {
+            foreach (var then in new string[][] { ["dogs", "cats"], ["dogs"], ["birds", "cats", "dogs"], ["birds", "dogs"] })
+            {
+                Assert.Equal(then.Select((n, i) => new Page(n, "https://example.org/" + n, "Chrome", 0, i == 0, false, false)), Read(after, true, then));
+            }
+        }
+
+        // It never stays the same, so nothing is known of it.
+        Assert.Equal([new("", "", "Chrome", 0, true, false, true) { IsUnsure = true }], Read("pnam", false, "dogs", "cats"));
+
+        // No answer to one of the questions is no reason to go by the others.
+        programs.After = null;
+        Tabs("cats");
+        programs.Its.Remove("acTI/cwin:1");
+        Assert.True(Assert.Single(new MacPages(programs).All(false, []).Pages).IsUnsure);
+        programs.Its["acTI/cwin:1"] = 1L;
+        programs.Its.Remove("pnam/CrTb:all/cwin:1");
+        Assert.True(Assert.Single(new MacPages(programs).All(false, []).Pages).IsUnsure);
     }
 
     [Fact]
@@ -314,7 +461,7 @@ public sealed class MacTests : IDisposable
                 Order("incognito", "normal");
             }
         };
-        Assert.Equal([new("", "", "Chrome", 0, true, false, true), new("cats", "https://example.org/cats", "Chrome", 1, true, false, false)], new MacPages(programs).All(takesSafari: false));
+        Assert.Equal([new("", "", "Chrome", 0, true, false, true), new("cats", "https://example.org/cats", "Chrome", 1, true, false, false)], new MacPages(programs).All(takesSafari: false, []).Pages);
 
         // It keeps happening, so only the browser is known.
         var isBehind = false;
@@ -326,7 +473,7 @@ public sealed class MacTests : IDisposable
                 Order(isBehind ? ["normal", "incognito"] : ["incognito", "normal"]);
             }
         };
-        Assert.Equal([new("", "", "Chrome", 0, true, false, true)], new MacPages(programs).All(takesSafari: false));
+        Assert.Equal([new("", "", "Chrome", 0, true, false, true) { IsUnsure = true }], new MacPages(programs).All(takesSafari: false, []).Pages);
 
         // Another window took the place of the first one. Both are of the same kind, but the numbers can't be trusted.
         programs.After = what =>
@@ -337,7 +484,7 @@ public sealed class MacTests : IDisposable
             }
         };
         Order("normal", "incognito");
-        Assert.Equal([new("", "", "Chrome", 0, true, false, true)], new MacPages(programs).All(takesSafari: false));
+        Assert.Equal([new("", "", "Chrome", 0, true, false, true) { IsUnsure = true }], new MacPages(programs).All(takesSafari: false, []).Pages);
     }
 
     // ---- The computer.
@@ -476,10 +623,13 @@ public sealed class MacTests : IDisposable
         var programs = new MacPrograms();
         var finder = Assert.Single(programs.Running(["Finder"]));
         Assert.Empty(programs.Running(["There is no such app"]));
-        Assert.Equal([finder], programs.InOrder([finder]));
+        Assert.All(programs.InFront([finder]), p => Assert.Equal(finder, p));
+        Assert.InRange(programs.StartedAt(finder)!.Value, DateTimeOffset.UnixEpoch.AddYears(50), DateTimeOffset.UtcNow);
+        Assert.InRange(programs.StartedAt(new(Environment.ProcessId, ""))!.Value, DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow);
+        Assert.Null(programs.StartedAt(new(-1, "")));
         Assert.True(programs.Heard([finder]).Count <= 1);
         using var news = new MacNews();
-        Assert.Null(news.Last("Music"));
+        Assert.Null(news.Last("Music", DateTimeOffset.UnixEpoch));
     }
 
     [Fact]

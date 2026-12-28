@@ -27,9 +27,10 @@ internal static class Browsers
 
     public static ExtensionSetting? Safari => null;
 
-    public static IReadOnlyList<Page> All(bool _) => WindowsPages.All(WindowsNames.Of);
+    /// <summary>Every browser tells here, so the page that was used last is always among them.</summary>
+    public static (IReadOnlyList<Page> Pages, string WhyNotLast) All(bool _, IReadOnlyCollection<string> ignored) => (WindowsPages.All(WindowsNames.Of), "");
 
-    public static Task AllowAsync(bool _) => Task.CompletedTask;
+    public static Task AllowAsync(bool _, IReadOnlyCollection<string> ignored) => Task.CompletedTask;
 
-    public static string WhyNot(bool _) => "";
+    public static string WhyNot(bool _, IReadOnlyCollection<string> ignored, string name) => "";
 }

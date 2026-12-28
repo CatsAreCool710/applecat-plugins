@@ -30,12 +30,12 @@ internal static class Browsers
     /// <summary>Safari doesn't tell which of its windows are private, so the user decides.</summary>
     public static ExtensionSetting? Safari { get; } = new("safari", "Include Safari (it doesn't tell which windows are private, so those could be told too)", "off") { Kind = ExtensionSettingKind.Switch };
 
-    public static IReadOnlyList<Page> All(bool takesSafari) => _mac?.All(takesSafari) ?? [];
+    /// <summary>What is open, and why the page that was used last isn't among that, or empty.</summary>
+    public static (IReadOnlyList<Page> Pages, string WhyNotLast) All(bool takesSafari, IReadOnlyCollection<string> ignored) => _mac?.All(takesSafari, ignored) ?? ([], "");
 
     /// <summary>Has macOS ask the user before the browsers can be asked, where it hasn't yet.</summary>
-    public static Task AllowAsync(bool takesSafari) => _mac is { } mac ? Task.Run(() => mac.AllowAsync(takesSafari)) : Task.CompletedTask;
+    public static Task AllowAsync(bool takesSafari, IReadOnlyCollection<string> ignored) => _mac is { } mac ? Task.Run(() => mac.AllowAsync(takesSafari, ignored)) : Task.CompletedTask;
 
-    /// <summary>Why nothing is known of a browser that is open, or empty.</summary>
-    public static string WhyNot(bool takesSafari) => _mac is not { } mac ? "" : mac.WhyNot(takesSafari) is { Length: > 0 } why ? why
-        : !takesSafari && mac.IsSafariOpen ? "Safari doesn't tell which of its windows are private, so it is left out. The settings of Browser extras can include it" : "";
+    /// <summary>Why nothing is known of a browser that is open, or empty. With a name, only of browsers of that name.</summary>
+    public static string WhyNot(bool takesSafari, IReadOnlyCollection<string> ignored, string name) => _mac?.WhyNot(takesSafari, ignored, name) ?? "";
 }

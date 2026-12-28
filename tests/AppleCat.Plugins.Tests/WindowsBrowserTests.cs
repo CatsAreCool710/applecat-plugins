@@ -95,7 +95,8 @@ public sealed class WindowsBrowserTests : IDisposable
             new("Song - YouTube", "", "Brave", 1, true, true, false),
             new("Mail", "", "Brave", 1, false, false, false),
         ];
-        var plugin = new BrowserExtrasPlugin { Ask = () => [.. pages] };
+        var whyNotLast = "";
+        var plugin = new BrowserExtrasPlugin { Ask = () => ([.. pages], whyNotLast) };
 
         // It runs in the place of a script here, so that it sees these and not the browsers that are really open.
         Assert.Null(t.App.Extensions.Save("standin", "") ?? t.App.Extensions.Load("standin", isPlugin: false));
@@ -112,6 +113,19 @@ public sealed class WindowsBrowserTests : IDisposable
         Assert.Contains("Open are Firefox, Brave", t.App.Announcer.Last, StringComparison.Ordinal);
         Assert.False(await Commands.TypedAsync(t.App, here, "/www safari"));
         Assert.Contains("safari isn't open. Open are Firefox, Brave", t.App.Announcer.Last, StringComparison.Ordinal);
+
+        // The browser that was used last tells nothing, so nothing of the others is taken for it. The one that the user names is told.
+        whyNotLast = "Chrome can't be asked now";
+        foreach (var text in new[] { "/www", "/www -me", "/www link" })
+        {
+            Assert.False(await Commands.TypedAsync(t.App, here, text));
+            Assert.Equal("Chrome can't be asked now. To tell the page of another browser, name it, such as /www firefox", t.App.Announcer.Last);
+        }
+
+        Assert.Equal("[]", Variables.Fill("[$www.title$www.link$www.site$www.browser]", t.Network));
+        Assert.True(await Commands.TypedAsync(t.App, here, "/www firefox title -me"));
+        Assert.EndsWith("Cats", t.App.Announcer.Last, StringComparison.Ordinal);
+        whyNotLast = "";
         Assert.True(await Commands.TypedAsync(t.App, here, "/pages all -me"));
         Assert.EndsWith("is reading Cats, Song - YouTube and Mail", t.App.Announcer.Last, StringComparison.Ordinal);
         Assert.True(await Commands.TypedAsync(t.App, here, "/set standin.pages_most 1"));

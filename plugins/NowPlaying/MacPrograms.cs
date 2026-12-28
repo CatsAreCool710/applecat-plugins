@@ -69,6 +69,17 @@ internal sealed partial class MacPrograms : IMacPrograms
         return length > 0 ? Encoding.UTF8.GetString(text, 0, length) : "";
     }
 
+    public DateTimeOffset? StartedAt(MacProgram program)
+    {
+        // What the system knows of a process, with the seconds and their millionths near the end. .NET counts from now
+        // instead, and leaves out the time that the Mac slept.
+        const int About = 3;
+        const int Seconds = 120;
+        var its = new byte[136];
+        return proc_pidinfo(program.Id, About, 0, its, its.Length) == its.Length && BinaryPrimitives.ReadInt64LittleEndian(its.AsSpan(Seconds)) is > 0 and var seconds
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds).AddMicroseconds(BinaryPrimitives.ReadInt64LittleEndian(its.AsSpan(Seconds + sizeof(long)))) : null;
+    }
+
     // ---- Apple events.
 
     public MacConsent ConsentOf(MacProgram program, bool asks)
@@ -246,13 +257,8 @@ internal sealed partial class MacPrograms : IMacPrograms
         return AudioObjectGetPropertyData(of, where, 0, 0, ref size, all) == 0 ? all[..(int)(size / sizeof(uint))] : [];
     }
 
-    public IReadOnlyList<MacProgram> InOrder(IReadOnlyList<MacProgram> of)
+    public IReadOnlyList<MacProgram> InFront(IReadOnlyList<MacProgram> of)
     {
-        if (of.Count < 2)
-        {
-            return of;
-        }
-
         // The windows from front to back. Their names would need a permission, but whose they are doesn't.
         const uint OnScreen = 1;
         const uint NotTheDesktop = 16;
@@ -261,9 +267,12 @@ internal sealed partial class MacPrograms : IMacPrograms
         if (windows != 0)
         {
             using var owner = new CoreText("kCGWindowOwnerPID");
+            using var layer = new CoreText("kCGWindowLayer");
             for (nint at = 0; at < CFArrayGetCount(windows); at++)
             {
-                if (CFDictionaryGetValue(CFArrayGetValueAtIndex(windows, at), owner.Its) is not 0 and var number && CFNumberGetValue(number, 3, out var id))
+                // A small video above all windows isn't in the usual layer, and doesn't tell what was used last.
+                var window = CFArrayGetValueAtIndex(windows, at);
+                if (Number(window, layer) == 0 && Number(window, owner) is { } id)
                 {
                     order.Add(id);
                 }
@@ -272,8 +281,10 @@ internal sealed partial class MacPrograms : IMacPrograms
             CFRelease(windows);
         }
 
-        return [.. of.OrderBy(p => order.IndexOf(p.Id) is >= 0 and var place ? place : int.MaxValue)];
+        return [.. order.Distinct().Select(id => of.FirstOrDefault(p => p.Id == id)).OfType<MacProgram>()];
     }
+
+    private static int? Number(nint window, CoreText name) => CFDictionaryGetValue(window, name.Its) is not 0 and var its && CFNumberGetValue(its, 3, out var number) ? number : null;
 
     /// <summary>A text for the system, given back when done.</summary>
     internal readonly struct CoreText(string text) : IDisposable
@@ -300,6 +311,9 @@ internal sealed partial class MacPrograms : IMacPrograms
 
     [LibraryImport("/usr/lib/libproc.dylib")]
     private static partial int proc_pidpath(int process, [Out] byte[] path, int size);
+
+    [LibraryImport("/usr/lib/libproc.dylib")]
+    private static partial int proc_pidinfo(int process, int what, ulong argument, [Out] byte[] its, int size);
 
     [LibraryImport(Services)]
     private static partial short AECreateDesc(uint kind, in int data, nint size, out Desc made);

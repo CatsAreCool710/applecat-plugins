@@ -44,8 +44,11 @@ internal interface IMacPrograms
     /// <summary>Those of these that make a sound now, which macOS tells without a permission.</summary>
     IReadOnlyList<MacProgram> Heard(IReadOnlyList<MacProgram> of);
 
-    /// <summary>These by their front window, the one used last first.</summary>
-    IReadOnlyList<MacProgram> InOrder(IReadOnlyList<MacProgram> of);
+    /// <summary>Those of these that have a window on the screen, the one used last first.</summary>
+    IReadOnlyList<MacProgram> InFront(IReadOnlyList<MacProgram> of);
+
+    /// <summary>When it was started, or null when that isn't known.</summary>
+    DateTimeOffset? StartedAt(MacProgram program);
 
     /// <summary>With <paramref name="asks"/>, macOS asks the user when it hasn't yet, and this waits for the answer.</summary>
     MacConsent ConsentOf(MacProgram program, bool asks);

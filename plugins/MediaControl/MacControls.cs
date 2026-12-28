@@ -33,7 +33,7 @@ internal sealed class MacControls : IDisposable
     public MacControls()
     {
         (_programs, _news) = (new MacPrograms(), new());
-        _players = new(_programs, _news.Last);
+        _players = new(_programs, p => _news.Last(p.Name, _programs.StartedAt(p)));
     }
 
     /// <summary>For tests, which have players of their own.</summary>

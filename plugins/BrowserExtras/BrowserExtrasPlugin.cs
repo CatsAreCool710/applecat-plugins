@@ -83,20 +83,25 @@ public sealed class BrowserExtrasPlugin : IPlugin
     private Func<string> _ignored = static () => "";
     private bool _isLate;
     private IReadOnlyList<Page> _last = [];
+
+    /// <summary>Why the page that the user had in front last isn't one of those, or empty.</summary>
+    private string _whyNotLast = "";
     private long _askedAt;
     private Conversation? _where;
 
     /// <summary>For tests, which have no browser.</summary>
-    internal Func<IReadOnlyList<Page>> Ask { get; set; }
+    internal Func<(IReadOnlyList<Page> Pages, string WhyNotLast)> Ask { get; set; }
 
     /// <summary>Only on a Mac, which has it.</summary>
     private Func<string> _safari = static () => "off";
 
     private bool TakesSafari => _safari() == "on";
 
+    private string[] Ignored => _ignored().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
     public BrowserExtrasPlugin()
     {
-        Ask = () => Browsers.All(TakesSafari);
+        Ask = () => Browsers.All(TakesSafari, Ignored);
         static Page PageOf(ListEntry row) => (Page)row.Tag!;
         static bool HasLink(ListEntry row) => PageOf(row).Address.Length > 0;
         _list = new ListContent("Open pages")
@@ -183,10 +188,14 @@ public sealed class BrowserExtrasPlugin : IPlugin
         var pages = await RefreshAsync();
         if (browser.Length > 0 && !pages.Any(p => IsIn(p, browser)))
         {
-            // Why another browser can't be read is no answer to this.
-            var usual = pages.Count == 0 ? "No browser has a page open" : $"{browser} isn't open. Open are {string.Join(", ", pages.Select(p => p.Browser).Distinct())}";
-            var why = _isLate ? Late : await NothingAsync(usual);
-            return Answer(c, _isLate || pages.Count == 0 || why.Contains(browser, StringComparison.OrdinalIgnoreCase) ? why : usual);
+            return Answer(c, _isLate ? Late : await NothingAsync(pages.Count == 0 ? "No browser has a page open" : $"{browser} isn't open. Open are {string.Join(", ", pages.Select(p => p.Browser).Distinct())}", browser));
+        }
+
+        if (browser.Length == 0 && !_isLate && _whyNotLast.Length > 0)
+        {
+            // The page of another browser isn't what the user had in front, so nothing is told of it unless they name it.
+            var other = pages.FirstOrDefault(p => p.IsShown && !p.IsPrivate)?.Browser;
+            return Answer(c, _whyNotLast + (other is null ? "" : $". To tell the page of another browser, name it, such as /www {other.ToLowerInvariant()}"));
         }
 
         var page = Shown(pages, browser);
@@ -235,7 +244,8 @@ public sealed class BrowserExtrasPlugin : IPlugin
     private IEnumerable<IGrouping<string, Page>> ByBrowser() => Pages().Where(p => !p.IsPrivate).GroupBy(p => p.Browser);
 
     /// <summary>Why nothing about a page can be told to others, or null. One without an address still has a title.</summary>
-    private static string? WhyNotAt(Page page) => page.IsPrivate ? "That page is in a private window, so it isn't told"
+    private static string? WhyNotAt(Page page) => page.IsUnsure ? $"The tabs of {page.Browser} changed while it was asked, so nothing is told. Try again"
+        : page.IsPrivate ? "That page is in a private window, so it isn't told"
         : page.Address.Length > 0 && PageAddresses.Clean(page.Address) is { Address: null, WhyNot: var why } ? "The page isn't told. " + why : null;
 
     /// <summary>Why a page can't be told to others, or null.</summary>
@@ -272,7 +282,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
     }
 
     /// <summary>Why nothing is known of the browsers, where the system tells.</summary>
-    private async Task<string> NothingAsync(string text) => await Task.Run(() => Browsers.WhyNot(TakesSafari)) is { Length: > 0 } why ? why : text;
+    private async Task<string> NothingAsync(string text, string browser = "") => await Task.Run(() => Browsers.WhyNot(TakesSafari, Ignored, browser)) is { Length: > 0 } why ? why : text;
 
     private static bool Answer(CommandCall c, string text)
     {
@@ -320,16 +330,16 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
     /// <summary>A tab as it is read: its title first, since that is what tells them apart.</summary>
     internal static string Row(Page page, bool hasWindows) =>
-        (page.Title.Length > 0 ? page.Title : "Untitled") + (page.IsHeard ? ", playing sound" : "") + (page.IsShown ? ", shown" : "") + (page.IsPrivate ? ", private" : "")
+        (page.Title.Length > 0 ? page.Title : "Untitled") + (page.IsHeard ? ", playing sound" : "") + (page.IsShown ? ", shown" : "") + (page.IsUnsure ? ", changing" : page.IsPrivate ? ", private" : "")
         + $", {page.Browser}{(hasWindows ? $" window {page.Window + 1}" : "")}" + (page.Address.Length > 0 ? $", {page.Address}" : "");
 
-    /// <summary>The page in the window that was used last, of any browser or of one.</summary>
-    private static Page? Shown(IReadOnlyList<Page> pages, string browser) => pages.FirstOrDefault(p => p.IsShown && IsIn(p, browser));
+    /// <summary>The page in the window that was used last, of any browser or of one. None when it is known that this window is of a browser that doesn't tell.</summary>
+    private Page? Shown(IReadOnlyList<Page> pages, string browser) => browser.Length == 0 && _whyNotLast.Length > 0 ? null : pages.FirstOrDefault(p => p.IsShown && IsIn(p, browser));
 
     /// <summary>Asks the browsers anew, and lets everything else go on meanwhile.</summary>
     private async Task<IReadOnlyList<Page>> RefreshAsync()
     {
-        await Browsers.AllowAsync(TakesSafari);
+        await Browsers.AllowAsync(TakesSafari, Ignored);
         var asking = Task.Run(Ask);
         try
         {
@@ -337,23 +347,24 @@ public sealed class BrowserExtrasPlugin : IPlugin
         }
         catch (TimeoutException)
         {
-            Keep([], isLate: true);
+            Keep(([], ""), isLate: true);
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             // The browser was closed just now.
-            Keep([], isLate: false);
+            Keep(([], ""), isLate: false);
         }
 
         return _last;
     }
 
-    private void Keep(IReadOnlyList<Page> pages, bool isLate)
+    private void Keep((IReadOnlyList<Page> Pages, string WhyNotLast) open, bool isLate)
     {
         lock (_asking)
         {
-            var ignored = _ignored().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            _last = [.. pages.Where(p => !ignored.Contains(p.Browser, StringComparer.OrdinalIgnoreCase))];
+            var ignored = Ignored;
+            _whyNotLast = open.WhyNotLast;
+            _last = [.. open.Pages.Where(p => !ignored.Contains(p.Browser, StringComparer.OrdinalIgnoreCase))];
             (_isLate, _askedAt) = (isLate, TimeProvider.System.GetTimestamp());
         }
     }
@@ -370,12 +381,12 @@ public sealed class BrowserExtrasPlugin : IPlugin
                 try
                 {
                     var isDone = asking.Wait(_patience);
-                    Keep(isDone ? asking.Result : [], isLate: !isDone);
+                    Keep(isDone ? asking.Result : ([], ""), isLate: !isDone);
                 }
                 catch (AggregateException)
                 {
                     // The browser was closed just now.
-                    Keep([], isLate: false);
+                    Keep(([], ""), isLate: false);
                 }
             }
 

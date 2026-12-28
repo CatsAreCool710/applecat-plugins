@@ -58,7 +58,9 @@ public sealed class MacControlTests
 
         public IReadOnlyList<MacProgram> Heard(IReadOnlyList<MacProgram> of) => [];
 
-        public IReadOnlyList<MacProgram> InOrder(IReadOnlyList<MacProgram> of) => of;
+        public IReadOnlyList<MacProgram> InFront(IReadOnlyList<MacProgram> of) => of;
+
+        public DateTimeOffset? StartedAt(MacProgram program) => null;
 
         public MacConsent ConsentOf(MacProgram program, bool asks) => Consent = asks && Consent == MacConsent.Unknown ? Answer : Consent;
 

@@ -23,6 +23,10 @@ using System.Xml.Linq;
 
 namespace NowPlaying;
 
+/// <summary>What a player announced last, with where it is by now.</summary>
+/// <param name="IsOver">It should have ended, so it isn't known whether it still plays.</param>
+internal sealed record Announced(Playing Its, bool IsOver = false);
+
 /// <summary>
 /// Music and Spotify announce to every program when a track begins, is paused or ends. That needs no
 /// permission. What played before this began to listen isn't known from it, though.
@@ -103,12 +107,37 @@ internal sealed partial class MacNews : IDisposable
         return null;
     }
 
-    /// <summary>What a program announced last, as far as it is by now. Null when it has said nothing.</summary>
-    public Playing? Last(string program) => _last.TryGetValue(program, out var last) ? Now(last.Its, DateTimeOffset.UtcNow - last.At) : null;
+    /// <summary>What a program announced last, or null when it has said nothing since it was started.</summary>
+    /// <param name="started">When that was. One that was closed and opened again doesn't go on with what it said before.</param>
+    public Announced? Last(string program, DateTimeOffset? started) => _last.TryGetValue(program, out var last) ? Now(last.Its, last.At, started, DateTimeOffset.UtcNow) : null;
 
-    /// <summary>Where it is after some time, when the player told where it was.</summary>
-    internal static Playing Now(Playing its, TimeSpan since) => !its.IsPlaying || its.Position == TimeSpan.Zero ? its
-        : its with { Position = its.Position + since is var at && its.Length > TimeSpan.Zero && at > its.Length ? its.Length : at };
+    /// <summary>The next track is announced a moment after the end of one.</summary>
+    private static readonly TimeSpan _moment = TimeSpan.FromSeconds(10);
+
+    /// <summary>As long as something is believed to play that doesn't tell how long it is.</summary>
+    private static readonly TimeSpan _long = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// What was announced at a time, as far as it holds by now. A player that is closed or breaks down
+    /// doesn't always say so, and then nothing more is heard of it.
+    /// </summary>
+    internal static Announced? Now(Playing its, DateTimeOffset at, DateTimeOffset? started, DateTimeOffset now)
+    {
+        if (started is null || started > at)
+        {
+            return null;
+        }
+
+        if (!its.IsPlaying)
+        {
+            return new(its);
+        }
+
+        var isLong = its.Length > TimeSpan.Zero;
+        var position = its.Position + (now - at);
+        return new(its.Position == TimeSpan.Zero ? its : its with { Position = isLong && position > its.Length ? its.Length : position },
+            IsOver: isLong ? position > its.Length + _moment : now - at > _long);
+    }
 
     /// <summary>Reads an announcement, which is a list of names and values.</summary>
     internal static Playing? Read(string program, string xml)

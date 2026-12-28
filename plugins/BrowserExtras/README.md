@@ -17,6 +17,8 @@ On Windows, browsers give the names of all their tabs, but only the link of the 
 
 - It works with Chrome, Brave, Edge, Vivaldi, Opera and Chromium, which give the link of every tab. They don't tell which one plays sound. Firefox takes no questions there.
 - When you first use one of the commands, macOS asks for each browser that is open whether AppleCat may control it. It has no smaller permission for asking about pages. If you say no, the commands tell you so, and you can change it in System Settings, Privacy & Security, Automation.
+- `/www` tells the page of the browser that you used last. When that one can't be read, since you said no, or since it is Firefox, or Safari without the setting below, nothing is told and you hear why. The same goes when no window of your browsers is on the screen. The page of another browser is only told when you name it, such as `/www brave`.
+- When a tab is moved or goes to another page while it is asked about, AppleCat asks again, and tells nothing when that goes on.
 - Of a private window, only that there is one is known. Nothing in it is asked for.
 - Safari doesn't tell which of its windows are private, so it is left out. **Include Safari** in the settings changes that, and then nothing keeps a page of a private window from being told. Have a look with `/www -me` first.
 
