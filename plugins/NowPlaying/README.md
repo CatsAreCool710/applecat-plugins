@@ -24,7 +24,7 @@ It knows Apple Music, Spotify, Apple TV, VLC and QuickTime Player, and what Chro
 - If you say no, `/np` tells you so. You can change it in System Settings, Privacy & Security, Automation.
 - Apple Music and Spotify also announce each new song to every program, so new songs of theirs are known without the permission. What played before AppleCat was opened isn't.
 - In macOS 26, Apple Music doesn't answer about songs that aren't in your library. AppleCat goes by what it announces then.
-- Browsers don't tell which tab makes the sound. AppleCat names a song or video when a browser is heard and only one of its tabs is one, on a site that it knows. With several, it says that it doesn't know which.
+- Browsers don't tell which tab makes the sound. AppleCat names a song or video when a browser is heard and only one of its tabs is one, on a site such as YouTube, Netflix or Twitch. With several, it says that it doesn't know which. It also does when that browser has a private window, or a tab of a site that goes on playing on all its pages, such as Spotify's.
 - Safari and Firefox aren't asked: Safari doesn't tell which of its windows are private, and Firefox takes no questions.
 
 `$np.site` is the site that a browser plays from, such as YouTube, YouTube Music, Netflix or Spotify. It is found by the names of the tabs, so it also works for one in the background. Only well-known sites for music and videos are named, and nothing in a private window is. `$np.playedon` is the site, or the app when there is none. A site that you installed as an app goes by its own name.

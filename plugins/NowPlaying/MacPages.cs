@@ -119,6 +119,22 @@ internal sealed partial class MacPages(IMacPrograms programs)
 
     private static readonly HashSet<string> _videos = new(StringComparer.Ordinal) { "YouTube", "YouTube TV", "Netflix", "Twitch", "Kick", "Vimeo", "Dailymotion", "Apple TV", "Disney+", "Hulu", "HBO Max", "Prime Video" };
 
+    /// <summary>What plays there goes on while the user looks at other pages of the site, so the address doesn't tell what it is.</summary>
+    private static readonly HashSet<string> _anywhere = new(StringComparer.Ordinal)
+    {
+        "YouTube Music", "Spotify", "SoundCloud", "Apple Music", "Apple Podcasts", "Amazon Music", "Yandex Music", "TIDAL", "Deezer", "Qobuz", "Pandora", "Mixcloud",
+        "Audiomack", "TuneIn", "iHeart", "Radio Garden", "SiriusXM", "Audible", "Pocket Casts", "Plex",
+    };
+
+    /// <summary>The address is that of one song, video or stream, and not of a page about them.</summary>
+    private static bool IsPiece(string address) => Pieces().IsMatch(WebAddresses.Clean(address));
+
+    [GeneratedRegex(@"^https?://(www\.)?(youtu\.be/[\w-]+$|music\.youtube\.com/watch\?v=|youtube\.com/(shorts|live)/[\w-]+|tv\.youtube\.com/watch/|netflix\.com/watch/\d|vimeo\.com/\d+"
+        + @"|dailymotion\.com/video/|twitch\.tv/(videos/\d+|(?!(directory|downloads|drops|friends|inventory|jobs|prime|search|settings|store|subscriptions|turbo|videos|wallet)$)\w+$)|kick\.com/[\w-]+/videos/\w"
+        + @"|hulu\.com/watch/|disneyplus\.com/([\w-]+/)?(play|video)/|(play\.)?(hbo)?max\.com/(video/)?watch/|crunchyroll\.com/([\w-]+/)?watch/|nebula\.tv/videos/|rumble\.com/v[\w-]+\.html"
+        + @"|odysee\.com/@[^/]+/[^/]+|bilibili\.com/video/|nicovideo\.jp/watch/|ted\.com/talks/\w|tiktok\.com/@[^/]+/video/\d|[\w-]+\.bandcamp\.com/track/)")]
+    private static partial Regex Pieces();
+
     /// <summary>The browsers that make a sound now.</summary>
     private IReadOnlyList<MacProgram> HeardNow => programs.Heard(Open(takesSafari: false));
 
@@ -133,13 +149,15 @@ internal sealed partial class MacPages(IMacPrograms programs)
 
     /// <summary>
     /// What the browsers play. They don't tell which tab makes the sound, so it is only known when
-    /// a browser is heard and just one of its tabs is a song or video on a known site.
+    /// a browser is heard and just one of its tabs is a song or video on a known site. It isn't when
+    /// there is a private window, or a site that goes on playing on all its pages, which can be it too.
     /// </summary>
     public IReadOnlyList<Playing> Playing() => [.. HeardNow.Select(b => Choose(Of([b]))).OfType<Playing>()];
 
     internal static Playing? Choose(IReadOnlyList<Page> pages)
     {
-        if (pages.Where(p => !p.IsPrivate && p.Title.Length > 0 && WebSites.OfAddress(p.Address).Length > 0 && WebAddresses.Clean(p.Address).Length > 0).Take(2).ToList() is not [var page])
+        if (pages.Any(p => p.IsPrivate) || pages.Where(p => p.Title.Length > 0 && IsPiece(p.Address)).Take(2).ToList() is not [var page]
+            || pages.Any(p => p != page && _anywhere.Contains(WebSites.OfAddress(p.Address))))
         {
             return null;
         }

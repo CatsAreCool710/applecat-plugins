@@ -27,7 +27,31 @@ internal sealed class Remembered(Func<string, string[], string> run)
 {
     private static readonly TimeSpan _patience = TimeSpan.FromMilliseconds(700);
     private static readonly TimeSpan _fresh = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan _pause = TimeSpan.FromSeconds(5);
     private readonly ConcurrentDictionary<string, Answer> _answers = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Asks for something that never changes, until it is known. Nothing can mean that a command wasn't
+    /// done yet, so that is asked again, but not each time: it can also be all there is.
+    /// </summary>
+    internal static Func<string> Once(Func<string> read, TimeProvider? time = null)
+    {
+        var (known, askedAt, isAsked, one) = ("", 0L, false, new Lock());
+        time ??= TimeProvider.System;
+        return () =>
+        {
+            lock (one)
+            {
+                if (known.Length == 0 && (!isAsked || time.GetElapsedTime(askedAt) >= _pause))
+                {
+                    known = read();
+                    (askedAt, isAsked) = (time.GetTimestamp(), true);
+                }
+
+                return known;
+            }
+        };
+    }
 
     private sealed class Answer
     {
@@ -45,7 +69,7 @@ internal sealed class Remembered(Func<string, string[], string> run)
         {
             if (answer.Asking is { IsCompleted: true } done)
             {
-                (answer.Text, answer.Asking) = (done.IsCompletedSuccessfully ? done.Result : answer.Text ?? "", null);
+                (answer.Text, answer.Asking) = (done is { IsCompletedSuccessfully: true, Result.Length: > 0 } ? done.Result : answer.Text ?? "", null);
             }
 
             if (answer.Asking is null && (answer.Text is null || TimeProvider.System.GetElapsedTime(answer.AskedAt) > _fresh))

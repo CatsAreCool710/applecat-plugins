@@ -1,10 +1,13 @@
 # Changes in SystemInfo
 
-## 1.8.0
+## 1.9.0
 
 - Works on the Mac: the system, model, processor, graphics, screens, memory, drives, sound, battery, theme and packages of Homebrew. macOS tells all of it without a permission
 - Knows VoiceOver as a screen reader
 - The time since restart counts the time that a Mac was asleep
+
+## 1.8.0
+
 - How busy the computer is can be in the status bar, in a format of your own. Turn it on under Status bar in the Extras menu, or with /set SystemInfo.statusbar on
 - With -me, the answer is a line in the message list too, and no longer only spoken
 

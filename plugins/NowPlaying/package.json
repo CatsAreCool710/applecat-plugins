@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "NowPlaying",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "about": "Adds /np, which tells others what is playing in Spotify, Brave, VLC or nearly any other player or browser. It can announce each new track by itself. Its variables, such as $np.track, work in aliases, messages and scripts.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
@@ -13,11 +13,16 @@
   ],
   "changes": [
     {
-      "version": "1.7.0",
+      "version": "1.8.0",
       "what": [
         "Works on the Mac: it asks Apple Music, Spotify, Apple TV, VLC and QuickTime Player, and macOS asks you once for each of them whether AppleCat may. That only happens when you use /np",
         "New songs of Apple Music and Spotify are known without that permission",
-        "On the Mac it knows what Chrome, Brave, Edge and their relatives play when only one of their tabs has a song or video",
+        "On the Mac it knows what Chrome, Brave, Edge and their relatives play when only one of their tabs has a song or video, on sites such as YouTube, Netflix and Twitch. With a private window open, it tells nothing"
+      ]
+    },
+    {
+      "version": "1.7.0",
+      "what": [
         "What is playing can be in the status bar, in a format of your own. Turn it on under Status bar in the Extras menu, or with /set NowPlaying.statusbar on",
         "With -me, the answer is a line in the message list too, and no longer only spoken"
       ]

@@ -203,7 +203,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     {
         // What never changes while the computer is on is asked once, and only when it is wanted.
         var c = _computer;
-        static Func<string> Once(Func<string> read) => new Lazy<string>(read) is var value ? () => value.Value : read;
+        static Func<string> Once(Func<string> read) => Remembered.Once(read);
         static string Number(int number) => number > 0 ? number.ToString(CultureInfo.InvariantCulture) : "";
         static string Percent(long part, long all) => all > 0 ? $"{part * 100 / all}%" : "";
         IEnumerable<string> Whole() => c.Places().Where(p => !c.IsWithinAnother(p));

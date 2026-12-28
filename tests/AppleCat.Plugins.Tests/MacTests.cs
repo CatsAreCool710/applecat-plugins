@@ -198,6 +198,32 @@ public sealed class MacTests : IDisposable
         Assert.Null(MacNews.Read("Music", "<plist><dict><key>Name</key></dict></plist>"));
     }
 
+    [Fact]
+    public void What_a_slow_command_did_not_tell_yet_is_asked_again()
+    {
+        var time = new SlowClock();
+        var (answers, count) = (new Queue<string>(["", "Apple M4", "another"]), 0);
+        var model = SystemInfo.Remembered.Once(() =>
+        {
+            count++;
+            return answers.Dequeue();
+        }, time);
+        Assert.Equal(("", "", 1), (model(), model(), count));
+        time.Now += TimeSpan.FromSeconds(6);
+        Assert.Equal(("Apple M4", "Apple M4"), (model(), model()));
+        time.Now += TimeSpan.FromHours(1);
+        Assert.Equal(("Apple M4", 2), (model(), count));
+    }
+
+    private sealed class SlowClock : TimeProvider
+    {
+        public TimeSpan Now { get; set; }
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Now.Ticks;
+    }
+
     // ---- Browsers.
 
     [Fact]
@@ -241,6 +267,18 @@ public sealed class MacTests : IDisposable
         Assert.Equal(new("Cats at night", "Brave") { Site = "YouTube", Address = "https://youtu.be/abc", Type = "video" }, MacPages.Choose([home, video, Tab("News", "https://example.org/news")]));
         Assert.Null(MacPages.Choose([video, Tab("Dogs - YouTube", "https://www.youtube.com/watch?v=def")]));
         Assert.Null(MacPages.Choose([video with { IsPrivate = true }, home]));
+
+        // It can be what is heard, and nobody may know that it is there.
+        Assert.Null(MacPages.Choose([video, Tab("", "", isPrivate: true)]));
+
+        // Pages about songs and videos play nothing.
+        Assert.All(["https://www.youtube.com/@cats", "https://studio.youtube.com/video/abc/edit", "https://www.netflix.com/browse", "https://www.twitch.tv/directory", "https://www.reddit.com/r/cats", "https://www.bbc.co.uk/news",
+            "https://vimeo.com/features", "https://ann.bandcamp.com/album/cats"], address => Assert.Null(MacPages.Choose([Tab("Cats", address)])));
+        Assert.All(["https://www.netflix.com/watch/80100172", "https://www.twitch.tv/ann", "https://vimeo.com/12345", "https://ann.bandcamp.com/track/cats", "https://music.youtube.com/watch?v=abc", "https://www.youtube.com/shorts/abc"],
+            address => Assert.NotNull(MacPages.Choose([Tab("Cats", address), home])));
+
+        // This one goes on playing whatever page of it is shown.
+        Assert.Null(MacPages.Choose([video, Tab("Ann's songs", "https://open.spotify.com/playlist/abc")]));
 
         var programs = new Programs("Brave Browser")
         {
