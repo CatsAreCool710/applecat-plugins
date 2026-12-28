@@ -231,14 +231,17 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
                 return wanted is { } shuffles ? await TellAsync(player, new(Deed.Shuffle) { IsOn = shuffles }, shuffles ? "Shuffle on" : "Shuffle off").ConfigureAwait(false)
                     : new(false, "Shuffle is on or off");
             case "repeat":
+                var ways = player.Repeats;
+                var now = its.Repeat switch { "repeat all" => "all", "repeat track" => "track", _ => "off" };
                 var repeat = rest.ToLowerInvariant() switch
                 {
-                    "" => its.Repeat switch { "" => "all", "repeat all" => "track", _ => "off" },
+                    "" => ways[(ways.ToList().IndexOf(now) + 1) % ways.Count],
                     "one" => "track",
-                    "on" => "all",
+                    "on" => ways[1],
                     var it => it,
                 };
-                return repeat is "off" or "track" or "all" ? await TellAsync(player, new(Deed.Repeat) { Repeat = repeat }, "Repeat " + repeat).ConfigureAwait(false)
+                return repeat is "track" or "all" && player.Can(Deed.Repeat) && !ways.Contains(repeat) ? new(false, $"{its.Player} only has repeat {string.Join(" and ", ways)}")
+                    : repeat is "off" or "track" or "all" ? await TellAsync(player, new(Deed.Repeat) { Repeat = repeat }, "Repeat " + repeat).ConfigureAwait(false)
                     : new(false, "Repeat is off, track or all");
             case "speed":
                 var speed = rest.Equals("normal", StringComparison.OrdinalIgnoreCase) ? 1

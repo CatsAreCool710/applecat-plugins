@@ -63,6 +63,11 @@ internal interface IPlayer
     /// <summary>Whether it lets other programs do this now.</summary>
     bool Can(Deed deed);
 
+    /// <summary>The ways to repeat that it has, in the order that they follow each other: off, all and track, or fewer.</summary>
+    IReadOnlyList<string> Repeats => AllRepeats;
+
+    static readonly IReadOnlyList<string> AllRepeats = ["off", "all", "track"];
+
     /// <summary>Does it. False when the player refused.</summary>
     Task<bool> DoAsync(Order order);
 }

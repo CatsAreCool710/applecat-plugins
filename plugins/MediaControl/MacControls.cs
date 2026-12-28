@@ -79,6 +79,9 @@ internal sealed class MacControls : IDisposable
             _ => true,
         };
 
+        /// <summary>Spotify lets others repeat all or nothing. QuickTime Player has one video at a time.</summary>
+        public IReadOnlyList<string> Repeats => Name switch { "Spotify" => ["off", "all"], "QuickTime Player" => ["off", "track"], _ => IPlayer.AllRepeats };
+
         public Task<bool> DoAsync(Order order) => Task.Run(() => Name switch
         {
             "Spotify" => Spotify(order),
@@ -134,8 +137,7 @@ internal sealed class MacControls : IDisposable
                 case Deed.Shuffle:
                     return Change("pShu", order.IsOn);
                 case Deed.Repeat:
-                    // It lets others repeat all or nothing.
-                    return order.Repeat != "track" && Change("pRep", order.Repeat == "all");
+                    return Change("pRep", order.Repeat == "all");
                 default:
                     return false;
             }

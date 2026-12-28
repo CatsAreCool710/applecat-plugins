@@ -102,7 +102,7 @@ public sealed class MacControlTests
         Assert.Equal(["hookPaus", "hookNext", "hookStop", "pPos 90", "pVol 50", "pMut True", "pShE True", "pRpt kRp1", "hookPaus"], music.Told);
 
         var spotify = new Programs("Spotify");
-        Assert.Equal(["Next track", "Previous track", "Spotify can't be stopped from here", "Muted", "Repeat all", "Spotify didn't do that"], await Run(spotify, "next", "prev", "stop", "mute", "repeat all", "repeat track"));
+        Assert.Equal(["Next track", "Previous track", "Spotify can't be stopped from here", "Muted", "Repeat all", "Spotify only has repeat off and all"], await Run(spotify, "next", "prev", "stop", "mute", "repeat all", "repeat track"));
         Assert.Equal(["spfyNext", "spfyPrev", "pVol 0", "pRep True"], spotify.Told);
 
         var vlc = new Programs("VLC");
@@ -112,6 +112,29 @@ public sealed class MacControlTests
         var film = new Programs("QuickTime Player");
         Assert.Equal(["Paused", "0:30 of 1:00", "Volume 50%", "Speed 1.5", "QuickTime Player has no next track, or doesn't let other programs go there"], await Run(film, "pause", "seek 50%", "volume 50", "speed 1.5", "next"));
         Assert.Equal(["MVWRpaus docu:1", "time/docu:1 30", "volu/docu:1 0.5", "rate/docu:1 1.5"], film.Told);
+    }
+
+    [Fact]
+    public async Task Repeat_goes_only_through_what_a_player_has()
+    {
+        async Task Goes(string player, string what, (object Value, string Answer)[] steps)
+        {
+            var programs = new Programs(player);
+            foreach (var (value, answer) in steps)
+            {
+                programs.Its[what] = value;
+                Assert.Equal([answer], await Run(programs, "repeat"));
+            }
+        }
+
+        await Goes("Spotify", "pRep", [(false, "Repeat all"), (true, "Repeat off"), (false, "Repeat all")]);
+        await Goes("QuickTime Player", "loop/docu:1", [(false, "Repeat track"), (true, "Repeat off"), (false, "Repeat track")]);
+        await Goes("Music", "pRpt", [(new MacCode("kRpO"), "Repeat all"), (new MacCode("kAll"), "Repeat track"), (new MacCode("kRp1"), "Repeat off")]);
+
+        var film = new Programs("QuickTime Player");
+        Assert.Equal(["Repeat track", "QuickTime Player only has repeat off and track", "Repeat off", "Repeat is off, track or all"], await Run(film, "repeat on", "repeat all", "repeat off", "repeat twice"));
+        Assert.Equal(["loop/docu:1 True", "loop/docu:1 False"], film.Told);
+        Assert.Equal(["VLC doesn't let other programs change repeat"], await Run(new Programs("VLC"), "repeat track"));
     }
 
     [Fact]

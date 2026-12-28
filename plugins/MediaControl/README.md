@@ -16,9 +16,9 @@ A player decides what other programs can do with it, and you are told when it do
 
 On the Mac it controls Apple Music, Spotify, Apple TV, VLC and QuickTime Player. When you first use `/media`, macOS asks for each of them that is open whether AppleCat may control it. If you say no, `/media` tells you so, and you can change it in System Settings, Privacy & Security, Automation. What they can't do from outside:
 
-- Spotify: stop, and repeat of one track.
+- Spotify: stop, and repeat of one track. `/media repeat` goes between off and all there.
 - Apple TV and VLC: shuffle, repeat and speed.
-- QuickTime Player: next, previous and shuffle. It has one video at a time.
+- QuickTime Player: next, previous and shuffle. It has one video at a time, so repeat is off or track.
 - Browsers can't be controlled.
 
 ## Settings
