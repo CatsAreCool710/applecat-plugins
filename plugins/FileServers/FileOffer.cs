@@ -32,6 +32,9 @@ internal sealed record FileOffer(string Bot, int Number, string Name, string Siz
     /// <summary>The user asked for a number, so only the bot knows what it is called.</summary>
     public bool IsUnnamed { get; init; }
 
+    /// <summary>Where the bot offered it, or its list was asked for.</summary>
+    public string? Channel { get; init; }
+
     public string Key => Number > 0 ? $"{Bot}#{Number}" : $"{Bot}!{Name}";
 
     public string Text => $"{Name}{(Size.Length > 0 ? ", " + Size : "")}, {Bot}{(Number > 0 ? " #" + Number.ToString(CultureInfo.InvariantCulture) : "")}";
@@ -91,7 +94,10 @@ internal static partial class FileOffers
             }
 
             text.Position = 0;
-            using var reader = new StreamReader(text, Encoding.UTF8);
+
+            // Older lists aren't in UTF-8.
+            var isUtf8 = System.Text.Unicode.Utf8.IsValid(text.GetBuffer().AsSpan(0, (int)text.Length));
+            using var reader = new StreamReader(text, isUtf8 ? Encoding.UTF8 : CodePagesEncodingProvider.Instance.GetEncoding(1252)!);
             while (await reader.ReadLineAsync(cancellation) is { } line)
             {
                 if (Read(line, sender, isFromList: true) is { } offer)

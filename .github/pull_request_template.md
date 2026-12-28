@@ -10,7 +10,8 @@
 
 - [ ] This changes one plugin only.
 - [ ] Its `package.json` has a version that went up, what is new in it, the author and the license, and there is a test.
-- [ ] The list in `README.md` and `CHANGELOG.md` have a line about it.
+- [ ] Its folder has a `README.md` with every command, setting and variable, and a `CHANGELOG.md` with this version.
+- [ ] The `README.md` and `CHANGELOG.md` of the repository have a line about it.
 - [ ] I wrote it, or may pass it on, and its license is a free one.
 - [ ] It says nothing to others unless the user asks.
 - [ ] I ran `scripts/check.sh`, or am leaving that to the pull request.

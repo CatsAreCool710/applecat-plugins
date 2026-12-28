@@ -44,7 +44,8 @@ internal static class Players
 
     private static Playing WithVolume(Playing its, Dictionary<string, (int Volume, bool IsMuted)> volumes, out bool isMuted)
     {
-        var isKnown = volumes.TryGetValue(its.Player, out var volume);
+        // The sound of a site that is installed as an app belongs to its browser.
+        var isKnown = volumes.TryGetValue(its.Player, out var volume) || volumes.TryGetValue(its.Browser, out volume);
         isMuted = isKnown && volume.IsMuted;
         return its with { Volume = isKnown ? volume.Volume : null };
     }
@@ -80,6 +81,7 @@ internal static class Players
         var position = time.Position - time.StartTime + (isPlaying && time.LastUpdatedTime.Year > 2000 ? (DateTimeOffset.Now - time.LastUpdatedTime) * speed : TimeSpan.Zero);
         var its = WithVolume(new(Clean(media.Title), session.SourceAppUserModelId is { } id && WindowsHosts.IsPart(id) ? WindowsHosts.Playing() : WindowsApps.NameOf(session.SourceAppUserModelId ?? "") is { Length: > 0 } known ? known : WindowsNames.Of(session.SourceAppUserModelId ?? ""))
         {
+            Browser = WindowsApps.BrowserOf(session.SourceAppUserModelId ?? ""),
             Artist = Clean(media.Artist) is { Length: > 0 } artist ? artist : Clean(media.AlbumArtist),
             IsPlaying = isPlaying,
             Speed = speed > 0 ? speed : 1,

@@ -74,6 +74,12 @@ internal sealed class NewLines(string folder)
                 restarted(file.FullName);
             }
 
+            // Nothing is new in most of them.
+            if (stream.Length == from)
+            {
+                return;
+            }
+
             _read[file.FullName] = from + Read(stream, from, line => reader(file.FullName, line));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

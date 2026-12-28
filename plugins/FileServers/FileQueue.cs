@@ -44,6 +44,12 @@ internal sealed class Wanted(ChatNetwork network, FileOffer offer, int number)
 
     public DateTimeOffset Since { get; set; }
 
+    /// <summary>The bot said something since, such as that it has a queue.</summary>
+    public bool IsAnswered { get; set; }
+
+    /// <summary>It didn't, so it was asked once more.</summary>
+    public bool IsAskedAgain { get; set; }
+
     public string Problem { get; set; } = "";
 
     public FileTransfer? Transfer { get; set; }
@@ -79,6 +85,9 @@ internal sealed class FileQueue(TimeProvider clock, Func<Wanted, string?> ask)
     /// <summary>How long a bot may take until it sends something. Many have a queue of their own.</summary>
     public TimeSpan Patience { get; set; } = TimeSpan.FromHours(1);
 
+    /// <summary>How long it may say nothing at all. The request can have got lost, or the bot not know of the file any more.</summary>
+    public static readonly TimeSpan Silence = TimeSpan.FromMinutes(2);
+
     public event Action? Changed;
 
     /// <summary>Wants a file. False when it is wanted already.</summary>
@@ -98,9 +107,24 @@ internal sealed class FileQueue(TimeProvider clock, Func<Wanted, string?> ask)
     public void Go()
     {
         var now = clock.GetUtcNow();
-        foreach (var late in _all.Where(w => w.State == WantedState.Asked && now - w.Since >= Patience))
+        foreach (var one in _all.Where(w => w.State == WantedState.Asked && w.Transfer is null))
         {
-            (late.State, late.Problem) = (WantedState.Failed, "no answer");
+            if (!one.Network.IsConnected)
+            {
+                // The bot forgets whoever goes.
+                (one.State, one.IsAnswered) = (WantedState.Waiting, false);
+            }
+            else if (now - one.Since >= (one.IsAnswered || Patience < Silence ? Patience : Silence))
+            {
+                if (one.IsAnswered || one.IsAskedAgain)
+                {
+                    (one.State, one.Problem) = (WantedState.Failed, one.IsAnswered ? "it never came" : "no answer");
+                }
+                else
+                {
+                    (one.State, one.IsAskedAgain) = (WantedState.Waiting, true);
+                }
+            }
         }
 
         foreach (var next in _all.Where(w => w.State == WantedState.Waiting && w.Network.IsConnected).ToList())
@@ -131,6 +155,15 @@ internal sealed class FileQueue(TimeProvider clock, Func<Wanted, string?> ask)
         ?? _all.Find(w => w.State == WantedState.Asked && IsFrom(w, transfer.Network, transfer.Nick) && FileOffers.IsSame(w.Offer.Name, transfer.Name))
         ?? _all.Find(w => w.State == WantedState.Asked && w.Offer.IsUnnamed && IsFrom(w, transfer.Network, transfer.Nick));
 
+    /// <summary>A bot said something to the user.</summary>
+    public void Heard(ChatNetwork network, string bot)
+    {
+        foreach (var one in _all.Where(w => w.State == WantedState.Asked && IsFrom(w, network, bot)))
+        {
+            one.IsAnswered = true;
+        }
+    }
+
     /// <summary>Takes over how far a transfer is.</summary>
     public void Follow(Wanted wanted, FileTransfer transfer)
     {
@@ -148,6 +181,7 @@ internal sealed class FileQueue(TimeProvider clock, Func<Wanted, string?> ask)
     public void Again(Wanted wanted)
     {
         (wanted.State, wanted.Problem, wanted.Transfer) = (WantedState.Waiting, "", null);
+        (wanted.IsAnswered, wanted.IsAskedAgain) = (false, false);
         _all.Remove(wanted);
         _all.Add(wanted);
         Go();

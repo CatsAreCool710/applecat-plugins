@@ -34,8 +34,8 @@ public sealed class FileServersPlugin : IPlugin
 
     private readonly Dictionary<ChatNetwork, OrderedDictionary<string, FileOffer>> _offers = [];
 
-    /// <summary>The bots that were asked for their list.</summary>
-    private readonly HashSet<(ChatNetwork Network, string Bot)> _lists = [];
+    /// <summary>The bots that were asked for their list, with where, when, and the list on its way.</summary>
+    private readonly Dictionary<(ChatNetwork Network, string Bot), (string? Channel, DateTimeOffset Since, FileTransfer? Transfer)> _lists = [];
     private readonly ExtensionSetting _quiet = new("quiet", "Don't read out what bots offer here", "off") { Kind = ExtensionSettingKind.Switch };
     private readonly ListContent _found;
     private readonly ListContent _wanted;
@@ -114,6 +114,12 @@ public sealed class FileServersPlugin : IPlugin
                 _queue.Go();
             }
 
+            var now = applecat.App.Clock.GetUtcNow();
+            foreach (var late in _lists.Where(l => l.Value.Transfer is null && (!l.Key.Network.IsConnected || now - l.Value.Since >= _queue.Patience)).Select(l => l.Key).ToList())
+            {
+                _lists.Remove(late);
+            }
+
             if (_isStale && _found.IsOpen)
             {
                 Fill();
@@ -122,9 +128,18 @@ public sealed class FileServersPlugin : IPlugin
 
         applecat.OnEvent<MessageEvent>((network, e) =>
         {
-            if (!e.IsOwn && e.RelayedBy is null && FileOffers.Read(e.Text, e.Sender.Name, isFromList: IsPrivate(network, e)) is { } offer)
+            if (!e.IsOwn && e.RelayedBy is null)
             {
-                Keep(network, [offer]);
+                var isPrivate = IsPrivate(network, e);
+                if (isPrivate)
+                {
+                    _queue.Heard(network, e.Sender.Name);
+                }
+
+                if (FileOffers.Read(e.Text, e.Sender.Name, isFromList: isPrivate) is { } offer)
+                {
+                    Keep(network, [offer with { Channel = isPrivate ? _lists.GetValueOrDefault((network, e.Sender.Name.ToUpperInvariant())).Channel : e.Conversation }]);
+                }
             }
 
             return e;
@@ -133,7 +148,7 @@ public sealed class FileServersPlugin : IPlugin
             && FileOffers.Read(line.PlainText, line.Sender, isFromList: false) is not null ? Treatment.NotSpoken | Treatment.NoSound | Treatment.NotCounted : Treatment.Usual);
         applecat.OnFile(Come);
         applecat.AddCommand(
-            "packs", "[WORDS], [get BOT NUMBERS], [list BOT], [read FILE], [wanted], [stop], [quiet] or [settings]",
+            "packs", "[WORDS], [get BOT NUMBERS], [list BOT], [read FILE [from BOT]], [wanted], [stop], [quiet] or [settings]",
             "Searches the files that bots offer, and gets them one after another", c => RunAsync(c),
             (where, words) => words.Count == 1 ? ["get", "list", "read", "wanted", "stop", "quiet", "settings"]
                 : words.Count == 2 && words[1].ToUpperInvariant() is "GET" or "LIST" ? Bots(where.Network) : null);
@@ -158,10 +173,12 @@ public sealed class FileServersPlugin : IPlugin
         foreach (var offer in offers)
         {
             known[offer.Key] = offer;
-            while (known.Count > MostOffers)
-            {
-                known.RemoveAt(0);
-            }
+        }
+
+        if (known.Count > MostOffers)
+        {
+            // The oldest go, many at once, since it takes long.
+            _offers[network] = new(known.Skip(known.Count - (MostOffers * 9 / 10)), StringComparer.OrdinalIgnoreCase);
         }
 
         _isStale = true;
@@ -212,19 +229,26 @@ public sealed class FileServersPlugin : IPlugin
             return null;
         }
 
-        if (ChannelWith(wanted.Network, offer.Bot) is not { } channel)
+        if (ChannelWith(wanted.Network, offer.Bot, offer.Channel, out var problem) is not { } channel)
         {
-            return $"{offer.Bot} isn't in any of your channels";
+            return problem;
         }
 
         _ = wanted.Network.SayAsync(channel, offer.Request);
         return null;
     }
 
-    private static Conversation? ChannelWith(ChatNetwork network, string bot) =>
-        network.Conversations.FirstOrDefault(c => c is { Kind: ConversationKind.Channel, IsIn: true } && c.FindPerson(bot) is not null);
+    /// <summary>The channel to ask a bot in: where it offered the file, or the only one that it is in. Everyone there reads the request.</summary>
+    private static Conversation? ChannelWith(ChatNetwork network, string bot, string? wanted, out string problem)
+    {
+        var all = network.Conversations.Where(c => c is { Kind: ConversationKind.Channel, IsIn: true } && c.FindPerson(bot) is not null).ToList();
+        var found = all.Find(c => network.Names.Equals(c.Name, wanted)) ?? (all.Count == 1 ? all[0] : null);
+        problem = found is not null ? "" : all.Count == 0 ? $"{bot} isn't in any of your channels"
+            : $"{bot} is in several of your channels. Open the one to ask in, and use /packs list {bot}";
+        return found;
+    }
 
-    private void Stop(IEnumerable<Wanted> which)
+    private void Stop(IEnumerable<Wanted> which, int lists = 0)
     {
         var all = which.ToList();
         foreach (var one in all)
@@ -241,7 +265,9 @@ public sealed class FileServersPlugin : IPlugin
         }
 
         _queue.Remove(all.Contains);
-        Say(all.Count == 1 ? $"Stopped {all[0].Offer.Name}" : $"Stopped {all.Count} files");
+        var files = all.Count == 1 ? all[0].Offer.Name : $"{all.Count} files";
+        Say(lists == 0 ? all.Count == 0 ? "No files are wanted" : "Stopped " + files
+            : "Stopped " + (all.Count > 0 ? files + " and " : "") + (lists == 1 ? "a list" : $"{lists} lists"));
     }
 
     /// <summary>A file is offered or gets on. Only what the user asked for is taken, from the bot that was asked.</summary>
@@ -254,7 +280,8 @@ public sealed class FileServersPlugin : IPlugin
 
         if (_queue.Find(transfer) is { } wanted)
         {
-            if (transfer.State == TransferState.Offered && _accepts() == "on")
+            // Without a name, there is no telling whether it is the right one, so the user is asked.
+            if (transfer.State == TransferState.Offered && _accepts() == "on" && FileOffers.IsSame(wanted.Offer.Name, transfer.Name))
             {
                 wanted.Transfer = transfer;
                 _ = _applecat.App.Files.AcceptAsync(transfer);
@@ -266,19 +293,23 @@ public sealed class FileServersPlugin : IPlugin
         }
 
         var bot = (transfer.Network, transfer.Nick.ToUpperInvariant());
-        if (!_lists.Contains(bot) || !IsList(transfer.Name))
+        if (!_lists.TryGetValue(bot, out var list) || !IsList(transfer.Name) || (list.Transfer is not null && list.Transfer != transfer))
         {
             return;
         }
 
+        _lists[bot] = list with { Transfer = transfer };
         if (transfer.State == TransferState.Offered && transfer.Size <= MostList && _accepts() == "on")
         {
             _ = _applecat.App.Files.AcceptAsync(transfer);
         }
-        else if (transfer.State == TransferState.Done)
+        else if (transfer.IsOver)
         {
             _lists.Remove(bot);
-            _ = ReadAsync(transfer.Network, transfer.Path, transfer.Nick);
+            if (transfer.State == TransferState.Done)
+            {
+                _ = ReadAsync(transfer.Network, transfer.Path, transfer.Nick, list.Channel);
+            }
         }
     }
 
@@ -289,32 +320,41 @@ public sealed class FileServersPlugin : IPlugin
     private bool AskList(ChatNetwork network, string bot)
     {
         // One with numbered packs is asked by itself, and others by their trigger in the channel.
+        string? where = null;
         var hasPacks = _offers.TryGetValue(network, out var known) && known.Values.Any(o => o.Number > 0 && network.Names.Equals(o.Bot, bot));
         if (hasPacks)
         {
             _ = network.SendAsync("PRIVMSG", bot, "xdcc list");
         }
-        else if (ChannelWith(network, bot) is { } channel)
+        else if (ChannelWith(network, bot, _applecat.App.Current is { } open && open.Network == network ? open.Name : null, out var problem) is { } channel)
         {
+            where = channel.Name;
             _ = network.SayAsync(channel, "@" + bot);
         }
         else
         {
-            Say($"{bot} isn't in any of your channels");
+            Say(problem);
             return false;
         }
 
-        _lists.Add((network, bot.ToUpperInvariant()));
+        _lists[(network, bot.ToUpperInvariant())] = (where, _applecat.App.Clock.GetUtcNow(), null);
         Say($"Asked {bot} for its list");
         return true;
     }
 
-    private async Task<bool> ReadAsync(ChatNetwork network, string path, string bot)
+    private async Task<bool> ReadAsync(ChatNetwork network, string path, string bot, string? channel)
     {
         try
         {
             var offers = await Task.Run(() => FileOffers.ReadListAsync(path, bot));
-            Keep(network, offers);
+            if (bot.Length == 0 && offers.Any(o => o.Bot.Length == 0))
+            {
+                // Packs have only numbers, and don't say whose they are.
+                Say($"Say which bot has them: /packs read {path} from BOT");
+                return false;
+            }
+
+            Keep(network, offers.Select(o => o with { Channel = channel }));
             Say(offers.Count == 0 ? $"No files that can be asked for are in {Path.GetFileName(path)}" : $"{offers.Count} files are in {Path.GetFileName(path)}. /packs searches them");
             return offers.Count > 0;
         }
@@ -354,12 +394,21 @@ public sealed class FileServersPlugin : IPlugin
             case "LIST" when rest.Length > 0 && !rest.Contains(' ', StringComparison.Ordinal):
                 return AskList(c.Network, rest);
             case "READ" when rest.Length > 0:
-                return await ReadAsync(c.Network, rest.Trim('"'), "");
+                var from = rest.LastIndexOf(" from ", StringComparison.OrdinalIgnoreCase);
+                var (file, whose) = from > 0 && !rest[(from + 6)..].Trim().Contains(' ', StringComparison.Ordinal) ? (rest[..from], rest[(from + 6)..].Trim()) : (rest, "");
+                return await ReadAsync(c.Network, file.Trim().Trim('"'), whose, c.Conversation.Kind == ConversationKind.Channel ? c.Conversation.Name : null);
             case "WANTED" when rest.Length == 0:
                 ShowWanted();
                 return true;
             case "STOP" when rest.Length == 0:
-                Stop(_queue.All.Where(w => !w.IsOver));
+                var lists = _lists.Values.ToList();
+                _lists.Clear();
+                foreach (var list in lists.Where(l => l.Transfer is { IsOver: false }))
+                {
+                    _applecat.App.Files.Stop(list.Transfer!);
+                }
+
+                Stop(_queue.All.Where(w => !w.IsOver), lists.Count);
                 return true;
             case "SETTINGS" when rest.Length == 0:
                 _applecat.OpenSettings();

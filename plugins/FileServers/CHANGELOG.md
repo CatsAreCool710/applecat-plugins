@@ -1,0 +1,13 @@
+# Changes in FileServers
+
+## 1.1.0
+
+- A request goes to the channel where the bot offered the file, and never to another that you share with it
+- A file whose name isn't known is only taken when you say so
+- /packs stop also gives up on lists, and lists that never come are forgotten
+- A bot that says nothing is asked once more, and then the next file has its turn
+- Lists in older encodings are read right, and /packs read takes from BOT for lists of numbered packs
+
+## 1.0.0
+
+- The first version: /packs, with a list to search, a queue, and lists that bots send

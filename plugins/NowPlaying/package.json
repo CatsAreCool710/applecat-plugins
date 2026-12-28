@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "NowPlaying",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "about": "Adds /np, which tells others what is playing in Spotify, Brave, VLC or nearly any other player or browser. It can announce each new track by itself. Its variables, such as $track, work in aliases, messages and scripts.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
@@ -11,6 +11,14 @@
     "linux"
   ],
   "changes": [
+    {
+      "version": "1.6.0",
+      "what": [
+        "The link of a track is never taken from a private window, in any language",
+        "/np all -me tells only you, and a word that /np auto doesn't know changes nothing",
+        "A track isn't lost when you are offline as it begins"
+      ]
+    },
     {
       "version": "1.5.0",
       "what": [

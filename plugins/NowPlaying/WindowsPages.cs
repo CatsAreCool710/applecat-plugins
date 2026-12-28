@@ -112,7 +112,7 @@ internal static partial class WindowsPages
             var browser = nameOf(program);
             var address = AddressOf(window, program);
             var bare = WithoutBrowser(title);
-            var isPrivate = IsPrivate(title) || IsPrivate(NameOf(window));
+            var isPrivate = IsPrivate(window, title);
             var tabs = new List<(string Name, bool IsSelected)>();
             if (Ask(window) is { } root)
             {
@@ -124,6 +124,12 @@ internal static partial class WindowsPages
                     left = 4000;
                     address = Typed(InAddressBar(root, 0, ref left) ?? "");
                 }
+            }
+
+            if (tabs.Count == 0 && IsOnTop(window))
+            {
+                // A video in a small window of its own above the others, and not a page.
+                continue;
             }
 
             var isFound = false;
@@ -166,7 +172,17 @@ internal static partial class WindowsPages
         return end > 0 ? title[..end].Trim() : title.Trim();
     }
 
-    internal static bool IsPrivate(string title) => PrivateWindow().IsMatch(title);
+    /// <summary>
+    /// Whether a window keeps no history. Each language has words of its own for it, so whatever
+    /// a browser writes right after its name counts, apart from its editions.
+    /// </summary>
+    internal static bool IsPrivate(string title) => PrivateWindow().IsMatch(title) || AfterBrowser().IsMatch(title);
+
+    /// <summary>The same, and also so when the browser doesn't tell.</summary>
+    public static bool IsPrivate(nint window, string title) => IsPrivate(title) || NameOf(window) is not { Length: > 0 } name || IsPrivate(name);
+
+    /// <summary>It stays above all others.</summary>
+    private static bool IsOnTop(nint window) => (GetWindowLong(window, -20) & 8) != 0;
 
     // ---- Asking.
 
@@ -342,6 +358,9 @@ internal static partial class WindowsPages
     [GeneratedRegex(@"\((?:Incognito|Private)\)|\[InPrivate\]|\bInPrivate\b|Private Browsing|\(Private Window|Private Window(?: with Tor)?\)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PrivateWindow();
 
+    [GeneratedRegex(@"[-\u2014]\s(?:Mozilla Firefox|Firefox|Google Chrome|Chromium|Brave|Vivaldi|Opera(?: GX)?|LibreWolf|Waterfox|Floorp|Zen Browser)\s(?!-\s|Beta\b|Dev\b|Canary\b|Nightly\b|Developer Edition\b|Browser\b)\S[^-\u2014]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex AfterBrowser();
+
     /// <summary>The first members of it, in the order in which they are.</summary>
     [ComImport]
     [Guid("618736E0-3C3D-11CF-810C-00AA00389B71")]
@@ -392,6 +411,9 @@ internal static partial class WindowsPages
     }
 
     private delegate bool OnWindow(nint window, nint data);
+
+    [DllImport("user32", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(nint window, int what);
 
     [DllImport("oleacc")]
     private static extern int AccessibleObjectFromWindow(nint window, uint what, ref Guid kind, [MarshalAs(UnmanagedType.Interface)] out object? found);

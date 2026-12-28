@@ -114,8 +114,7 @@ public sealed class MediaControlPlugin : IPlugin
         }
 
         // What was asked for is always told.
-        var isAsked = what.Length == 0 || what is "LIST" or "USE" || (what == "VOLUME" && !text.TrimEnd().Contains(' ', StringComparison.Ordinal));
-        if (!answer.IsDone || isAsked || _says() != "nothing")
+        if (!answer.IsDone || answer.IsAsked || _says() != "nothing")
         {
             applecat.App.Announcer.Answer(answer.Text);
         }

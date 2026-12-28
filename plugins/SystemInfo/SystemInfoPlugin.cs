@@ -100,29 +100,31 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             (_, words) => _parts.Select(p => p.Name).Concat(words.Count == 1 ? ["list", "settings", "-me"] : ["-me"]));
     }
 
-    private Task<bool> RunAsync(CommandCall c, Extension applecat, Func<string> format)
+    private async Task<bool> RunAsync(CommandCall c, Extension applecat, Func<string> format)
     {
-        var words = c.Rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => !w.Equals("-me", StringComparison.OrdinalIgnoreCase)).Select(w => w.TrimStart('$')).ToList();
+        var words = c.Rest.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Where(w => !w.Equals("-me", StringComparison.OrdinalIgnoreCase)).Select(w => w.TrimStart('$')).ToList();
         if (words is [var only] && only.Equals("settings", StringComparison.OrdinalIgnoreCase))
         {
             applecat.OpenSettings();
-            return Task.FromResult(true);
+            return true;
         }
 
         if (words is [var all] && all.Equals("list", StringComparison.OrdinalIgnoreCase))
         {
-            foreach (var part in _parts)
+            // Some take a moment to measure, and everything else goes on meanwhile.
+            var values = await Task.Run(() => _parts.Select(Try).ToList());
+            foreach (var (part, value) in _parts.Zip(values))
             {
-                c.Show($"{part.Name}, {part.Title}: {(Try(part) is { Length: > 0 } value ? value : "unknown")}{(part.IsPrivate ? " (says something about you)" : "")}");
+                c.Show($"{part.Name}, {part.Title}: {(value is { Length: > 0 } ? value : "unknown")}{(part.IsPrivate ? " (says something about you)" : "")}");
             }
 
             c.App.Announcer.Answer($"{_parts.Count} parts listed");
-            return Task.FromResult(true);
+            return true;
         }
 
         if (words.Count == 0)
         {
-            return c.TellAsync(format());
+            return await c.TellAsync(format());
         }
 
         var told = new List<string>();
@@ -131,7 +133,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             if (_parts.Find(p => p.Name.Equals(word, StringComparison.OrdinalIgnoreCase)) is not { } part)
             {
                 c.App.Announcer.Answer($"There is no part {word}. /sysinfo list has them all");
-                return Task.FromResult(false);
+                return false;
             }
 
             if (Try(part) is { Length: > 0 } value)
@@ -143,11 +145,11 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         if (told.Count == 0)
         {
             c.App.Announcer.Answer("This computer doesn't tell that");
-            return Task.FromResult(false);
+            return false;
         }
 
         // A $ in it is only text.
-        return c.TellAsync(string.Join(", ", told).Replace("$", "$$", StringComparison.Ordinal));
+        return await c.TellAsync(string.Join(", ", told).Replace("$", "$$", StringComparison.Ordinal));
     }
 
     private static string Try(Part part)
@@ -278,9 +280,9 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("bandwidth", "Traffic now", "how fast it receives and sends now, such as 1.2 MB/s down, 80 KB/s up", () => Flow() is var (down, up) ? $"{Rate(down)} down, {Rate(up)} up" : "", IsPrivate: true),
             new("download", "Receiving now", "how fast it receives now", () => Flow() is var (down, _) ? Rate(down) : "", IsPrivate: true),
             new("upload", "Sending now", "how fast it sends now", () => Flow() is var (_, up) ? Rate(up) : "", IsPrivate: true),
-            new("received", "Received", "how much was received since the computer was started", () => Size(Moved().Received, 1), IsPrivate: true),
-            new("sent", "Sent", "how much was sent since the computer was started", () => Size(Moved().Sent, 1), IsPrivate: true),
-            new("traffic", "Traffic", "what was received and sent since the computer was started", Traffic, IsPrivate: true),
+            new("received", "Received", "how much was received since the computer was started, over what connects it now", () => Size(Moved().Received, 1), IsPrivate: true),
+            new("sent", "Sent", "how much was sent since the computer was started, over what connects it now", () => Size(Moved().Sent, 1), IsPrivate: true),
+            new("traffic", "Traffic", "what was received and sent since the computer was started, over what connects it now", Traffic, IsPrivate: true),
             new("computername", "Computer name", "the name that the computer was given", () => Environment.MachineName, IsPrivate: true),
             new("username", "User name", "the name of your account on the computer", () => Environment.UserName, IsPrivate: true),
             new("privateaddress", "Private address", "its address in your own network", () => string.Join(", ", Addresses()), IsPrivate: true),
@@ -499,5 +501,9 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     internal static string Rate(double bytes) => bytes >= 1_000_000 ? (bytes / 1e6).ToString("0.0", CultureInfo.InvariantCulture) + " MB/s" : $"{Math.Round(bytes / 1000)} KB/s";
 
     private static IEnumerable<string> Addresses() => Online().SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address)
-        .Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).Select(a => a.ToString()).Distinct();
+        .Where(IsPrivate).Select(a => a.ToString()).Distinct();
+
+    /// <summary>One that only means something in a home or office. A computer can also have its public one by itself.</summary>
+    internal static bool IsPrivate(System.Net.IPAddress address) => address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+        && address.GetAddressBytes() is [10, ..] or [172, >= 16 and <= 31, ..] or [192, 168, ..] or [100, >= 64 and <= 127, ..] or [169, 254, ..];
 }

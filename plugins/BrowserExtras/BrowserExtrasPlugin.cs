@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 using AppleCat.Core;
 using AppleCat.Core.Extensions;
 using NowPlaying;
@@ -28,22 +29,59 @@ namespace BrowserExtras;
 /// </summary>
 public sealed class BrowserExtrasPlugin : IPlugin
 {
+    /// <summary>How long a variable waits for the browsers.</summary>
     private static readonly TimeSpan _patience = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long a command does, while everything else goes on.</summary>
+    private static readonly TimeSpan _longPatience = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan _fresh = TimeSpan.FromSeconds(1);
 
     private static readonly ImmutableArray<(string Name, string Value)> _presets =
     [
+        ("Title, link and browser", "/me is reading $pagetitle[ $pageurl][ in $browser]"),
         ("Title and link", "/me is reading $pagetitle[ $pageurl]"),
         ("Only the title and link", "$pagetitle[ $pageurl]"),
+        ("Only the title", "/me is reading $pagetitle"),
         ("Only the link", "$pageurl"),
-        ("Title, link and browser", "/me is reading $pagetitle[ $pageurl][ in $browser]"),
+        ("Site and title", "/me is on $pagesite: $pagetitle"),
+        ("Title, link, browser and tabs", "/me is reading $pagetitle[ $pageurl] in $browser, with $pagecount open"),
     ];
+
+    private static readonly ImmutableArray<(string Name, string Value)> _browserPresets =
+    [
+        ("Browsers with their tabs", "/me has $pagecount open: $browsertabs"),
+        ("How many tabs", "/me has $pagecount open"),
+        ("Only the browsers", "/me is using $browsers"),
+    ];
+
+    private static readonly ImmutableArray<(string Name, string Value)> _pagesPresets =
+    [
+        ("Titles", "/me is reading $pagelist"),
+        ("Titles and links", "/me is reading $pagelinks"),
+        ("Sites", "/me is on $pagesites"),
+        ("Titles and browsers", "/me is reading $pagelist in $browsers"),
+    ];
+
+    /// <summary>What /www can tell by itself.</summary>
+    private static readonly Dictionary<string, string> _parts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["title"] = "$pagetitle",
+        ["link"] = "$pageurl",
+        ["site"] = "$pagesite",
+        ["browser"] = "$browser",
+        ["tabs"] = "$pagecount",
+    };
 
     private readonly Lock _asking = new();
     private readonly ListContent _list;
     private Extension _applecat = null!;
     private Func<string> _format = static () => "";
+    private Func<string> _browsersFormat = static () => "";
+    private Func<string> _pagesFormat = static () => "";
+    private Func<string> _most = static () => "10";
+    private Func<string> _skipsMedia = static () => "on";
     private Func<string> _ignored = static () => "";
+    private bool _isLate;
     private IReadOnlyList<Page> _last = [];
     private long _askedAt;
     private Conversation? _where;
@@ -65,7 +103,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
                 new("_Tell this conversation", rows => Tell(PageOf(rows[0]))) { IsFor = r => !PageOf(r).IsPrivate, Closes = true },
                 new("_Copy link", rows => _applecat.Copy(PageAddresses.Clean(PageOf(rows[0]).Address).Address ?? PageOf(rows[0]).Address)) { IsFor = HasLink },
                 new("Copy t_itle", rows => _applecat.Copy(PageOf(rows[0]).Title)),
-                new("_Refresh", _ => Fill(isFresh: true)) { NeedsRow = false },
+                new("_Refresh", rows => { _ = FillAsync(""); }) { NeedsRow = false },
             ],
         };
     }
@@ -81,57 +119,114 @@ public sealed class BrowserExtrasPlugin : IPlugin
             Presets = _presets,
             WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $pagetitle $pageurl" : null,
         });
+        _browsersFormat = applecat.AddSetting(new ExtensionSetting("browsers_format", "What /browsers says", _browserPresets[0].Value)
+        {
+            HasVariables = true,
+            Presets = _browserPresets,
+            WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $browsertabs" : null,
+        });
+        _pagesFormat = applecat.AddSetting(new ExtensionSetting("pages_format", "What /pages all says", _pagesPresets[0].Value)
+        {
+            HasVariables = true,
+            Presets = _pagesPresets,
+            WhyNot = static text => string.IsNullOrWhiteSpace(text) ? "type something, such as $pagelist" : null,
+        });
+        _most = applecat.AddSetting(new ExtensionSetting("pages_most", "Most pages that /pages all names", "10") { Kind = ExtensionSettingKind.Number, Least = 1, Most = 50 });
+        _skipsMedia = applecat.AddSetting(new ExtensionSetting("skip_media", "Leave YouTube and the like out of /pages all when Now playing is installed", "on") { Kind = ExtensionSettingKind.Switch });
         _ignored = applecat.AddSetting(new ExtensionSetting("ignored_browsers", "Browsers to ignore, such as Edge, Brave"));
 
-        void Add(string name, string about, Func<Page, string> read) => applecat.AddVariable(name, about, () => (_told.Value ?? Shown()) is { IsPrivate: false } page ? read(page) : "");
+        void Add(string name, string about, Func<Page, string> read) => applecat.AddVariable(name, about, () => (_told.Value ?? Shown(Pages(), "")) is { } page && WhyNotAt(page) is null ? read(page) : "");
         Add("pagetitle", "the title of the page in the browser window that you used last", p => p.Title);
         Add("pageurl", "its address, without what sites add to follow you", p => PageAddresses.Clean(p.Address).Address ?? "");
-        Add("pagesite", "the name of its site, such as YouTube, when it is a known one, or else its address, such as example.org", p => WebSites.OfAddress(p.Address) is { Length: > 0 } site ? site
-            : PageAddresses.Clean(p.Address).Address is { } address ? new Uri(address).Host is var host && host.StartsWith("www.", StringComparison.Ordinal) ? host[4..] : host : "");
+        Add("pagesite", "the name of its site, such as YouTube, when it is a known one, or else its address, such as example.org", SiteOf);
         Add("browser", "the browser that it is in, such as Firefox", p => p.Browser);
-        applecat.AddVariable("pagecount", "how many tabs are open in your browsers", () => Pages().Count.ToString(System.Globalization.CultureInfo.CurrentCulture));
+        applecat.AddVariable("pagecount", "how many tabs are open in your browsers, such as 12 tabs. Those of private windows aren't counted", () => Tabs(Pages().Count(p => !p.IsPrivate)));
+        applecat.AddVariable("browsers", "every browser that is open, such as Firefox and Brave", () => string.Join(" and ", ByBrowser().Select(b => b.Key)));
+        applecat.AddVariable("browsertabs", "every browser that is open with how many tabs it has, such as Firefox with 12 tabs", () => string.Join(", ", ByBrowser().Select(b => $"{b.Key} with {Tabs(b.Count())}")));
 
-        applecat.AddCommand("www", "[-me]", "Tells this conversation which page is open in the browser window that you used last. With -me, only you hear it", c => WwwAsync(c), static (_, words) => words.Count == 1 ? ["-me"] : null);
-        applecat.AddCommand("pages", "[WORDS]", "Lists the tabs that are open in your browsers, or only those with some words in their title, to tell others about one or copy its link. Only you see it", List);
+        applecat.AddVariable("pagelist", "the titles of all your open pages, such as Cats, Dogs and 3 more", () => Some(p => p.Title));
+        applecat.AddVariable("pagelinks", "the same, with the link of each that has one", () => Some(p => PageAddresses.Clean(p.Address).Address is { } link ? $"{p.Title} {link}" : p.Title));
+        applecat.AddVariable("pagesites", "the sites of all your open pages, as far as they are known", () => Some(SiteOf));
+        applecat.AddCommand("www", "[BROWSER] [title, link, site, browser or tabs] [-me]", "Tells this conversation which page is open in the browser window that you used last, or in one browser, or only a part of that. With -me, only you hear it",
+            WwwAsync, (_, words) => [.. _parts.Keys, .. _last.Where(p => !p.IsPrivate).Select(p => p.Browser).Distinct(), "-me"]);
+        applecat.AddCommand("browsers", "[-me]", "Tells this conversation which browsers are open, with how many tabs. With -me, only you hear it", BrowsersAsync, static (_, words) => words.Count == 1 ? ["-me"] : null);
+        applecat.AddCommand("pages", "[WORDS] or all [-me]", "Lists the tabs that are open in your browsers, or only those with some words in their title, to tell others about one or copy its link. Only you see the list. all tells this conversation all of them, and with -me only you", List,
+            static (_, words) => words.Count == 1 ? ["all"] : words[1].Equals("all", StringComparison.OrdinalIgnoreCase) ? ["-me"] : null);
         applecat.AddAction(new ExtensionAction("tell_page", "Tell the open page", t => _ = Commands.DoAsync(applecat.App, t.Conversation!, "/www")) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
-        applecat.AddAction(new ExtensionAction("open_pages", "Open pages\u2026", t => Show(t.Conversation, "")) { Place = ActionPlace.Extras, Group = "Browser" });
+        applecat.AddAction(new ExtensionAction("tell_browsers", "Tell the open browsers", t => _ = Commands.DoAsync(applecat.App, t.Conversation!, "/browsers")) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
+        applecat.AddAction(new ExtensionAction("tell_pages", "Tell all open pages", t => _ = Commands.DoAsync(applecat.App, t.Conversation!, "/pages all")) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
+        applecat.AddAction(new ExtensionAction("open_pages", "Open pages\u2026", t => _ = ShowAsync(t.Conversation, "")) { Place = ActionPlace.Extras, Group = "Browser" });
     }
 
     /// <summary>The page that is being told, when it isn't the one that is open.</summary>
     private readonly AsyncLocal<Page?> _told = new();
 
+    private const string Late = "A browser takes too long to answer. Try again in a moment";
+
     private async Task<bool> WwwAsync(CommandCall c)
+    {
+        var words = c.Rest.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Where(w => !w.Equals("-me", StringComparison.OrdinalIgnoreCase)).ToList();
+        var parts = words.Where(_parts.ContainsKey).Select(w => _parts[w]).ToList();
+        var browser = string.Join(' ', words.Where(w => !_parts.ContainsKey(w)));
+        var pages = await RefreshAsync();
+        if (browser.Length > 0 && !pages.Any(p => IsIn(p, browser)))
+        {
+            return Answer(c, _isLate ? Late : pages.Count == 0 ? "No browser has a page open"
+                : $"{browser} isn't open. Open are {string.Join(", ", pages.Select(p => p.Browser).Distinct())}");
+        }
+
+        var page = Shown(pages, browser);
+        var format = parts.Count > 0 ? string.Join(' ', parts) : _format();
+        if (WhyNot(page, format) is { } reason)
+        {
+            return Answer(c, page is null && _isLate ? Late : reason);
+        }
+
+        return await TellAsync(page!, () => c.TellAsync(format));
+    }
+
+    private async Task<bool> BrowsersAsync(CommandCall c)
     {
         if (c.Rest.Length > 0 && !c.Rest.Equals("-me", StringComparison.OrdinalIgnoreCase))
         {
-            return Answer(c, "/www [-me]");
+            return Answer(c, "/browsers [-me]");
         }
 
-        var page = Shown();
-        if (WhyNot(page) is { } reason)
-        {
-            return Answer(c, reason);
-        }
-
-        return await TellAsync(page!, () => c.TellAsync(_format()));
+        return (await RefreshAsync()).Any(p => !p.IsPrivate) ? await c.TellAsync(_browsersFormat()) : Answer(c, _isLate ? Late : "No browser is open");
     }
+
+    private static string SiteOf(Page page) => WebSites.OfAddress(page.Address) is { Length: > 0 } site ? site : WebSites.OfTitle(page.Title) is { Length: > 0 } its ? its
+        : PageAddresses.Clean(page.Address).Address is { } address ? new Uri(address).Host is var host && host.StartsWith("www.", StringComparison.Ordinal) ? host[4..] : host : "";
+
+    /// <summary>The pages that /pages all tells of. Now playing has a command of its own for what plays.</summary>
+    private IEnumerable<Page> Told()
+    {
+        var skips = _skipsMedia() == "on" && _applecat.App.Extensions.Find("NowPlaying") is not null;
+        return Pages().Where(p => p.Title.Length > 0 && WhyNotAt(p) is null && !(skips && (WebSites.OfAddress(p.Address).Length > 0 || WebSites.OfTitle(p.Title).Length > 0)));
+    }
+
+    private string Some(Func<Page, string> read)
+    {
+        // The ones that windows show are what the user is at.
+        var all = Told().OrderByDescending(p => p.IsShown).Select(read).Where(t => t.Length > 0).Distinct().ToList();
+        var most = int.Parse(_most(), System.Globalization.CultureInfo.InvariantCulture);
+        return all.Count > most ? $"{string.Join(", ", all.Take(most))} and {all.Count - most} more"
+            : all.Count > 1 ? $"{string.Join(", ", all.SkipLast(1))} and {all[^1]}" : string.Concat(all);
+    }
+
+    private static bool IsIn(Page page, string browser) => page.Browser.Contains(browser, StringComparison.OrdinalIgnoreCase);
+
+    private static string Tabs(int count) => count == 1 ? "1 tab" : count.ToString(System.Globalization.CultureInfo.CurrentCulture) + " tabs";
+
+    private IEnumerable<IGrouping<string, Page>> ByBrowser() => Pages().Where(p => !p.IsPrivate).GroupBy(p => p.Browser);
+
+    /// <summary>Why nothing about a page can be told to others, or null. One without an address still has a title.</summary>
+    private static string? WhyNotAt(Page page) => page.IsPrivate ? "That page is in a private window, so it isn't told"
+        : page.Address.Length > 0 && PageAddresses.Clean(page.Address) is { Address: null, WhyNot: var why } ? "The page isn't told. " + why : null;
 
     /// <summary>Why a page can't be told to others, or null.</summary>
-    internal string? WhyNot(Page? page)
-    {
-        if (page is null)
-        {
-            return "No browser has a page open";
-        }
-
-        if (page.IsPrivate)
-        {
-            return "That page is in a private window, so it isn't told";
-        }
-
-        // One without an address still has a title, if that is what the user wants to tell.
-        return PageAddresses.Clean(page.Address) is { Address: null, WhyNot: var why } && (page.Address.Length > 0 || !_format().Contains("$pagetitle", StringComparison.OrdinalIgnoreCase)) ? "The page isn't told. " + why : null;
-    }
+    internal string? WhyNot(Page? page, string? format = null) => page is null ? "No browser has a page open"
+        : WhyNotAt(page) ?? (page.Address.Length == 0 && Regex.Matches(format ?? _format(), @"\$(\w+)").All(n => n.Groups[1].ValueSpan is "pageurl" or "pagesite") ? "The page isn't told. " + PageAddresses.Clean("").WhyNot : null);
 
     private async Task<bool> TellAsync(Page page, Func<Task<bool>> tell)
     {
@@ -168,24 +263,37 @@ public sealed class BrowserExtrasPlugin : IPlugin
         return false;
     }
 
-    private Task<bool> List(CommandCall c)
+    private async Task<bool> List(CommandCall c)
     {
-        Show(c.Conversation, c.Rest);
-        return Task.FromResult(true);
+        if (c.Rest.Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var first, .. var more] && first.Equals("all", StringComparison.OrdinalIgnoreCase)
+            && more.All(m => m.Equals("-me", StringComparison.OrdinalIgnoreCase)))
+        {
+            await RefreshAsync();
+            return Told().Any() ? await c.TellAsync(_pagesFormat()) : Answer(c, _isLate ? Late : "No page is open that can be told");
+        }
+
+        await ShowAsync(c.Conversation, c.Rest);
+        return true;
     }
 
-    private void Show(Conversation? where, string words)
+    private async Task ShowAsync(Conversation? where, string words)
     {
         _where = where;
-        Fill(isFresh: true, words);
+        await FillAsync(words);
+        if (_isLate)
+        {
+            _applecat.App.Announcer.Answer(Late);
+        }
+
         _applecat.Show(_list);
     }
 
-    private void Fill(bool isFresh, string words = "")
+    private async Task FillAsync(string words)
     {
         var all = words.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var windows = Pages(isFresh).Select(p => p.Window).Distinct().Count();
-        _list.Set(Pages().Select((p, i) => new ListEntry($"{p.Window}/{p.Title}/{i}", Row(p, windows > 1)) { Tag = p })
+        var pages = await RefreshAsync();
+        var hasWindows = pages.Select(p => p.Window).Distinct().Count() > 1;
+        _list.Set(pages.Select((p, i) => new ListEntry($"{p.Window}/{p.Title}/{i}", Row(p, hasWindows)) { Tag = p })
             .Where(r => Array.TrueForAll(all, w => r.Text.Contains(w, StringComparison.CurrentCultureIgnoreCase))));
     }
 
@@ -194,32 +302,61 @@ public sealed class BrowserExtrasPlugin : IPlugin
         (page.Title.Length > 0 ? page.Title : "Untitled") + (page.IsHeard ? ", playing sound" : "") + (page.IsShown ? ", shown" : "") + (page.IsPrivate ? ", private" : "")
         + $", {page.Browser}{(hasWindows ? $" window {page.Window + 1}" : "")}" + (page.Address.Length > 0 ? $", {page.Address}" : "");
 
-    /// <summary>The page in the window that was used last.</summary>
-    private Page? Shown() => Pages().FirstOrDefault(p => p.IsShown);
+    /// <summary>The page in the window that was used last, of any browser or of one.</summary>
+    private static Page? Shown(IReadOnlyList<Page> pages, string browser) => pages.FirstOrDefault(p => p.IsShown && IsIn(p, browser));
 
-    private IReadOnlyList<Page> Pages(bool isFresh = false)
+    /// <summary>Asks the browsers anew, and lets everything else go on meanwhile.</summary>
+    private async Task<IReadOnlyList<Page>> RefreshAsync()
+    {
+        var asking = Task.Run(Ask);
+        try
+        {
+            Keep(await asking.WaitAsync(_longPatience), isLate: false);
+        }
+        catch (TimeoutException)
+        {
+            Keep([], isLate: true);
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // The browser was closed just now.
+            Keep([], isLate: false);
+        }
+
+        return _last;
+    }
+
+    private void Keep(IReadOnlyList<Page> pages, bool isLate)
     {
         lock (_asking)
         {
-            if (!isFresh && _askedAt != 0 && TimeProvider.System.GetElapsedTime(_askedAt) < _fresh)
+            var ignored = _ignored().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            _last = [.. pages.Where(p => !ignored.Contains(p.Browser, StringComparer.OrdinalIgnoreCase))];
+            (_isLate, _askedAt) = (isLate, TimeProvider.System.GetTimestamp());
+        }
+    }
+
+    /// <summary>What the browsers told a moment ago, or tell now.</summary>
+    private IReadOnlyList<Page> Pages()
+    {
+        lock (_asking)
+        {
+            if (_askedAt == 0 || TimeProvider.System.GetElapsedTime(_askedAt) >= _fresh)
             {
-                return _last;
+                // Not on the window's own thread, where waiting for a browser could wait for itself.
+                var asking = Task.Run(Ask);
+                try
+                {
+                    var isDone = asking.Wait(_patience);
+                    Keep(isDone ? asking.Result : [], isLate: !isDone);
+                }
+                catch (AggregateException)
+                {
+                    // The browser was closed just now.
+                    Keep([], isLate: false);
+                }
             }
 
-            // Not on the window's own thread, where waiting for a browser could wait for itself.
-            var asking = Task.Run(Ask);
-            try
-            {
-                var ignored = _ignored().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                _last = asking.Wait(_patience) ? [.. asking.Result.Where(p => !ignored.Contains(p.Browser, StringComparer.OrdinalIgnoreCase))] : [];
-            }
-            catch (AggregateException)
-            {
-                // The browser was closed just now.
-                _last = [];
-            }
-
-            _askedAt = TimeProvider.System.GetTimestamp();
             return _last;
         }
     }

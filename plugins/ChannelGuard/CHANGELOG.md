@@ -1,0 +1,18 @@
+# Changes in ChannelGuard
+
+## 1.1.0
+
+- Automatic op and voice wait a moment for the server to say who someone is, ask when it doesn't, and go to everyone who fits, also after a netsplit, a new nick or a login
+- /autovoice add works for people without an account, by their address, and /autovoice add * gives voice to everyone who joins
+- Op or voice that another operator took isn't given back, and nobody gets it twice
+- /autoop and /autovoice remove takes away every entry that fits, and the masks and modes that you type are checked first
+- /modelock gives up when someone keeps changing the modes back, instead of fighting for ever
+- Only words, not parts of them, count as unwanted, and what services and bridges say is left alone
+
+## 1.0.1
+
+- The names for keys are auto_op and auto_voice, with underscores
+
+## 1.0.0
+
+- The first version: /protect, /autoop, /autovoice, /modelock and /clones

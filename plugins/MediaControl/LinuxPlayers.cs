@@ -78,6 +78,7 @@ internal static class Players
             switch (order.Deed)
             {
                 case Deed.Volume:
+                    _before.TryRemove(name, out _);
                     return Set(bus, "Volume", order.Volume / 100.0);
                 case Deed.Mute:
                     if (order.IsOn)

@@ -6,6 +6,12 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Added
 
+- Every plugin has a README and a changelog of its own, and new ones need them.
+- BrowserExtras 1.1.0: `/www` names the browser, takes one, and tells single parts; `/browsers` is new; private windows are known in every language.
+- FileServers 1.1.0: requests go to the right channel, and only files with the name that was asked for are taken by themselves.
+- NowPlaying 1.6.0, MediaControl 1.2.0 and SystemInfo 1.6.0: many smaller fixes.
+- AiUsage 1.1.0: `/aiusage` tells single parts too, with 30 of them, 12 presets, more settings, and numbers that match what the tools write down.
+- ChannelGuard 1.1.0: automatic op and voice reach the right people, also by address, after netsplits, and never against another operator.
 - AiUsage 1.0.0: `/aiusage` tells others how much you have used Claude Code or Codex, and can announce it while you work.
 - BrowserExtras 1.0.0: `/www` tells others the page that is open in your browser, and `/pages` lists the open tabs to tell about or copy one.
 - NowPlaying 1.5.0: names the site that plays, such as YouTube or Netflix, and sites that are installed as an app. It is in the Extras menu too.

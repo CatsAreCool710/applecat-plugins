@@ -289,6 +289,12 @@ internal sealed class LinuxComputer(string root, Func<string, string[], string> 
         {
             // One drive can be in several places. The shortest is the one that people know.
             var (device, place) = (mount[0], mount[1].Replace("\\040", " ", StringComparison.Ordinal));
+            if (mount[2] == "zfs")
+            {
+                // Its drives have a name of their own, and many places.
+                device = "/dev/zfs/" + device.Split('/')[0];
+            }
+
             if (device.StartsWith("/dev/", StringComparison.Ordinal) && !device.StartsWith("/dev/loop", StringComparison.Ordinal) && mount[2] is not ("squashfs" or "iso9660")
                 && (!found.TryGetValue(device, out var before) || place.Length < before.Length))
             {
@@ -321,7 +327,8 @@ internal sealed class LinuxComputer(string root, Func<string, string[], string> 
 
     public override string Contrast() => Setting("org.gnome.desktop.a11y.interface", "high-contrast") == "true" ? "on" : "";
 
-    public override string Scale() => double.TryParse(Setting("org.gnome.desktop.interface", "text-scaling-factor"), CultureInfo.InvariantCulture, out var scale) && scale > 0 ? $"{Math.Round(scale * 100)}%" : "";
+    public override string Scale() => double.TryParse(Setting("org.gnome.desktop.interface", "text-scaling-factor"), CultureInfo.InvariantCulture, out var scale) && scale > 0
+        ? $"{Math.Round(scale * 100 * (Setting("org.gnome.desktop.interface", "scaling-factor").Split(' ')[^1] is var whole && int.TryParse(whole, out var times) && times > 1 ? times : 1))}%" : "";
 
     public override string Desktop
     {
@@ -369,18 +376,23 @@ internal sealed class LinuxComputer(string root, Func<string, string[], string> 
         var all = Folders("sys/class/power_supply").ToList();
 
         // That of a mouse or headset has the scope Device.
-        if (all.Find(b => Text(b + "/type") == "Battery" && Text(b + "/scope") != "Device" && Text(b + "/capacity").Length > 0) is not { } battery)
+        var batteries = all.FindAll(b => Text(b + "/type") == "Battery" && Text(b + "/scope") != "Device" && Text(b + "/capacity").Length > 0);
+        if (batteries.Count == 0)
         {
             return null;
         }
 
-        var status = Text(battery + "/status");
+        // Some laptops have two, used one after the other. All of them together are what is left.
+        var battery = batteries[0];
+        var states = batteries.Select(b => Text(b + "/status")).ToList();
+        var status = states.Contains("Charging") ? "Charging" : states.Contains("Discharging") ? "Discharging" : states[0];
+        long Sum(string name) => batteries.Sum(b => Number(b + "/" + name));
 
         // Some count in energy, and some in charge.
         var (now, full, whole, flow) = Number(battery + "/energy_full") > 0
-            ? (Number(battery + "/energy_now"), Number(battery + "/energy_full"), Number(battery + "/energy_full_design"), Number(battery + "/power_now"))
-            : (Number(battery + "/charge_now"), Number(battery + "/charge_full"), Number(battery + "/charge_full_design"), Number(battery + "/current_now"));
-        return new((int)Number(battery + "/capacity"), status == "Charging", all.Any(m => Text(m + "/type") != "Battery" && Text(m + "/online") == "1"))
+            ? (Sum("energy_now"), Sum("energy_full"), Sum("energy_full_design"), Sum("power_now"))
+            : (Sum("charge_now"), Sum("charge_full"), Sum("charge_full_design"), Sum("current_now"));
+        return new(batteries.Count > 1 && full > 0 && now > 0 ? (int)Math.Min(100, now * 100 / full) : (int)Number(battery + "/capacity"), status == "Charging", all.Any(m => Text(m + "/type") != "Battery" && Text(m + "/online") == "1"))
         {
             Left = status == "Discharging" && now > 0 && flow > 0 ? TimeSpan.FromHours((double)now / flow) : null,
             Health = full > 0 && whole > 0 ? (int)Math.Min(100, full * 100 / whole) : null,

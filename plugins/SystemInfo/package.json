@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "SystemInfo",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "about": "Adds /sysinfo, which tells others about your computer, or only about one part of it. Its variables, such as $cpu and $memory, work in aliases, messages and scripts.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
@@ -11,6 +11,15 @@
     "linux"
   ],
   "changes": [
+    {
+      "version": "1.6.0",
+      "what": [
+        "/sysinfo takes commas between parts, such as /sysinfo cpu, memory",
+        "The private address is only one that means nothing outside your own network",
+        "On Linux: laptops with two batteries, drives of ZFS, and the scale of the desktop",
+        "/sysinfo list no longer holds up AppleCat"
+      ]
+    },
     {
       "version": "1.5.0",
       "what": [

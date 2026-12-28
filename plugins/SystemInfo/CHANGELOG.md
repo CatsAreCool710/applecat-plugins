@@ -1,0 +1,47 @@
+# Changes in SystemInfo
+
+## 1.6.0
+
+- /sysinfo takes commas between parts, such as /sysinfo cpu, memory
+- The private address is only one that means nothing outside your own network
+- On Linux: laptops with two batteries, drives of ZFS, and the scale of the desktop
+- /sysinfo list no longer holds up AppleCat
+
+## 1.5.0
+
+- New for the processor: $cpucache, $cpusocket, $cpubus and $cpumultiplier
+- New for the graphics: $gputemp, $gpupower, $gpufan and $gpuspeed
+- New for the memory: $memorymaker and $memorymost
+- New for the drives: $drivespace, $storagefree, $storagetotal, $filesystem and $opticaldrives
+- New for the computer: $case, $boardmaker, $boardname, $boardversion, $biosmaker, $biosversion and $biosdate
+- New for the network: $networkadapter, $bandwidth, $download, $upload, $received and $sent
+- $uptimerecord is the longest that the computer was on
+- What a program only shows as a drive, such as a place on the web, isn't counted as one
+
+## 1.4.1
+
+- Doesn't hold up AppleCat on Linux while the desktop is slow to answer
+
+## 1.4.0
+
+- Works on Linux
+- New for the processor: $physicalcores, $cpuspeednow, and on Linux $cputemp and $loadaverage
+- New for the graphics: $gpuload and $gpumemoryused
+- New for the memory: $memorytype, $memorymodules, $swap and $swapused
+- New for what is connected: $disks, $monitors and $microphone
+- New for the battery: $batteryhealth, $batterycycles and $powerplan
+- New for the system: $installed, $secureboot, $language and $username, and on Linux $packages and $desktop
+- Names a second graphics card that no screen uses, and long names of sound devices in full
+
+## 1.3.0
+
+- A preset for everything, and one that has what says something about you too
+
+## 1.2.0
+
+- Large sizes in TB and small ones in MB, or always in the unit you choose
+- Presets for what it says
+
+## 1.1.0
+
+- The first version: /sysinfo, with a format and variables, or for one part at a time

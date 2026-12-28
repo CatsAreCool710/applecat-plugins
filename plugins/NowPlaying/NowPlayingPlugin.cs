@@ -156,7 +156,12 @@ public sealed class NowPlayingPlugin : IPlugin
     private async Task<bool> RunAsync(CommandCall c, Extension applecat, Func<string> format)
     {
         var words = c.Rest.ToUpperInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        switch (words.FirstOrDefault())
+        if (words.Contains("-ME") && words.Any(w => w is not ("-ME" or "ALL")))
+        {
+            return Answer(c, "-me only goes with /np, since the rest is told to nobody", false);
+        }
+
+        switch (words.FirstOrDefault(w => w != "ALL" || !words.Contains("-ME")))
         {
             case null or "-ME":
                 if (Now() is not null)
@@ -182,6 +187,8 @@ public sealed class NowPlayingPlugin : IPlugin
                 var on = Announced(applecat);
                 on.ForEach(w => c.Show(Name(w)));
                 return Answer(c, on.Count switch { 0 => "New tracks are announced nowhere", 1 => "New tracks are announced in 1 place", var count => $"New tracks are announced in {count} places" }, true);
+            case "AUTO" when words.Length > 2 || words.ElementAtOrDefault(1) is not (null or "ON" or "OFF"):
+                return Answer(c, "/np auto is followed by on, off or list, or by nothing to change it", false);
             case "AUTO":
                 return Auto(c, applecat, words.ElementAtOrDefault(1));
             default:
@@ -268,15 +275,12 @@ public sealed class NowPlayingPlugin : IPlugin
             return;
         }
 
-        var due = _watch.See(playing?.Track, applecat.App.Clock.GetUtcNow(), places, TimeSpan.FromSeconds(int.Parse(_after(), CultureInfo.InvariantCulture)),
+        var due = _watch.See(playing?.Track, applecat.App.Clock.GetUtcNow(), [.. places.Where(p => CanTell(all[p]))], TimeSpan.FromSeconds(int.Parse(_after(), CultureInfo.InvariantCulture)),
             TimeSpan.FromMinutes(int.Parse(_every(), CultureInfo.InvariantCulture)));
         _announced.Value = playing;
         foreach (var place in due)
         {
-            if (all[place] is var where && CanTell(where))
-            {
-                _ = applecat.App.TellAsync(where, format());
-            }
+            _ = applecat.App.TellAsync(all[place], format());
         }
 
         _announced.Value = null;

@@ -1,0 +1,52 @@
+# Changes in NowPlaying
+
+## 1.6.0
+
+- The link of a track is never taken from a private window, in any language
+- /np all -me tells only you, and a word that /np auto doesn't know changes nothing
+- A track isn't lost when you are offline as it begins
+
+## 1.5.0
+
+- Says which site plays something in a browser, such as YouTube, YouTube Music, Netflix or Spotify, also from a tab in the background. The new variables are $site and $playedon, and there are formats with them to choose from
+- Names a site that you installed as an app from Chrome, Brave or Edge by its own name, and Firefox's relatives too
+- Hear what is playing and Tell what is playing in the Extras menu, which you can give keys of your own
+
+## 1.4.1
+
+- Names the app that plays something, instead of Msedgewebview2, when the app shows web pages with a part of Edge
+
+## 1.4.0
+
+- Players to prefer when several play at once, in your order, on its page in the settings
+- $trackurl works on Windows: the link of what plays in the tab that Firefox, Chrome, Brave, Edge and the like show. There are formats with it to choose from
+- Links are without what a site adds to them about you
+- An announcement is about the track that it is for, also when the next one has just begun
+- Doesn't tell what played a while ago when the players don't answer, and one that is stuck no longer hides the others
+- Tells the name of more apps from the Microsoft Store, instead of App
+- Works with Winamp when it runs its title along the taskbar
+
+## 1.3.0
+
+- Works with VLC, foobar2000, Winamp, WACUP, mpv, SMPlayer, MPC-HC, MPC-BE and PotPlayer too
+- Works on Linux, with every player that tells what it plays there
+- Announce new tracks here, in the settings of each channel and private chat. /np auto turns it on and off there as before, and /np auto list says where it is on. Turn it on again where you had it
+- Turning it on announces what plays already too
+- /np all tells every place where announcing is on
+- Titles to ignore, such as advertisements
+- New variables when the file is known, as with Winamp and on Linux: $bitrate, $samplerate, $audiochannels, $audioformat, $bpm, $publisher, $trackcomment, $composer, $trackyear and $disc
+- New variables: $volume, $listposition with Winamp, and $trackurl on Linux
+- No longer controls the player. /np play, pause, next and previous are gone
+
+## 1.2.0
+
+- Says which app plays it
+- Presets for what it says
+- A format of its own for videos
+- New variables: $percent, $endsat, $shuffle, $repeat and $players
+
+## 1.1.0
+
+- The first version: /np, with a format and variables
+- Announces new tracks by itself, if you want that
+- Controls the player, such as with /np next

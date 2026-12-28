@@ -25,9 +25,15 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
     private readonly NewLines _lines = new(Path.Combine(folder, "projects"));
 
     /// <summary>By answer: each is written several times while it comes, and again when a conversation is continued.</summary>
-    private readonly Dictionary<string, (DateTimeOffset Time, Count Count, double? Cost, string Conversation)> _answers = [];
+    private readonly Dictionary<string, Answer> _answers = [];
+
+    /// <summary>What it did today besides, by its id: each tool that it used, and each time that a conversation was made shorter.</summary>
+    private readonly Dictionary<string, (DateTimeOffset Time, bool IsTool)> _done = [];
     private IReadOnlyDictionary<string, ClaudePrice> _prices = new Dictionary<string, ClaudePrice>();
     private DateTimeOffset _usedAt;
+    private string _version = "";
+
+    private sealed record Answer(DateTimeOffset Time, Count Count, double? Cost, string Conversation, string Model, int Searches, bool IsHelper);
 
     /// <summary>The last answer to the user. Claude Code starts helpers too, which can be of another model.</summary>
     private (DateTimeOffset At, string Model, string Effort, long Context, string Conversation) _last = (default, "", "", 0, "");
@@ -40,7 +46,7 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
 
     public static ClaudeCode OfUser()
     {
-        var home = Environment.GetEnvironmentVariable("USERPROFILE") ?? Environment.GetEnvironmentVariable("HOME") ?? "";
+        var home = Environment.GetEnvironmentVariable("AIUSAGE_HOME") ?? Environment.GetEnvironmentVariable("USERPROFILE") ?? Environment.GetEnvironmentVariable("HOME") ?? "";
         var own = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") is { Length: > 0 } folder ? folder : null;
         var its = own ?? Path.Combine(home, ".claude");
         return new(its, new ClaudeLimits(Path.Combine(home, ".plain-usage.json"), Path.Combine(own ?? home, ".claude.json"), Path.Combine(its, "applecat-status.json")));
@@ -54,6 +60,11 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
             _answers.Remove(old);
         }
 
+        foreach (var old in _done.Where(d => d.Value.Time < today).Select(d => d.Key).ToList())
+        {
+            _done.Remove(old);
+        }
+
         (var plan, _prices) = limits.Account();
         _lines.Read(today, now - Day.Longest, (_, line) => See(line, today), static _ => { }, () => _last.At > DateTimeOffset.MinValue);
         if (_usedAt < now - Day.Longest)
@@ -62,17 +73,21 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
         }
 
         var all = _answers.Values;
-        return new Usage(Name, Words.Model(_last.Model), all.Aggregate(default(Count), (sum, a) => sum + a.Count), limits.Read(now, _usedAt), _usedAt)
+        Share Of(bool isHelper) => all.Where(a => a.IsHelper == isHelper).Aggregate(default(Share), (sum, a) => sum + new Share(a.Count, 1, a.Cost));
+        return new Usage(Name, Words.Model(_last.Model), Of(isHelper: false), Of(isHelper: true), limits.Read(now, _usedAt), _usedAt)
         {
             Effort = _last.Effort,
             Plan = plan,
             Context = _last.Context,
             Window = limits.WindowOf(_last.Conversation) is > 0 and var window ? window : WindowOf(_last.Model),
-            Answers = all.Count,
             Conversations = all.Select(a => a.Conversation).Distinct().Count(),
-
-            // Without the price of one of them it would be too little.
-            Cost = all.Count > 0 && all.All(a => a.Cost is not null) ? all.Sum(a => a.Cost) : null,
+            Conversation = all.Where(a => a.Conversation == _last.Conversation).Aggregate(default(Count), (sum, a) => sum + a.Count),
+            Models = [.. all.GroupBy(a => Words.Model(a.Model)).OrderByDescending(g => g.Count()).Select(g => g.Key)],
+            Worked = Words.Worked(all.Select(a => a.Time)),
+            Tools = _done.Values.Count(d => d.IsTool),
+            Searches = all.Sum(a => a.Searches),
+            Shortened = _done.Values.Count(d => !d.IsTool),
+            Version = _version,
         };
     }
 
@@ -109,6 +124,11 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
                     _last.Context = left;
                 }
 
+                if (time >= today && all.In("uuid").Text() is { Length: > 0 } own)
+                {
+                    _done[own] = (time, false);
+                }
+
                 return;
             }
 
@@ -128,9 +148,20 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
                 _last = (time, model, all.In("effort").Text(), count.Read + count.Repeated, all.In("sessionId").Text());
             }
 
+            _version = all.In("version").Text() is { Length: > 0 } version ? version : _version;
+            if (time >= today && message.In("content") is { ValueKind: JsonValueKind.Array } parts)
+            {
+                // Only which kind each part is.
+                foreach (var part in parts.EnumerateArray().Select(p => (JsonElement?)p).Where(p => p.In("type").Text() == "tool_use" && p.In("id").Text().Length > 0))
+                {
+                    _done[part.In("id").Text()] = (time, true);
+                }
+            }
+
             if (time >= today && message.In("id").Text() is { Length: > 0 } id && (!_answers.TryGetValue(id, out var known) || count.Tokens >= known.Count.Tokens))
             {
-                _answers[id] = (time, count, _prices.TryGetValue(model, out var price) ? price.Of(its) : null, all.In("sessionId").Text());
+                _answers[id] = new(time, count, _prices.TryGetValue(model, out var price) ? price.Of(its) : null, all.In("sessionId").Text(), model,
+                    (int)its.In("server_tool_use").In("web_search_requests").Number(), isHelper);
             }
         }
     }

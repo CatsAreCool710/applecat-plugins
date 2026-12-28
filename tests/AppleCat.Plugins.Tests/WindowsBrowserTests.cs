@@ -44,7 +44,14 @@ public sealed class WindowsBrowserTests : IDisposable
     [InlineData("Cats - [InPrivate] - Microsoft Edge", true)]
     [InlineData("Cats \u2014 Mozilla Firefox Private Browsing", true)]
     [InlineData("Cats - YouTube - Brave (Private)", true)]
+    [InlineData("Cats - YouTube - Google Chrome (Inkognito)", true)]
+    [InlineData("Katzen \u2014 Mozilla Firefox Privater Modus", true)]
+    [InlineData("Chats - Navigation priv\u00e9e - Brave (Priv\u00e9)", true)]
     [InlineData("Cats - YouTube - Google Chrome", false)]
+    [InlineData("Cats - Google Chrome Beta", false)]
+    [InlineData("Cats - Google Chrome - Ann", false)]
+    [InlineData("Cats \u2014 Firefox Developer Edition", false)]
+    [InlineData("Is Firefox good? \u2014 Mozilla Firefox", false)]
     [InlineData("My private garden - Brave", false)]
     public void Private_windows_are_known(string title, bool isPrivate) => Assert.Equal(isPrivate, Pages.IsPrivate(title));
 
@@ -60,6 +67,13 @@ public sealed class WindowsBrowserTests : IDisposable
     [InlineData("https://example.org/a?id=5&utm_source=x&fbclid=1#part", "https://example.org/a?id=5#part")]
     [InlineData("https://www.youtube.com/watch?v=abc&si=me&t=5", "https://www.youtube.com/watch?v=abc&t=5")]
     [InlineData("https://example.org/reset?token=abc", null)]
+    [InlineData("https://example.org/a?session_id=abc", null)]
+    [InlineData("https://example.org/a?sessionid=abc", null)]
+    [InlineData("https://example.org/a;jsessionid=abc?b=1", null)]
+    [InlineData("https://example.org/a?x-auth-key=abc", null)]
+    [InlineData("https://example.org/a?s=0123456789abcdef0123456789abcdef", null)]
+    [InlineData("https://example.org/a?author=ann&title=some-long-name-of-a-page-from-2026", "https://example.org/a?author=ann&title=some-long-name-of-a-page-from-2026")]
+    [InlineData("https://www.google.com/search?q=cats&ei=0123456789abcdef0123456789abcdef", "https://www.google.com/search?q=cats")]
     [InlineData("https://example.org/in#access_token=abc", null)]
     [InlineData("https://ann:pw@example.org/", null)]
     [InlineData("http://192.168.1.1/admin", null)]
@@ -73,7 +87,7 @@ public sealed class WindowsBrowserTests : IDisposable
     public void Tells_the_page_and_lists_the_tabs() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
-        Assert.Equal(2, PluginTests.Install(t, typeof(BrowserExtrasPlugin), _folder).OwnSettings.Count);
+        Assert.Equal(6, PluginTests.Install(t, typeof(BrowserExtrasPlugin), _folder).OwnSettings.Count);
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/plugin unload BrowserExtras"));
         List<Page> pages =
         [
@@ -89,8 +103,19 @@ public sealed class WindowsBrowserTests : IDisposable
         var here = t.Network.Open("#a", ConversationKind.Channel);
         t.App.Current = here;
         Assert.True(await Commands.TypedAsync(t.App, here, "/www -me"));
-        Assert.EndsWith("is reading Cats https://example.org/cats", t.App.Announcer.Last, StringComparison.Ordinal);
-        Assert.Equal("example.org Firefox 3", Variables.Fill("$pagesite $browser $pagecount", t.Network));
+        Assert.EndsWith("is reading Cats https://example.org/cats in Firefox", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Equal("example.org Firefox 3 tabs", Variables.Fill("$pagesite $browser $pagecount", t.Network));
+        Assert.True(await Commands.TypedAsync(t.App, here, "/www brave title, browser -me"));
+        Assert.EndsWith("Song - YouTube Brave", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.False(await Commands.TypedAsync(t.App, here, "/www brave link -me"));
+        Assert.False(await Commands.TypedAsync(t.App, here, "/www opera"));
+        Assert.Contains("Open are Firefox, Brave", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, here, "/pages all -me"));
+        Assert.EndsWith("is reading Cats, Song - YouTube and Mail", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, here, "/set standin.pages_most 1"));
+        Assert.Equal("Cats https://example.org/cats and 2 more", Variables.Fill("$pagelinks", t.Network));
+        Assert.True(await Commands.TypedAsync(t.App, here, "/browsers -me"));
+        Assert.EndsWith("has 3 tabs open: Firefox with 1 tab, Brave with 2 tabs", t.App.Announcer.Last, StringComparison.Ordinal);
 
         await Commands.TypedAsync(t.App, here, "/pages");
         Assert.Equal(["Cats, shown, Firefox window 1, https://example.org/cats?utm_source=x", "Song - YouTube, playing sound, shown, Brave window 2", "Mail, Brave window 2"], here.Lines.TakeLast(3).Select(l => l.Text));

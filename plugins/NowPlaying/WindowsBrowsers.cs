@@ -32,9 +32,16 @@ internal static class WindowsBrowsers
     /// <summary>The address, or nothing when it can't be known. Only the tab that a window shows tells it.</summary>
     public static string AddressOf(Playing playing) => Once(_addresses, playing, static p =>
     {
-        foreach (var (window, title, program) in WindowsOf(p))
+        // When one that keeps no history has the same title, it can be that one that plays.
+        var its = WindowsOf(p).Where(w => Has(w.Title, p)).ToList();
+        if (its.Exists(w => WindowsPages.IsPrivate(w.Window, w.Title)))
         {
-            if (Has(title, p) && WebAddresses.Clean(WindowsPages.AddressOf(window, program)) is { Length: > 0 } address)
+            return "";
+        }
+
+        foreach (var (window, _, program) in its)
+        {
+            if (WebAddresses.Clean(WindowsPages.AddressOf(window, program)) is { Length: > 0 } address)
             {
                 return address;
             }
@@ -52,7 +59,7 @@ internal static class WindowsBrowsers
         var windows = WindowsOf(playing);
         foreach (var (window, title, program) in windows)
         {
-            if (Has(title, playing) && !WindowsPages.IsPrivate(title) && WebSites.OfTitle(WindowsPages.WithoutBrowser(title)) is { Length: > 0 } site)
+            if (Has(title, playing) && !WindowsPages.IsPrivate(window, title) && WebSites.OfTitle(WindowsPages.WithoutBrowser(title)) is { Length: > 0 } site)
             {
                 return site;
             }

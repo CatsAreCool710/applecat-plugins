@@ -45,6 +45,9 @@ internal sealed record MediaAnswer(bool IsDone, string Text)
 
     /// <summary>The player to control from now on, when that was chosen.</summary>
     public string? Player { get; init; }
+
+    /// <summary>The user wanted to know this, so it is told whatever they chose to hear.</summary>
+    public bool IsAsked { get; init; }
 }
 
 /// <summary>Understands what comes after /media, and has a player do it.</summary>
@@ -92,12 +95,12 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
             if (what == "list")
             {
                 return all.Count == 0 ? new(false, "No player is open")
-                    : new(true, all.Count == 1 ? "1 player listed" : $"{all.Count} players listed") { Lines = [.. all.Select(Describe)] };
+                    : new(true, all.Count == 1 ? "1 player listed" : $"{all.Count} players listed") { Lines = [.. all.Select(Describe)], IsAsked = true };
             }
 
             if (what == "use")
             {
-                return Use(rest, all);
+                return Use(rest, all) with { IsAsked = true };
             }
 
             if (Choose(all, wanted) is not { } player)
@@ -110,7 +113,7 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
             where = all.Count > 1 ? $", {before.Player}" : "";
             if (what.Length == 0)
             {
-                return new(true, Describe(player));
+                return new(true, Describe(player)) { IsAsked = true };
             }
 
             done = await DoAsync(player, what, rest, choices).ConfigureAwait(false);
@@ -213,6 +216,8 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
                 return await SeekAsync(player, rest).ConfigureAwait(false);
             case "volume":
                 return await VolumeAsync(player, rest, choices).ConfigureAwait(false);
+            case "unmute" when !player.IsMuted:
+                return new(true, "The sound is on already");
             case "mute" or "unmute":
                 // Asking again turns the sound back on, as on a keyboard.
                 var isOn = what == "mute" && !player.IsMuted;
@@ -274,7 +279,7 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
         var now = player.Now.Volume;
         if (now is null || to.Length == 0)
         {
-            return now is null ? new(false, WhyNot(player, Deed.Volume)) : new(true, player.IsMuted ? $"Muted, volume {now}%" : $"Volume {now}%");
+            return now is null ? new(false, WhyNot(player, Deed.Volume)) : new(true, !player.IsMuted ? $"Volume {now}%" : now == 0 ? "Muted" : $"Muted, volume {now}%") { IsAsked = true };
         }
 
         var (sign, text) = to.ToUpperInvariant() switch
@@ -289,7 +294,7 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
         }
 
         number = Math.Clamp(sign switch { '+' => now.Value + number, '-' => now.Value - number, _ => number }, 0, 100);
-        return await TellAsync(player, new(Deed.Volume) { Volume = number }, $"Volume {number}%").ConfigureAwait(false);
+        return await TellAsync(player, new(Deed.Volume) { Volume = number }, $"Volume {number}%" + (player.IsMuted && now > 0 ? ", still muted" : "")).ConfigureAwait(false);
     }
 
     private static async Task<MediaAnswer> TellAsync(IPlayer player, Order order, string done) =>

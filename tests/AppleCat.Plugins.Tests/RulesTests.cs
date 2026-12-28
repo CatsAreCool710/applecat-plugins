@@ -1,0 +1,85 @@
+// Plugins for AppleCat
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using AppleCat.Core.Extensions;
+using AppleCat.Core.Tests;
+
+namespace AppleCat.Plugins.Tests;
+
+/// <summary>What every plugin here has to have.</summary>
+public sealed class RulesTests : IDisposable
+{
+    private static readonly string _root = Root();
+    private readonly string _folder = Directory.CreateTempSubdirectory("applecat-test-").FullName;
+
+    public static TheoryData<string> Plugins => [.. Directory.EnumerateDirectories(Path.Combine(_root, "plugins")).Where(d => File.Exists(Path.Combine(d, "package.json"))).Select(d => Path.GetFileName(d)!)];
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    private static string Root()
+    {
+        var folder = AppContext.BaseDirectory;
+        if (Environment.GetEnvironmentVariable("APPLECAT_PLUGINS") is { Length: > 0 } own)
+        {
+            return own;
+        }
+
+        folder = Path.GetDirectoryName(Here())!;
+        while (!File.Exists(Path.Combine(folder, "applecat-plugins.slnx")))
+        {
+            folder = Path.GetDirectoryName(folder) ?? throw new DirectoryNotFoundException("The repository isn't there");
+        }
+
+        return folder;
+    }
+
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string file = "") => file;
+
+    [Theory]
+    [MemberData(nameof(Plugins))]
+    public void Every_plugin_has_a_changelog_with_what_its_package_says(string name)
+    {
+        var folder = Path.Combine(_root, "plugins", name);
+        using var package = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "package.json")));
+        var log = File.ReadAllText(Path.Combine(folder, "CHANGELOG.md")).ReplaceLineEndings("\n");
+        var newest = Regex.Match(log, "^## (.+)$", RegexOptions.Multiline).Groups[1].Value;
+        Assert.Equal(package.RootElement.GetProperty("version").GetString(), newest);
+        Assert.All(package.RootElement.GetProperty("changes").EnumerateArray(), change =>
+        {
+            var part = log[log.IndexOf($"## {change.GetProperty("version").GetString()}\n", StringComparison.Ordinal)..];
+            Assert.All(change.GetProperty("what").EnumerateArray(), what => Assert.Contains($"- {what.GetString()}\n", part, StringComparison.Ordinal));
+        });
+        Assert.Contains($"(plugins/{name}/README.md)", File.ReadAllText(Path.Combine(_root, "README.md")), StringComparison.Ordinal);
+    }
+
+    /// <summary>Its commands, variables and settings, by the names that people see.</summary>
+    [Theory]
+    [MemberData(nameof(Plugins))]
+    public void Every_plugin_has_a_README_with_all_that_it_adds(string name) => OneThread.Run(async () =>
+    {
+        var type = AppDomain.CurrentDomain.GetAssemblies().Concat(Directory.EnumerateFiles(AppContext.BaseDirectory, name + ".dll").Select(System.Reflection.Assembly.LoadFrom))
+            .First(a => a.GetName().Name == name).GetExportedTypes().Single(t => typeof(IPlugin).IsAssignableFrom(t));
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var it = PluginTests.Install(t, type, _folder);
+        var text = File.ReadAllText(Path.Combine(_root, "plugins", name, "README.md"));
+        var missing = it.Commands.Select(c => "/" + c.Command.Name).Concat(it.Variables.Select(v => "$" + v.Name)).Concat(it.OwnSettings.Select(s => s.Label.Split(" (")[0].Split(':')[0]))
+            .Where(n => !text.Contains(n, StringComparison.OrdinalIgnoreCase)).ToList();
+        Assert.True(missing.Count == 0, $"{name}'s README doesn't have {string.Join(", ", missing)}");
+    });
+}

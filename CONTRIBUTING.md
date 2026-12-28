@@ -11,10 +11,10 @@ You don't have to send a plugin here to share it. The [plugin template](https://
 A pull request adds, changes or removes **one** plugin, so that every change can be read in full. For a new one, open an issue first and say what it is for. That saves you work if it doesn't fit.
 
 1. Fork this repository, make a branch from `dev`, and run `scripts/setup-dev.sh` once (on Windows, in Git Bash). You need the .NET 11 SDK.
-2. Put your plugin in `plugins/MyPlugin`: a project `MyPlugin.csproj`, a public class that is an `IPlugin`, and a `package.json`. Add the project to `applecat-plugins.slnx`.
+2. Put your plugin in `plugins/MyPlugin`: a project `MyPlugin.csproj`, a public class that is an `IPlugin`, a `package.json`, a `README.md` and a `CHANGELOG.md`. Add the project to `applecat-plugins.slnx`.
 3. Try it: `scripts/pack.sh` makes `artifacts/packages/MyPlugin.applecat`, and `/plugin install FILE` installs it in AppleCat.
 4. Write a test for what it does, in `tests/AppleCat.Plugins.Tests`.
-5. Add a part about it to `README.md`, and a line to `CHANGELOG.md`.
+5. Add a sentence or two about it to the `README.md` of the repository, with a link to its own, and a line to the `CHANGELOG.md` there.
 6. Run `scripts/check.sh`, and open the pull request against `dev`. The form asks for what is needed.
 
 Send the source, not a built library. The packages are always built here.
@@ -41,6 +41,13 @@ Send the source, not a built library. The packages are always built here.
 - `author` is your name or nick. Whoever changes someone else's plugin keeps the name that is there and adds theirs, with a comma between.
 - `license` is the GNU General Public License, version 3 or later, or one that goes with it, such as MIT, BSD-3-Clause, Apache-2.0 or MPL-2.0, by its [SPDX name](https://spdx.org/licenses/).
 - `systems` is only for a plugin that doesn't work on all of them.
+
+## README.md and CHANGELOG.md
+
+Every plugin has both in its own folder, and a test looks for them.
+
+- `README.md` tells people who use it what it does, with every command, setting and variable that it adds, what it sends to others or to a website, and on which systems it works.
+- `CHANGELOG.md` has a heading for every version, such as `## 1.1.0`, the newest first, with the same lines as `changes` in `package.json`.
 
 How plugins are written is in [AppleCat's guide](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/scripting.md#plugins).
 
@@ -71,7 +78,7 @@ Ask whoever wrote it first, in an issue, unless it is broken and you fix that.
 - **`scripts/check.sh`** runs every check and test. Tests that need Windows only run there.
 - **`dev`** is where work happens. **`main`** is stable and only takes merges from `dev`, when `scripts/check.sh` passes.
 - **Commits:** the first line is a plain sentence of 72 characters at most that says what changes for someone, such as `Tell the genre of what is playing`. After an empty line, say why and how it was tried.
-- **What people would notice** gets a line in `CHANGELOG.md` and a new version in `package.json`.
+- **What people would notice** gets a line in `CHANGELOG.md`, and a new version in the plugin's `package.json` and `CHANGELOG.md`.
 - **The license** of the repository is the GNU General Public License, version 3 or later. `scripts/headers.sh --add` writes its notice into new files.
 
 To keep builds from taking the whole processor, `git config applecat.jobs 4` lets the scripts use four at a time.

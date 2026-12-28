@@ -25,10 +25,14 @@ internal static class PageAddresses
     {
         "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "twclid", "ttclid", "igsh", "igshid", "mc_cid", "mc_eid", "_ga", "_gl", "_hsenc", "_hsmi",
         "mkt_tok", "vero_id", "wickedid", "oly_enc_id", "oly_anon_id", "ref_src", "ref_url", "si", "feature", "pp", "cvid", "ocid", "spm", "scm",
+        "ved", "ei", "gs_lp", "gs_lcrp", "sca_esv", "sclient", "aqs", "oq", "sourceid", "sxsrf", "usg", "iflsig", "uact", "form", "ghc", "_trksid", "_trkparms", "pf_rd_r", "pf_rd_p", "pd_rd_r", "pd_rd_w", "pd_rd_wg", "crid", "sprefix", "qid",
     };
 
     /// <summary>These can let someone else in as the user, so an address with one is told to nobody.</summary>
-    private static readonly string[] _secrets = ["token", "session", "sid", "password", "passwd", "pwd", "secret", "auth", "apikey", "api_key", "access_key", "signature", "sig", "jwt", "otp", "code", "ticket", "invite_token"];
+    private static readonly string[] _secrets = ["token", "session", "sessid", "password", "passwd", "secret", "apikey", "accesskey", "signature", "jwt", "credential", "authkey", "authorization", "ticket", "nonce", "saml"];
+
+    /// <summary>These only by themselves, since they are parts of harmless words too.</summary>
+    private static readonly string[] _secretWords = ["sid", "pwd", "pw", "pass", "auth", "oauth", "key", "sig", "otp", "code", "sess", "hmac", "policy", "expires", "invite"];
 
     private static readonly string[] _private = [".local", ".localhost", ".lan", ".home", ".internal", ".intranet", ".home.arpa", ".test"];
 
@@ -46,7 +50,7 @@ internal static class PageAddresses
         }
 
         var parts = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
-        if (uri.UserInfo.Length > 0 || Array.Exists(parts, IsSecret) || uri.Fragment.TrimStart('#').Split('&').Any(p => p.Contains('=', StringComparison.Ordinal) && IsSecret(p)))
+        if (uri.UserInfo.Length > 0 || Array.Exists(parts, IsSecret) || uri.AbsolutePath.Split(';').Skip(1).Any(IsSecret) || uri.Fragment.TrimStart('#').Split('&').Any(p => p.Contains('=', StringComparison.Ordinal) && IsSecret(p)))
         {
             return (null, "Its address has something like a password in it");
         }
@@ -60,6 +64,19 @@ internal static class PageAddresses
     private static bool IsSecret(string part)
     {
         var name = Name(part);
-        return Array.Exists(_secrets, s => name.Equals(s, StringComparison.OrdinalIgnoreCase) || (s.Length > 4 && name.EndsWith(s, StringComparison.OrdinalIgnoreCase)));
+        if (_traces.Contains(name))
+        {
+            // It is left out anyway.
+            return false;
+        }
+
+        var words = name.Split(['-', '_', '.', '[', ']'], StringSplitOptions.RemoveEmptyEntries);
+        var plain = string.Concat(words);
+        return Array.Exists(_secrets, s => plain.Contains(s, StringComparison.OrdinalIgnoreCase)) || words.Any(w => _secretWords.Contains(w, StringComparer.OrdinalIgnoreCase))
+            || IsRandom(Uri.UnescapeDataString(part[(part.IndexOf('=', StringComparison.Ordinal) + 1)..]));
     }
+
+    /// <summary>Something long that nobody could have typed is likelier a key than the name of something.</summary>
+    private static bool IsRandom(string value) => value.StartsWith("eyJ", StringComparison.Ordinal)
+        || (value.Length >= 32 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '+' or '/' or '=') && value.Count(char.IsAsciiDigit) >= 4 && value.Any(char.IsAsciiLetter) && value.Count(c => c is '-' or '_') < 3);
 }

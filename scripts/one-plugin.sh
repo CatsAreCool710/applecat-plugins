@@ -19,26 +19,41 @@
 #
 #
 # Fails when what changed since a commit is about more than one plugin, or when a plugin changed and
-# its version didn't. For pull requests from others: scripts/one-plugin.sh BASE
+# its version didn't go up. Some plugins share files, so a change to one can need a new version of
+# another too. For pull requests from others: scripts/one-plugin.sh BASE
 set -eu
 cd "$(dirname "$0")/.."
 
 base=$(git merge-base "$1" HEAD)
-names=$(git diff --name-only --no-renames "$base" HEAD -- plugins | sed -n -E 's#^plugins/([^/]+)/.*#\1#p' | sort -u)
+changed=$(git diff --name-only --no-renames "$base" HEAD -- plugins)
+
+# The version and what is written about a plugin may change along with another.
+names=$(printf '%s\n' "$changed" | grep -v -E '/(package\.json|README\.md|CHANGELOG\.md)$' | sed -n -E 's#^plugins/([^/]+)/.*#\1#p' | sort -u)
 count=$(printf '%s' "$names" | grep -c . || true)
 if [ "$count" -gt 1 ]; then
     echo "One plugin per pull request, please. This one changes $count:" >&2
     printf '%s\n' "$names" >&2
     exit 1
 fi
-[ "$count" -eq 1 ] || exit 0
 
-file=plugins/$names/package.json
-[ -f "$file" ] || exit 0
+# Whoever has a changed file in its project.
+sharing=$(printf '%s\n' "$changed" | sed -n -E 's#^plugins/([^/]+/[^/]+\.cs)$#\1#p' | while read -r file; do
+    grep -l -F "../$file" plugins/*/*.csproj || true
+done | sed -E 's#^plugins/([^/]+)/.*#\1#' | sort -u)
+
 version() { sed -n -E 's#^  "version": "([^"]+)".*#\1#p' | head -n 1; }
-now=$(version <"$file")
-before=$(git show "$base:$file" 2>/dev/null | version || true)
-if [ -z "$now" ] || [ "$now" = "$before" ]; then
-    echo "$names changed, so the version in $file has to go up from ${before:-nothing}." >&2
-    exit 1
-fi
+isWrong=0
+for name in $names $sharing; do
+    file=plugins/$name/package.json
+    [ -f "$file" ] || continue
+    now=$(version <"$file")
+    before=$(git show "$base:$file" 2>/dev/null | version || true)
+    if ! printf '%s' "$now" | grep -q -E '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+        echo "The version in $file has to be three numbers, such as 1.2.0." >&2
+        isWrong=1
+    elif [ "$now" = "$before" ] || [ "$(printf '%s\n' "$before" "$now" | sort -V | tail -n 1)" != "$now" ]; then
+        echo "$name changed, so the version in $file has to go up from ${before:-nothing}." >&2
+        isWrong=1
+    fi
+done
+exit "$isWrong"

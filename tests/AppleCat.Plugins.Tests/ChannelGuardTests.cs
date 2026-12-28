@@ -119,11 +119,13 @@ public sealed class ChannelGuardTests
         Task<bool> Type(string text) => Commands.TypedAsync(t.App, channel, text);
 
         // Op by account, after a moment, and not for the nick alone.
-        Assert.True(await Type("/autoop add annsaccount"));
+        Assert.True(await Asking(server, Type("/autoop add annsaccount"), "annsaccount", ":s 401 me annsaccount :No such nick"));
         Assert.False(await Type("/autoop add ann!*@*"));
-        Assert.False(await Type("/autovoice add bob"));
+        Assert.False(await Asking(server, Type("/autoop add bob"), "bob", ":s 311 me bob u host3 * :Bob"));
         Assert.Contains("isn't logged in", t.Listener.Said[^1], StringComparison.Ordinal);
         await server.Send(":ann!u@host1 JOIN #a annsaccount :Ann", ":annsaccount!u@host2 JOIN #a * :Not Ann");
+        await Ticking(t, server.Expect("WHOIS annsaccount"));
+        await server.Send(":s 311 me annsaccount u host2 * :Not Ann", ":s 318 me annsaccount :End");
         Assert.Equal("MODE #a +o ann", await Ticking(t, server.Expect("MODE #a +o")));
         await server.Send(":me!u@h MODE #a +o ann");
 
@@ -154,12 +156,90 @@ public sealed class ChannelGuardTests
         await t.Until(() =>
         {
             t.App.Tick();
-            return channel.Lines.Any(l => l.Text.StartsWith("bob3 has the same address as", StringComparison.Ordinal));
-        }, "the clones");
+            return channel.Lines.Any(l => l.Text.Contains("bob3", StringComparison.Ordinal) && l.Text.Contains("the same address", StringComparison.Ordinal));
+        }, "the clones", 15);
         Assert.True(await Type("/clones"));
         Assert.Contains("have the same address", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/clones"));
     });
+
+    /// <summary>Voice for people that are known by an account or an address, and for everyone who joins.</summary>
+    [Fact]
+    public void Voice_is_given_to_the_right_people_once() => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), clock: null, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+
+        // A server that doesn't say with a join who is logged in.
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :@me cat dan eve", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, channel, text);
+
+        // Someone without an account is known by their address, and gets it right away.
+        Assert.True(await Asking(server, Type("/autovoice add dan"), "dan", ":s 311 me dan ~d host9 * :Dan"));
+        Assert.Contains("known by their address: added *!~d@host9", t.Listener.Said[^1], StringComparison.Ordinal);
+        await server.Send(":dan!~d@host9 PRIVMSG #a :hi");
+        await server.Send(":dan!~d@host9 PART #a", ":dan!~d@host9 JOIN #a");
+        Assert.Equal("MODE #a +v dan", await Ticking(t, server.Expect("MODE #a")));
+        await server.Send(":me!u@h MODE #a +v dan");
+
+        // Another operator took it, so it isn't given again until dan is here anew.
+        await server.Send(":cat!c@host5 MODE #a -v dan");
+        await t.Until(() => channel.FindPerson("dan")!.Status.Length == 0, "the voice to go");
+        await server.Send(":dan!~d@host9 NICK dan2");
+        await t.Until(() => channel.FindPerson("dan2") is not null, "the new nick");
+
+        // Someone with an account that the server doesn't tell of is asked about.
+        Assert.True(await Asking(server, Type("/autovoice add eve"), "eve", ":s 311 me eve e host7 * :Eve", ":s 330 me eve evesaccount :is logged in as"));
+        Assert.Contains("by the account evesaccount", t.Listener.Said[^1], StringComparison.Ordinal);
+        var voiced = Ticking(t, server.Expect("MODE #a"));
+        Assert.Equal("MODE #a +v eve", await voiced);
+        await server.Send(":me!u@h MODE #a +v eve");
+
+        // The same nick with another account isn't the same person, and nothing was sent for dan2.
+        await server.Send(":eve!e@host7 PART #a");
+        await server.Send(":eve!x@host8 JOIN #a");
+        await Ticking(t, server.Expect("WHOIS eve"));
+        await server.Send(":s 311 me eve x host8 * :Not Eve", ":s 330 me eve another :is logged in as", ":s 318 me eve :End");
+
+        // Everyone who joins, and none of those who are here.
+        Assert.True(await Type("/autovoice add *"));
+        await server.Send(":fay!f@host1 JOIN #a", ":gus!g@host2 JOIN #a");
+        Task<string> next = server.Expect("");
+        while (!(await Ticking(t, next)).StartsWith("MODE", StringComparison.Ordinal))
+        {
+            // They are asked about first.
+            if (next.Result.Split(' ') is ["WHOIS", .., var nick])
+            {
+                await server.Send($":s 318 me {nick} :End");
+            }
+
+            next = server.Expect("");
+        }
+
+        Assert.Equal("MODE #a +vv fay gus", next.Result);
+        Assert.True(await Type("/autovoice"));
+        Assert.Contains("everyone who joins", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.True(await Type("/autovoice remove evesaccount"));
+        Assert.False(await Type("/autovoice remove evesaccount"));
+        Assert.False(await Type("/autovoice add"));
+    });
+
+    /// <summary>Answers what a command asks the server about someone.</summary>
+    private static async Task<bool> Asking(ScriptedServer server, Task<bool> command, string nick, params string[] lines)
+    {
+        await server.Expect("WHOIS " + nick);
+        await server.Send([.. lines, $":s 318 me {nick} :End"]);
+        return await command;
+    }
 
     private static async Task<string> Ticking(TestApp t, Task<string> expected)
     {

@@ -30,6 +30,7 @@ namespace AiUsage;
 public sealed class AiUsagePlugin : IPlugin
 {
     private const string Announcing = "Announcing";
+    private const string Numbers = "Numbers";
     private static readonly TimeSpan _step = TimeSpan.FromSeconds(30);
 
     /// <summary>The tool is in use when it answered this lately. It is no longer than the shortest time between two announcements, so that none is about the same use.</summary>
@@ -37,14 +38,36 @@ public sealed class AiUsagePlugin : IPlugin
     private static readonly ImmutableArray<(string Name, string Value)> _presets =
     [
         ("Tool, model, limits and tokens", "/me is using $aiagent[ with $aimodel][, $aiusage][, $aitokens tokens today]"),
-        ("Tool and limits", "/me is using $aiagent[, $aiusage]"),
-        ("Limits, and when they start again", "/me is using $aiagent[, $aiusage][, which starts again in $aireset]"),
-        ("Tool and tokens", "/me is using $aiagent[, $aitokens tokens today]"),
         ("Tool and model", "/me is using $aiagent[ with $aimodel]"),
         ("Tool, model, effort and context", "/me is using $aiagent[ with $aimodel][ at $aieffort effort][, with its context at $aicontext]"),
-        ("Tool, answers, tokens and what they would cost", "/me is using $aiagent[, $aianswers answers today][, $aitokens tokens][, worth $aicost]"),
-        ("Everything", "/me is using $aiagent[ with $aimodel][ at $aieffort effort][, $aiusage][, which starts again in $aireset][, context $aicontext][, $aianswers answers][ and $aitokens tokens today][, worth $aicost]"),
+        ("Tool and limits", "/me is using $aiagent[, $aiusage]"),
+        ("Limits, and when they start again", "/me is using $aiagent[, $aiusage][, which starts again in $aireset]"),
+        ("What is left of the limits", "/me is using $aiagent[, with $aileft left]"),
+        ("Tool and tokens", "/me is using $aiagent[, $aitokens tokens today]"),
+        ("Tokens in detail", "/me is using $aiagent[, $airead tokens read today][, $aiwritten written][, $aithinking of them thinking][, $airepeated read again]"),
+        ("The work of today", "/me worked with $aiagent today[ for $aitime][ in $aichats][, $aianswers][, $aitools]"),
+        ("Answers, tokens and what they would cost", "/me is using $aiagent[, $aianswers today][, $aitokens tokens][, worth $aicost]"),
+        ("Every tool used today", "/me used $aiall today"),
+        ("Everything", "/me is using $aiagent[ $aiversion][ with $aimodel][ at $aieffort effort][, $aiusage][, which starts again in $aireset][, context $aicontext][, $aianswers][ and $aitokens tokens][ in $aitime today][, $aitools][, worth $aicost]"),
     ];
+
+    /// <summary>Something to tell of a tool.</summary>
+    /// <param name="Name">What the user types for it. Its variable is the same after "ai".</param>
+    /// <param name="IsPrivate">It says something about the user, and not only about the work.</param>
+    private sealed record Part(string Name, string Title, string About, Func<Usage, string> Read, bool IsPrivate = false)
+    {
+        public string Variable => "ai" + Name;
+    }
+
+    private readonly List<Part> _parts = [];
+    private Func<string> _which = static () => "all";
+    private Func<string> _numbers = static () => "short";
+    private Func<string> _repeated = static () => "off";
+    private Func<string> _helpers = static () => "on";
+    private Func<string> _warnAt = static () => "0";
+
+    /// <summary>The limits that the user was told of, until they start again.</summary>
+    private readonly HashSet<(string Tool, string Limit, DateTimeOffset? Resets)> _warned = [];
 
     private readonly ExtensionSetting _announcing = new("announce", "Announce your AI usage here while you work", "off") { Kind = ExtensionSettingKind.Switch };
     private readonly ImmutableArray<IAgent> _agents = [Codex.OfUser(), ClaudeCode.OfUser()];
@@ -85,30 +108,39 @@ public sealed class AiUsagePlugin : IPlugin
         _isAnnounced = applecat.AddConversationSetting(_announcing);
         _every = applecat.AddSetting(new ExtensionSetting("announce_every", "Announce at most once every (minutes)", "60") { Kind = ExtensionSettingKind.Number, Least = 10, Most = 1440, Tab = Announcing });
 
-        void Add(string name, string about, Func<Usage, string> read) => applecat.AddVariable(name, about, () => Now() is { } usage ? read(usage) : "");
-        Add("aiagent", "the AI tool that is open, such as Codex or Claude Code. Without one, all of these are empty", u => u.Agent);
-        Add("aimodel", "the model that it used", u => u.Model);
-        Add("aiusage", "how much of its limits you have used, such as 49% of this week's limit", u => Words.Of(u.Limits));
-        Add("aileft", "how much of its limits you have left, such as 51% of this week's limit", u => Words.Left(u.Limits));
-        Add("aireset", "how long it is until the first of these limits starts again, such as 5 days", u => u.Limits is [{ Resets: { } resets }, ..] ? Words.Of(resets - applecat.App.Clock.GetUtcNow()) : "");
-        Add("aitokens", "how many tokens it read and wrote today, such as 1.2M, without what it read again", u => Words.Of(u.Today.Tokens));
-        Add("airead", "how many tokens it read today for the first time", u => Words.Of(u.Today.Read));
-        Add("aiwritten", "how many tokens it wrote today", u => Words.Of(u.Today.Written));
-        Add("aithinking", "how many of those were thinking", u => Words.Of(u.Today.Thinking));
-        Add("airepeated", "how many tokens it read again today", u => Words.Of(u.Today.Repeated));
-        Add("aieffort", "how hard the model was told to think, such as high", u => u.Effort);
-        Add("aicontext", "how full its context is in your last conversation, such as 46% of 1M", Words.Context);
-        Add("aianswers", "how many answers it gave today, with those of its helpers", u => Words.Number(u.Answers));
-        Add("aichats", "in how many conversations you used it today", u => Words.Number(u.Conversations));
-        Add("aicost", "what today would cost if you paid by use instead of a plan, such as $12.40. Only Claude Code keeps the prices", u => Words.Cost(u.Cost));
-        Add("aiplan", "the plan that you have, such as Pro", u => u.Plan);
+        _which = applecat.AddSetting(new ExtensionSetting("limits", "Limits to tell", "all")
+        {
+            Kind = ExtensionSettingKind.Choice,
+            Choices = ["all", "fullest", "next"],
+            ChoiceLabels = ["All of them", "Only the one that is used most", "Only the one that starts again first"],
+            Tab = Numbers,
+        });
+        _numbers = applecat.AddSetting(new ExtensionSetting("numbers", "Tokens are written", "short")
+        {
+            Kind = ExtensionSettingKind.Choice,
+            Choices = ["short", "full"],
+            ChoiceLabels = ["Short, such as 12.4K", "In full, such as 12,430"],
+            Tab = Numbers,
+        });
+        _repeated = applecat.AddSetting(new ExtensionSetting("count_repeated", "Count what it read again in the tokens of today", "off") { Kind = ExtensionSettingKind.Switch, Tab = Numbers });
+        _helpers = applecat.AddSetting(new ExtensionSetting("count_helpers", "Count the helpers that a tool starts by itself", "on") { Kind = ExtensionSettingKind.Switch, Tab = Numbers });
+        _warnAt = applecat.AddSetting(new ExtensionSetting("warn_at", "Tell me when I have used this much of a limit (percent, 0 for never)", "0") { Kind = ExtensionSettingKind.Number, Most = 100 });
+
+        applecat.AddVariable("aiagent", "the AI tool that is open, such as Codex or Claude Code. Without one, all of these are empty", () => Now()?.Agent ?? "");
+        applecat.AddVariable("aiall", "every AI tool that you used today, with its tokens, such as Codex (581K tokens) and Claude Code (79.4M tokens)",
+            () => string.Join(" and ", _known.Where(u => TokensOf(u.Usage) > 0).Select(u => $"{u.Agent.Name} ({Write(TokensOf(u.Usage))} tokens)")));
+        foreach (var part in Parts(applecat))
+        {
+            _parts.Add(part);
+            applecat.AddVariable(part.Variable, part.About, () => Now() is { } usage ? part.Read(usage) : "");
+        }
 
         applecat.AddCommand(
-            "aiusage", "[codex or claude, list, auto on, auto off, auto list, or settings] [-me]",
-            "Tells this conversation how much you have used the AI tool that you work with. With -me, only you hear it. auto announces it here while you work, and list shows every tool that you use",
+            "aiusage", "[codex or claude] [PART…, parts, list, auto on, auto off, auto list, or settings] [-me]",
+            "Tells this conversation how much you have used the AI tool that you work with, or only some parts of it, such as context. With -me, only you hear it. parts shows every part, list shows every tool that you use, and auto announces it here while you work",
             c => RunAsync(c, applecat, format),
-            (_, words) => words.Count == 1 ? [.. _agents.Select(a => a.Id), "list", "auto", "settings", "-me"]
-                : words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? ["on", "off", "list"] : ["-me"]);
+            (_, words) => words.Count > 1 && words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? words.Count == 2 ? ["on", "off", "list"] : null
+                : [.. words.Count == 1 ? [.. _agents.Select(a => a.Id), "list", "auto", "settings"] : Array.Empty<string>(), "parts", .. _parts.Select(p => p.Name), "-me"]);
         void Offer(string name, string title, string command, Func<ActionTarget, bool> isFor) => applecat.AddAction(
             new ExtensionAction(name, title, t => _ = Commands.DoAsync(applecat.App, t.Conversation!, command)) { Place = ActionPlace.Extras, Group = "AI usage", IsFor = isFor });
         Offer("hear_aiusage", "Hear your AI usage", "/aiusage -me", static t => t.Conversation is not null);
@@ -117,6 +149,59 @@ public sealed class AiUsagePlugin : IPlugin
 
         // The first time takes longest, so it is done before anyone asks.
         _ = ReadAsync(applecat);
+    }
+
+    private Share TodayOf(Usage usage) => _helpers() == "on" ? usage.Today : usage.Own;
+
+    private long TokensOf(Usage usage) => TodayOf(usage).Count is var count && _repeated() == "on" ? count.Tokens + count.Repeated : count.Tokens;
+
+    private string Write(long tokens) => _numbers() == "full" ? Words.Full(tokens) : Words.Of(tokens);
+
+    /// <summary>Those that the user wants to tell.</summary>
+    private IReadOnlyList<Limit> LimitsOf(Usage usage) => usage.Limits.Count < 2 ? usage.Limits : _which() switch
+    {
+        "fullest" => [usage.Limits.MaxBy(l => l.Percent)!],
+        "next" => [usage.Limits[0]],
+        _ => usage.Limits,
+    };
+
+    private IEnumerable<Part> Parts(Extension applecat)
+    {
+        string Until(DateTimeOffset? resets) => resets is { } at ? Words.Of(at - applecat.App.Clock.GetUtcNow()) : "";
+        static Limit? Find(Usage usage, bool isShort) => usage.Limits.FirstOrDefault(l => isShort == l.Name.EndsWith("-hour limit", StringComparison.Ordinal));
+        return
+        [
+            new("model", "Model", "the model that it used", u => u.Model),
+            new("models", "Models today", "every model that answered today, with those of helpers", u => string.Join(", ", u.Models)),
+            new("effort", "Effort", "how hard the model was told to think, such as high", u => u.Effort),
+            new("usage", "Limits used", "how much of its limits you have used, such as 49% of this week's limit", u => Words.Of(LimitsOf(u))),
+            new("left", "Limits left", "how much of its limits you have left, such as 51% of this week's limit", u => Words.Left(LimitsOf(u))),
+            new("reset", "Starts again in", "how long it is until the first of these limits starts again, such as 5 days", u => LimitsOf(u) is [var first, ..] ? Until(first.Resets) : ""),
+            new("hours", "Hourly limit", "how much of the limit of a few hours you have used, such as 12%", u => Find(u, isShort: true) is { } limit ? Words.Percent(limit.Percent) : ""),
+            new("hoursreset", "Hourly limit starts again in", "how long it is until the limit of a few hours starts again", u => Until(Find(u, isShort: true)?.Resets)),
+            new("week", "Weekly limit", "how much of the limit of days, a week or a month you have used, such as 49%", u => Find(u, isShort: false) is { } limit ? Words.Percent(limit.Percent) : ""),
+            new("weekreset", "Weekly limit starts again in", "how long it is until the limit of days, a week or a month starts again", u => Until(Find(u, isShort: false)?.Resets)),
+            new("context", "Context", "how full its context is in your last conversation, such as 46% of 1M", Words.Context),
+            new("contexttokens", "Tokens in the context", "how many tokens your last conversation has in it now", u => Write(u.Context)),
+            new("tokens", "Tokens today", "how many tokens it read and wrote today, such as 1.2M", u => Write(TokensOf(u))),
+            new("chattokens", "Tokens of this conversation", "how many of them your last conversation took", u => Write(u.Conversation.Tokens)),
+            new("read", "Tokens read", "how many tokens it read today for the first time", u => Write(TodayOf(u).Count.Read)),
+            new("written", "Tokens written", "how many tokens it wrote today", u => Write(TodayOf(u).Count.Written)),
+            new("thinking", "Tokens of thinking", "how many of those were thinking", u => Write(TodayOf(u).Count.Thinking)),
+            new("repeated", "Tokens read again", "how many tokens it read again today, which count for much less", u => Write(TodayOf(u).Count.Repeated)),
+            new("cached", "Read from what it kept", "how much of all that it read was read again, such as 95%", u => TodayOf(u).Count is { Repeated: > 0 } count ? Words.Percent(100.0 * count.Repeated / (count.Repeated + count.Read)) : ""),
+            new("answers", "Answers today", "how many answers it gave today, such as 20 answers", u => Words.Count(TodayOf(u).Answers, "answer")),
+            new("helpers", "Answers of helpers", "how many answers the helpers that it started gave today, such as 5 answers", u => Words.Count(u.Helpers.Answers, "answer")),
+            new("chats", "Conversations today", "in how many conversations you used it today, such as 3 conversations", u => Words.Count(u.Conversations, "conversation")),
+            new("time", "Time worked today", "how long it worked today, without breaks of over 5 minutes, such as 2 hours 5 minutes", u => Words.Time(u.Worked)),
+            new("tools", "Tools used today", "how often it ran a command, read a file or used another tool today, such as 40 tools used", u => Words.Count(u.Tools, "tool") is { Length: > 0 } tools ? tools + " used" : ""),
+            new("searches", "Web searches today", "how often it searched the web today, such as 2 searches", u => u.Searches == 1 ? "1 search" : u.Searches > 1 ? $"{u.Searches} searches" : ""),
+            new("shortened", "Conversations made shorter", "how often a conversation got too long today and was made shorter, such as 3 times", u => Words.Count(u.Shortened, "time")),
+            new("cost", "Would cost", "what today would cost if you paid by use instead of a plan, such as $12.40. Only Claude Code keeps the prices", u => Words.Cost(TodayOf(u).Cost), IsPrivate: true),
+            new("plan", "Plan", "the plan that you have, such as Pro", u => u.Plan, IsPrivate: true),
+            new("version", "Version", "the version of the tool", u => u.Version),
+            new("last", "Last used", "how long ago it answered last, such as 5 minutes", u => Words.Of(applecat.App.Clock.GetUtcNow() - u.UsedAt)),
+        ];
     }
 
     /// <summary>Reads what is new on another thread.</summary>
@@ -174,21 +259,72 @@ public sealed class AiUsagePlugin : IPlugin
                 return Answer(c, on.Count switch { 0 => "Your AI usage is announced nowhere", 1 => "Your AI usage is announced in 1 place", var count => $"Your AI usage is announced in {count} places" }, true);
             case ["auto"] or ["auto", "on" or "off"]:
                 return Auto(c, applecat, words.ElementAtOrDefault(1));
-            case [] or [_] when words.Length == 0 || _agents.Any(a => a.Id == words[0]):
-                await ReadAsync(applecat);
-                _chosen.Value = words.FirstOrDefault();
-                if (Now() is null)
-                {
-                    // Nothing goes to the conversation then.
-                    var wanted = _agents.FirstOrDefault(a => a.Id == (_chosen.Value ?? _agent()));
-                    return Answer(c, wanted is null ? _open.Count == 0 ? $"Neither {string.Join(" nor ", _agents.Select(a => a.Name))} is open" : "The AI tool that is open wasn't used in the last 7 days"
-                        : _open.Contains(wanted.Id) ? $"{wanted.Name} wasn't used in the last 7 days" : $"{wanted.Name} isn't open", false);
-                }
-
-                // What it says is filled in here, so that the choice of a tool holds for it.
-                return await applecat.App.TellAsync(c.Conversation, format(), isOnlyMe);
             default:
-                return Answer(c, $"/aiusage doesn't know {c.Rest}. Usage: /aiusage [codex or claude, list, auto on, auto off, auto list, or settings] [-me]", false);
+                return await TellAsync(c, applecat, format, words, isOnlyMe);
+        }
+    }
+
+    /// <summary>Tells of one tool, all that the format says or only some parts.</summary>
+    private async Task<bool> TellAsync(CommandCall c, Extension applecat, Func<string> format, string[] words, bool isOnlyMe)
+    {
+        var agent = _agents.FirstOrDefault(a => words.Length > 0 && a.Id == words[0]);
+        var names = (agent is null ? words : words[1..]).Select(w => w.Trim(',', '$')).Where(w => w.Length > 0).ToList();
+        var isAll = names is ["parts"];
+        var parts = isAll ? _parts : names.Select(n => _parts.Find(p => p.Name == n || p.Variable == n)).OfType<Part>().ToList();
+        if (!isAll && parts.Count < names.Count)
+        {
+            return Answer(c, $"There is no part {names.First(n => !_parts.Exists(p => p.Name == n || p.Variable == n))}. /aiusage parts has them all", false);
+        }
+
+        await ReadAsync(applecat);
+        _chosen.Value = agent?.Id;
+        if (Now() is not { } usage)
+        {
+            // Nothing goes to the conversation then.
+            var wanted = _agents.FirstOrDefault(a => a.Id == (_chosen.Value ?? _agent()));
+            return Answer(c, wanted is null ? _open.Count == 0 ? $"Neither {string.Join(" nor ", _agents.Select(a => a.Name))} is open" : "The AI tool that is open wasn't used in the last 7 days"
+                : _open.Contains(wanted.Id) ? $"{wanted.Name} wasn't used in the last 7 days" : $"{wanted.Name} isn't open", false);
+        }
+
+        if (isAll)
+        {
+            foreach (var part in parts)
+            {
+                c.Show($"{part.Name}, {part.Title}: {(part.Read(usage) is { Length: > 0 } value ? value : "unknown")}{(part.IsPrivate ? " (says something about you)" : "")}");
+            }
+
+            return Answer(c, $"{parts.Count} parts of {usage.Agent} listed", true);
+        }
+
+        if (parts.Count == 0)
+        {
+            // What it says is filled in here, so that the choice of a tool holds for it.
+            return await applecat.App.TellAsync(c.Conversation, format(), isOnlyMe);
+        }
+
+        var told = parts.Select(p => (p.Title, Value: p.Read(usage))).Where(p => p.Value.Length > 0).Select(p => $"{p.Title}: {p.Value}").ToList();
+
+        // A $ in it is only text.
+        return told.Count == 0 ? Answer(c, $"{usage.Agent} doesn't tell that", false)
+            : await applecat.App.TellAsync(c.Conversation, $"{usage.Agent}. {string.Join(", ", told)}".Replace("$", "$$", StringComparison.Ordinal), isOnlyMe);
+    }
+
+    /// <summary>Tells the user, and nobody else, when a limit gets full.</summary>
+    private void Warn(ChatApp app)
+    {
+        if (int.Parse(_warnAt(), CultureInfo.InvariantCulture) is not (> 0 and var most))
+        {
+            return;
+        }
+
+        foreach (var (agent, usage) in _known)
+        {
+            foreach (var limit in usage.Limits.Where(l => l.Percent >= most && _warned.Add((agent.Id, l.Name, l.Resets))))
+            {
+                var text = $"{agent.Name}: you have used {Words.Percent(limit.Percent)} of {limit.Name}{(limit.Resets is { } resets ? $". It starts again in {Words.Of(resets - app.Clock.GetUtcNow())}" : "")}";
+                app.Current?.Network.Print(app.Current, LineKind.Info, Levels.ClientCrap, text);
+                app.Announcer.Hint(text);
+            }
         }
     }
 
@@ -201,8 +337,7 @@ public sealed class AiUsagePlugin : IPlugin
             [
                 usage.Model, usage.Effort.Length > 0 ? $"{usage.Effort} effort" : "", Words.Of(usage.Limits), usage.Limits is [{ Resets: { } resets }, ..] ? $"starts again in {Words.Of(resets - now)}" : "",
                 Words.Context(usage) is { Length: > 0 } context ? $"context {context}" : "",
-                usage.Today.Tokens > 0 ? $"{Words.Of(usage.Today.Tokens)} tokens in {usage.Answers} answer{(usage.Answers == 1 ? "" : "s")} today" : "nothing today",
-                Words.Cost(usage.Cost) is { Length: > 0 } cost ? $"worth {cost}" : "", usage.Plan.Length > 0 ? $"{usage.Plan} plan" : "",
+                TokensOf(usage) > 0 ? $"{Write(TokensOf(usage))} tokens in {Words.Count(TodayOf(usage).Answers, "answer")} today" : "nothing today",
                 now - usage.UsedAt < TimeSpan.FromMinutes(1) ? "used just now" : $"last used {Words.Of(now - usage.UsedAt)} ago",
             ];
             c.Show($"{agent.Name}: {string.Join(", ", parts.Where(p => p.Length > 0))}");
@@ -254,6 +389,7 @@ public sealed class AiUsagePlugin : IPlugin
         try
         {
             await ReadAsync(applecat);
+            Warn(applecat.App);
             if (!isAnnouncedAnywhere || Due().Count == 0)
             {
                 return;

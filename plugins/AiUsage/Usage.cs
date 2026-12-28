@@ -40,11 +40,22 @@ public readonly record struct Count(long Read, long Written, long Thinking, long
     public static Count Subtract(Count one, Count other) => one - other;
 }
 
+/// <summary>What several answers took.</summary>
+/// <param name="Cost">What they would cost in dollars if they were paid by use, or null without all the prices.</param>
+public readonly record struct Share(Count Count, int Answers, double? Cost)
+{
+    public static Share operator +(Share one, Share other) => new(one.Count + other.Count, one.Answers + other.Answers,
+        one.Answers == 0 ? other.Cost : other.Answers == 0 ? one.Cost : one.Cost + other.Cost);
+
+    public static Share Add(Share one, Share other) => one + other;
+}
+
 /// <summary>What one AI tool says about its use on this computer.</summary>
 /// <param name="Model">The one that the user talks with, and not that of a helper.</param>
-/// <param name="Today">What it took today, with its helpers.</param>
+/// <param name="Own">What it took today for what it answered itself.</param>
+/// <param name="Helpers">What the helpers that it started took today.</param>
 /// <param name="UsedAt">When it last answered.</param>
-public sealed record Usage(string Agent, string Model, Count Today, IReadOnlyList<Limit> Limits, DateTimeOffset UsedAt)
+public sealed record Usage(string Agent, string Model, Share Own, Share Helpers, IReadOnlyList<Limit> Limits, DateTimeOffset UsedAt)
 {
     /// <summary>How hard it was told to think, such as high.</summary>
     public string Effort { get; init; } = "";
@@ -58,12 +69,31 @@ public sealed record Usage(string Agent, string Model, Count Today, IReadOnlyLis
     /// <summary>How many it can have, or 0 when that isn't known.</summary>
     public long Window { get; init; }
 
-    public int Answers { get; init; }
+    public Share Today => Own + Helpers;
 
+    /// <summary>In how many conversations it was used today.</summary>
     public int Conversations { get; init; }
 
-    /// <summary>What today would cost in dollars if it were paid by use, when all prices are known.</summary>
-    public double? Cost { get; init; }
+    /// <summary>What the last conversation took today, with its helpers.</summary>
+    public Count Conversation { get; init; }
+
+    /// <summary>Every model that answered today, the one with the most answers first.</summary>
+    public IReadOnlyList<string> Models { get; init; } = [];
+
+    /// <summary>How long it worked today: the time between answers, without breaks.</summary>
+    public TimeSpan Worked { get; init; }
+
+    /// <summary>How often it ran a command, read a file or used another tool today.</summary>
+    public int Tools { get; init; }
+
+    /// <summary>How often it searched the web today.</summary>
+    public int Searches { get; init; }
+
+    /// <summary>How often a conversation got too long today, and was made shorter.</summary>
+    public int Shortened { get; init; }
+
+    /// <summary>The version of the tool.</summary>
+    public string Version { get; init; } = "";
 }
 
 /// <summary>Something that knows the use of one AI tool. It is asked by one thread at a time.</summary>
@@ -105,7 +135,33 @@ internal static class Words
     /// <summary>pro as Pro.</summary>
     public static string Plan(string id) => string.Join(' ', id.Split('_', StringSplitOptions.RemoveEmptyEntries).Select(w => char.ToUpperInvariant(w[0]) + w[1..]));
 
-    public static string Number(int count) => count > 0 ? count.ToString(CultureInfo.InvariantCulture) : "";
+    /// <summary>How long was worked at these times. After 5 minutes without anything there was a break.</summary>
+    public static TimeSpan Worked(IEnumerable<DateTimeOffset> times)
+    {
+        var (sum, before) = (TimeSpan.Zero, (DateTimeOffset?)null);
+        foreach (var time in times.Order())
+        {
+            sum += before is { } then && time - then <= TimeSpan.FromMinutes(5) ? time - then : TimeSpan.Zero;
+            before = time;
+        }
+
+        return sum;
+    }
+
+    /// <summary>2 hours 5 minutes.</summary>
+    public static string Time(TimeSpan time)
+    {
+        var (hours, minutes) = ((int)time.TotalHours, time.Minutes);
+        return string.Join(' ', new[] { Count(hours, "hour"), Count(minutes, "minute") }.Where(p => p.Length > 0));
+    }
+
+    /// <summary>1 answer, 5,445 answers, or nothing for none.</summary>
+    public static string Count(int count, string word) => count > 0 ? $"{count.ToString("#,0", CultureInfo.InvariantCulture)} {word}{(count == 1 ? "" : "s")}" : "";
+
+    public static string Percent(double part) => Math.Round(part).ToString(CultureInfo.InvariantCulture) + "%";
+
+    /// <summary>All digits: 12,430.</summary>
+    public static string Full(long tokens) => tokens > 0 ? tokens.ToString("#,0", CultureInfo.InvariantCulture) : "";
 
     /// <summary>950, 12.4K or 3.1M.</summary>
     public static string Of(long tokens) => tokens switch
@@ -119,9 +175,8 @@ internal static class Words
     /// <summary>A length of time, which is the same for others wherever they live.</summary>
     public static string Of(TimeSpan time)
     {
-        static string Count(double number, string word) => $"{(int)number} {word}{((int)number == 1 ? "" : "s")}";
-        return time.TotalMinutes < 1 ? "a moment" : time.TotalHours < 1 ? Count(time.TotalMinutes, "minute")
-            : time.TotalDays < 1 ? Count(time.TotalHours, "hour") : Count(time.TotalDays, "day");
+        return time.TotalMinutes < 1 ? "a moment" : time.TotalHours < 1 ? Count((int)time.TotalMinutes, "minute")
+            : time.TotalDays < 1 ? Count((int)time.TotalHours, "hour") : Count((int)time.TotalDays, "day");
     }
 
     /// <summary>claude-opus-5-6 as Opus 5.6. The names of others are left as they are.</summary>

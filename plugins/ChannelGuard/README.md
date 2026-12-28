@@ -1,0 +1,21 @@
+# ChannelGuard
+
+Looks after channels where you are an operator. It works by itself, and everything is off until you turn it on for a channel. For what you do by hand, AppleCat has Channel tools.
+
+- `/protect on` warns, kicks and then bans people who flood, repeat themselves, write in capitals or use words you don't want. What counts, how many times, and what happens each time are in its settings, and the words can be different in every channel. Operators and people with voice are left alone, and so is what a bridge passes on.
+- `/autoop add ann` and `/autovoice add ann` give ann op or voice whenever ann joins. People are known by their account, or by a mask with a host such as `*!*@example.org`, and never by the nick alone, since anyone can take that.
+- `/modelock +nt-s` puts the modes back when someone changes them. `/modelock off` ends it.
+- `/clones` lists people with the same address. **Tell me when several people here have the same address** says it as they join.
+
+All of this is in Conversation settings too, and under Channel guard in the Conversation menu.
+
+## Settings
+
+They are in Settings, under Scripts and plugins, Channel guard, and they hold for every channel that is protected.
+
+- **Messages** and **Within**: how many messages in how many seconds are a flood. **Repeats** and **Repeated within** are the same for one message over and over.
+- **Capital letters** and **Only in messages with at least this many letters**: how much of a message may be in capitals.
+- **Words that aren't wanted in any protected channel, one per line**. The settings of a channel can have more.
+- **The first time**, **The second time** and **After that**: a warning, a kick, or a kick and a ban. **Lift a ban after** says how long a ban stays, and **Start over after this long without trouble** when someone's count begins anew.
+- **Leave people with voice alone**: operators always are.
+- **The same address counts as clones from this many people**.

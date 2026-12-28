@@ -6,6 +6,7 @@ Tells others how much you have used the AI coding tool that you work with. It kn
 
 - `/aiusage` tells this conversation the tool, its model, how much of your limits you have used, and how many tokens it read and wrote today. `/aiusage -me` tells only you. When neither is open, you are told so, and nothing is sent.
 - `/aiusage codex` and `/aiusage claude` are about that one, when it is open.
+- `/aiusage context answers` tells only those parts, and `/aiusage claude context` those of one tool. A part has the name of its variable without "ai", and `/aiusage parts` shows you all of them with their values.
 - `/aiusage list` shows every tool that you used in the last 7 days. Only you see it.
 - `/aiusage auto on` announces it in this channel or private chat while you work, at most once an hour and only when you used the tool since. `/aiusage auto off` ends it, and `/aiusage auto list` shows where it is on. **Announce your AI usage here while you work**, in Conversation settings, does the same.
 - `/aiusage settings` opens its settings.
@@ -14,28 +15,53 @@ Tells others how much you have used the AI coding tool that you work with. It kn
 
 ## Settings
 
-- **What /aiusage says**: choose one of the presets, or write your own. Put a part in brackets to leave it out when there is nothing to fill in.
+- **What /aiusage says**: choose one of the 12 presets, such as **The work of today**, **What is left of the limits** or **Everything**, or write your own. Put a part in brackets to leave it out when there is nothing to fill in.
 - **Which AI tool to tell about**: whichever is open, or always the same.
+- **Tell me when I have used this much of a limit**: only you are told, once for each limit until it starts again. It is off at first.
+- **Limits to tell**: all of them, only the one that is used most, or only the one that starts again first.
+- **Tokens are written**: short, such as 12.4K, or in full.
+- **Count what it read again in the tokens of today**: off at first, since that counts for much less.
+- **Count the helpers that a tool starts by itself**: on at first.
 - **Announce at most once every (minutes)**: 60 at first, and 10 at least.
 
 ## Variables
 
 They work in aliases, messages and scripts too. They are at most 5 minutes old, and empty when no tool is open.
 
-- `$aiagent`: the tool, such as Codex
-- `$aimodel`: its model
-- `$aiusage`: how much of your limits you have used, such as 49% of this week's limit
-- `$aileft`: how much of them you have left, such as 51% of this week's limit
-- `$aireset`: how long it is until the first of them starts again
-- `$aicontext`: how full the context of your last conversation is, such as 46% of 1M
+- `$aiagent`: the tool that is open, such as Codex
+- `$aiall`: every tool that you used today, with its tokens
+- `$aimodel`: the model that it used
+- `$aimodels`: every model that answered today, with those of helpers
 - `$aieffort`: how hard the model was told to think, such as high
-- `$aitokens`: how many tokens it read and wrote today, with its helpers
-- `$airead`, `$aiwritten` and `$aithinking`: how many of them it read, wrote, and wrote while thinking
-- `$airepeated`: how many it read again today, which count for much less
-- `$aianswers`: how many answers it gave today, with its helpers
-- `$aichats`: in how many conversations you used it today
-- `$aicost`: what today would cost if you paid by use instead of a plan. Only Claude Code keeps the prices on this computer
-- `$aiplan`: your plan, such as Pro
+- `$aiusage`: how much of its limits you have used, such as 49% of this week's limit
+- `$aileft`: how much of its limits you have left, such as 51% of this week's limit
+- `$aireset`: how long it is until the first of these limits starts again, such as 5 days
+- `$aihours`: how much of the limit of a few hours you have used, such as 12%
+- `$aihoursreset`: how long it is until the limit of a few hours starts again
+- `$aiweek`: how much of the limit of days, a week or a month you have used, such as 49%
+- `$aiweekreset`: how long it is until the limit of days, a week or a month starts again
+- `$aicontext`: how full its context is in your last conversation, such as 46% of 1M
+- `$aicontexttokens`: how many tokens your last conversation has in it now
+- `$aitokens`: how many tokens it read and wrote today, such as 1.2M
+- `$aichattokens`: how many of them your last conversation took
+- `$airead`: how many tokens it read today for the first time
+- `$aiwritten`: how many tokens it wrote today
+- `$aithinking`: how many of those were thinking
+- `$airepeated`: how many tokens it read again today, which count for much less
+- `$aicached`: how much of all that it read was read again, such as 95%
+- `$aianswers`: how many answers it gave today, such as 20 answers
+- `$aihelpers`: how many answers the helpers that it started gave today, such as 5 answers
+- `$aichats`: in how many conversations you used it today, such as 3 conversations
+- `$aitime`: how long it worked today, without breaks of over 5 minutes, such as 2 hours 5 minutes
+- `$aitools`: how often it ran a command, read a file or used another tool today, such as 40 tools used
+- `$aisearches`: how often it searched the web today, such as 2 searches
+- `$aishortened`: how often a conversation got too long today and was made shorter, such as 3 times
+- `$aicost`: what today would cost if you paid by use instead of a plan, such as $12.40. Only Claude Code keeps the prices
+- `$aiplan`: the plan that you have, such as Pro
+- `$aiversion`: the version of the tool
+- `$ailast`: how long ago it answered last, such as 5 minutes
+
+Some are blank when the tool doesn't write them down: Codex tells no prices, and Claude Code not always its limits.
 
 ## What it reads
 
