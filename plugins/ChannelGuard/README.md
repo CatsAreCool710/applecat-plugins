@@ -4,7 +4,7 @@ Looks after channels where you are an operator. It works by itself, and everythi
 
 - `/protect on` warns, kicks and then bans people who flood, repeat themselves, write in capitals or use words you don't want. What counts, how many times, and what happens each time are in its settings, and the words can be different in every channel. Operators and people with voice are left alone, and so is what a bridge passes on.
 - `/autoop add ann` and `/autovoice add ann` give ann op or voice whenever ann joins. People are known by their account, or by a mask with a host such as `*!*@example.org`, and never by the nick alone, since anyone can take that.
-- `/modelock +nt-s` puts the modes back when someone changes them. `/modelock off` ends it.
+- `/modelock +nt-s` puts the modes back when someone changes them. When someone keeps changing them back, it stops after a while and tells you. Type the same again to go on. `/modelock off` ends it.
 - `/clones` lists people with the same address. **Tell me when several people here have the same address** says it as they join.
 
 All of this is in Conversation settings too, and under Channel guard in the Conversation menu.

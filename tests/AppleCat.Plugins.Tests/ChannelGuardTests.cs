@@ -163,6 +163,120 @@ public sealed class ChannelGuardTests
         Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/clones"));
     });
 
+    [Fact]
+    public void A_quarrel_about_modes_ends_until_the_user_wants_them_again() => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UnixEpoch.AddYears(56));
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :@me ann", ":s 366 me #a :End", ":s 324 me #a +n");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true, KnowsModes: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, channel, text);
+        void Pass(int seconds)
+        {
+            for (var i = 0; i < seconds; i++)
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+                t.App.Tick();
+            }
+        }
+
+        async Task Restored()
+        {
+            Pass(2);
+            Assert.Equal("MODE #a +n", await server.Expect("MODE #a +n"));
+            await server.Send(":me!u@h MODE #a +n");
+            await t.Until(() => channel.HasMode('n'), "the mode");
+        }
+
+        async Task Quarrel(string end)
+        {
+            var before = channel.Lines.Count(l => l.Text.EndsWith(end, StringComparison.Ordinal));
+            for (var i = 0; i < 4; i++)
+            {
+                await server.Send(":ann!u@h MODE #a -n");
+                await t.Until(() => !channel.HasMode('n'), "the change");
+                if (i < 3)
+                {
+                    await Restored();
+                }
+            }
+
+            Pass(2);
+            Assert.Equal(before + 1, channel.Lines.Count(l => l.Text.EndsWith(end, StringComparison.Ordinal)));
+        }
+
+        Assert.True(await Type("/modelock +n"));
+        await Quarrel("waits for a minute");
+        Pass(60);
+        await Restored();
+
+        // One that is long ago doesn't count.
+        Pass(3700);
+        await Quarrel("waits for a minute");
+        Pass(60);
+        await Restored();
+        Pass(61);
+        await Quarrel("Type /modelock +n to go on");
+        Pass(120);
+        Assert.False(channel.HasMode('n'));
+        Assert.True(await Type("/modelock"));
+        Assert.Contains("isn't kept in #a any more", t.Listener.Said[^1], StringComparison.Ordinal);
+
+        // The same modes again.
+        Assert.True(await Type("/modelock +n"));
+        Assert.EndsWith("#a keeps +n", t.Listener.Said[^1], StringComparison.Ordinal);
+        await Restored();
+        Pass(61);
+        await Quarrel("waits for a minute");
+    });
+
+    [Fact]
+    public void Everyone_who_has_to_be_looked_up_is() => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), clock: null, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        string[] nicks = ["p1", "p2", "p3", "p4", "p5", "p6", "p7"];
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", $":s 353 me = #a :@me {string.Join(' ', nicks)}", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/set ChannelGuard.voices " + string.Join(" ", nicks)));
+        var asked = new List<string>();
+        var voiced = new List<string>();
+        while (voiced.Count < nicks.Length)
+        {
+            var line = (await Ticking(t, server.Expect(""))).Split(' ');
+            if (line is ["WHOIS", .., var nick])
+            {
+                asked.Add(nick);
+                await server.Send($":s 311 me {nick} u h{nick} * :P", $":s 330 me {nick} {nick} :is logged in as", $":s 318 me {nick} :End");
+            }
+            else if (line is ["MODE", "#a", ['+', ..], .. var given])
+            {
+                voiced.AddRange(given);
+                await server.Send($":me!u@h {string.Join(' ', line)}");
+            }
+        }
+
+        Assert.Equal(nicks, voiced.Order());
+        Assert.Equal(nicks, asked.Order());
+    });
+
     /// <summary>Voice for people that are known by an account or an address, and for everyone who joins.</summary>
     [Fact]
     public void Voice_is_given_to_the_right_people_once() => OneThread.Run(async () =>

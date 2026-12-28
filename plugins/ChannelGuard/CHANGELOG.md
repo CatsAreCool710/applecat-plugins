@@ -1,5 +1,10 @@
 # Changes in ChannelGuard
 
+## 1.1.1
+
+- /modelock works again after it gave up on a quarrel about the modes, when you type the same modes again, and a quarrel is forgotten after an hour
+- When many people have to be looked up for automatic op and voice, all of them are, and not only the first five
+
 ## 1.1.0
 
 - Automatic op and voice wait a moment for the server to say who someone is, ask when it doesn't, and go to everyone who fits, also after a netsplit, a new nick or a login

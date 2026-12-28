@@ -39,6 +39,9 @@ public sealed class ChannelGuardPlugin : IPlugin
     /// <summary>So many people are looked up at a time, so that the server doesn't mind.</summary>
     private const int MostLookUps = 5;
 
+    /// <summary>A quarrel about the modes that is longer ago than this doesn't count any more.</summary>
+    private static readonly TimeSpan _quarrelsFade = TimeSpan.FromHours(1);
+
     private static readonly string[] Actions = ["warn", "kick", "ban", "nothing"];
 
     private readonly ExtensionSetting _protect = Switch("protect", "Protect this channel from floods, repeats, capitals and unwanted words");
@@ -50,8 +53,8 @@ public sealed class ChannelGuardPlugin : IPlugin
     private readonly Dictionary<Conversation, Watch> _watches = [];
     private readonly Dictionary<Conversation, List<DateTimeOffset>> _locked = [];
 
-    /// <summary>Channels whose modes were changed back again and again, and how often it gave up.</summary>
-    private readonly Dictionary<Conversation, int> _fights = [];
+    /// <summary>Channels whose modes were changed back again and again: how often, and when it was last. After the second time it gives up.</summary>
+    private readonly Dictionary<Conversation, (int Count, DateTimeOffset At)> _fights = [];
 
     /// <summary>Who is looked at in a moment, and whether they just joined. An empty nick is everyone.</summary>
     private readonly Dictionary<Conversation, Dictionary<string, bool>> _waiting = [];
@@ -194,9 +197,7 @@ public sealed class ChannelGuardPlugin : IPlugin
             }
             else if (where is not null && name == "mode_lock")
             {
-                _locked.Remove(where);
-                _fights.Remove(where);
-                After(1, () => Keep(where));
+                KeepAnew(where);
             }
         });
         AddCommands();
@@ -358,14 +359,20 @@ public sealed class ChannelGuardPlugin : IPlugin
         var found = _known.Remove(channel, out var told) ? told : new Dictionary<string, UserInfo>(network.Names);
         var (opsThen, voicesThen) = (_applecat.Read(_ops, channel), _applecat.Read(_voices, channel));
         var accounts = People.Accounts($"{opsThen}\n{voicesThen}");
+        var others = new Dictionary<string, bool>(network.Names);
         if (accounts.Count > 0)
         {
             // Not every server says who is logged in when they join, and nobody says it of those who
             // were there first. Of many, only those are asked about who look like someone listed.
-            var asked = channel.People.Where(p => IsMeant(p.Nick) && p.Status.Length == 0 && string.IsNullOrEmpty(p.Member.User.Account) && !found.ContainsKey(p.Nick) && !network.Names.Equals(p.Nick, network.Nick)
+            var unknown = channel.People.Where(p => IsMeant(p.Nick) && p.Status.Length == 0 && string.IsNullOrEmpty(p.Member.User.Account) && !found.ContainsKey(p.Nick) && !network.Names.Equals(p.Nick, network.Nick)
                     && (accounts.Contains(p.Nick) || (who.GetValueOrDefault(p.Nick) && !network.Capabilities.Contains("extended-join"))))
-                .Select(p => p.Nick).Take(MostLookUps).ToList();
-            foreach (var user in (await Task.WhenAll(asked.Select(network.LookUpAsync))).OfType<UserInfo>())
+                .Select(p => p.Nick).ToList();
+            foreach (var nick in unknown.Skip(MostLookUps))
+            {
+                others[nick] = who.GetValueOrDefault(nick);
+            }
+
+            foreach (var user in (await Task.WhenAll(unknown.Take(MostLookUps).Select(network.LookUpAsync))).OfType<UserInfo>())
             {
                 found[user.Nick] = user;
             }
@@ -406,6 +413,11 @@ public sealed class ChannelGuardPlugin : IPlugin
         foreach (var some in given.Chunk(Math.Clamp(network.Rules.ModesPerLine, 1, 12)))
         {
             await network.SendAsync("MODE", [channel.Name, "+" + string.Concat(some.Select(s => s.Mode)), .. some.Select(s => s.Nick)]);
+        }
+
+        if (others.Count > 0)
+        {
+            After(2, () => _ = GreetAsync(channel, others));
         }
 
         bool IsMeant(string nick) => who.ContainsKey("") || who.ContainsKey(nick);
@@ -452,10 +464,20 @@ public sealed class ChannelGuardPlugin : IPlugin
         return values > words.Length - 1 ? "+l needs a value, such as +ntl 50" : null;
     }
 
+    /// <summary>The user wants it, whatever happened before.</summary>
+    private void KeepAnew(Conversation channel)
+    {
+        _locked.Remove(channel);
+        _fights.Remove(channel);
+        After(1, () => Keep(channel));
+    }
+
+    private bool HasGivenUp(Conversation channel) => _fights.GetValueOrDefault(channel).Count > 1;
+
     /// <summary>Puts back what differs from the modes that the user wants kept.</summary>
     private void Keep(Conversation? channel)
     {
-        if (channel is null || !IsChannel(channel) || !channel.IsIn || !channel.IsOperator || _fights.GetValueOrDefault(channel) > 1 || _applecat.Read(_lock, channel).Trim() is not { Length: > 0 } wanted)
+        if (channel is null || !IsChannel(channel) || !channel.IsIn || !channel.IsOperator || HasGivenUp(channel) || _applecat.Read(_lock, channel).Trim() is not { Length: > 0 } wanted)
         {
             return;
         }
@@ -494,9 +516,10 @@ public sealed class ChannelGuardPlugin : IPlugin
             if (times.Count == MostLocksPerMinute)
             {
                 times.Add(now);
-                if ((_fights[channel] = _fights.GetValueOrDefault(channel) + 1) > 1)
+                _fights[channel] = (_fights.TryGetValue(channel, out var last) && now - last.At < _quarrelsFade ? last.Count + 1 : 1, now);
+                if (HasGivenUp(channel))
                 {
-                    Tell(channel, $"Someone keeps changing the modes back, so {wanted} isn't kept any more. Set it again to go on");
+                    Tell(channel, $"Someone keeps changing the modes back, so {wanted} isn't kept any more. Type /modelock {wanted} to go on");
                     return;
                 }
 
@@ -546,8 +569,18 @@ public sealed class ChannelGuardPlugin : IPlugin
         AddList("autoop", "op", _ops);
         AddList("autovoice", "voice", _voices);
         _applecat.AddCommand("modelock", "[MODES or off]", "Keeps the modes of the open channel as you say, such as +nt-s, or tells which are kept", c =>
-            Set(c, _lock, c.Rest.Length == 0 ? null : c.Rest.Equals("off", StringComparison.OrdinalIgnoreCase) ? "" : c.Rest,
-                modes => modes.Length == 0 ? $"No modes are locked in {c.Conversation.Name}" : $"{c.Conversation.Name} keeps {modes}{(c.Conversation.IsOperator ? "" : " once you have op")}"),
+        {
+            if (IsChannel(c.Conversation) && c.Rest.Length > 0 && c.Rest.Trim() == _applecat.Read(_lock, c.Conversation).Trim())
+            {
+                // The same modes again change no setting, but it may have given up on them.
+                KeepAnew(c.Conversation);
+            }
+
+            return Set(c, _lock, c.Rest.Length == 0 ? null : c.Rest.Equals("off", StringComparison.OrdinalIgnoreCase) ? "" : c.Rest,
+                modes => modes.Length == 0 ? $"No modes are locked in {c.Conversation.Name}"
+                    : HasGivenUp(c.Conversation) ? $"{modes} isn't kept in {c.Conversation.Name} any more, because someone kept changing the modes back. Type /modelock {modes} to go on"
+                    : $"{c.Conversation.Name} keeps {modes}{(c.Conversation.IsOperator ? "" : " once you have op")}");
+        },
             (_, words) => words.Count == 1 ? ["off", "+nt"] : null);
         _applecat.AddCommand("clones", "", "Lists people in the open channel who have the same address", c =>
         {
