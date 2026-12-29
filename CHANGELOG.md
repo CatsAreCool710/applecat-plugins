@@ -47,6 +47,7 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 
 ### Removed
 
+- RoomTemps: it is the script roomtemps now. Remove the plugin first, then type `/script install roomtemps` and sign in again.
 - NowPlaying 1.3.0: `/np play`, `/np pause`, `/np next` and `/np previous`.
 
 ### Fixed

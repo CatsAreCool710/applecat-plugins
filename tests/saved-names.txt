@@ -178,45 +178,6 @@ NowPlaying NowPlaying.statusbar
 NowPlaying NowPlaying.statusbar_format
 NowPlaying NowPlaying.video_format
 NowPlaying NowPlaying.watched_sites
-RoomTemps $roomtemp.ac
-RoomTemps $roomtemp.acs
-RoomTemps $roomtemp.average
-RoomTemps $roomtemp.climate
-RoomTemps $roomtemp.climates
-RoomTemps $roomtemp.coldest
-RoomTemps $roomtemp.count
-RoomTemps $roomtemp.fan
-RoomTemps $roomtemp.feel
-RoomTemps $roomtemp.feels
-RoomTemps $roomtemp.high
-RoomTemps $roomtemp.humidities
-RoomTemps $roomtemp.humidity
-RoomTemps $roomtemp.low
-RoomTemps $roomtemp.measured
-RoomTemps $roomtemp.mode
-RoomTemps $roomtemp.names
-RoomTemps $roomtemp.room
-RoomTemps $roomtemp.rooms
-RoomTemps $roomtemp.target
-RoomTemps $roomtemp.temp
-RoomTemps $roomtemp.temps
-RoomTemps $roomtemp.today
-RoomTemps $roomtemp.warmest
-RoomTemps /roomtemp
-RoomTemps RoomTemps.announce
-RoomTemps RoomTemps.announce_every
-RoomTemps RoomTemps.api_key
-RoomTemps RoomTemps.between
-RoomTemps RoomTemps.format
-RoomTemps RoomTemps.hidden
-RoomTemps RoomTemps.room_format
-RoomTemps RoomTemps.statusbar
-RoomTemps RoomTemps.statusbar_format
-RoomTemps RoomTemps.unit
-RoomTemps RoomTemps.unit = C
-RoomTemps RoomTemps.unit = F
-RoomTemps RoomTemps.unit = auto
-RoomTemps RoomTemps.unit = both
 SystemInfo $sysinfo.adaptertraffic
 SystemInfo $sysinfo.alldrives
 SystemInfo $sysinfo.appcpu

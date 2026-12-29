@@ -59,7 +59,7 @@ Every plugin has both in its own folder, and a test looks for them.
 
 Some sites want an API key of the user's own. AppleCat asks for it in the same way for every plugin, so a plugin makes nothing of its own for that:
 
-- Declare it with `AddKey`, with the name of the site, the page where people get a key, and your command. The command then has `signin` and `signout`, such as `/roomtemp signin`. There is no command `/signin`: nobody would know which plugin it is about.
+- Declare it with `AddKey`, with the name of the site, the page where people get a key, and your command. The command then has `signin` and `signout`, such as `/weather signin`. There is no command `/signin`: nobody would know which plugin it is about.
 - Give it a `Check`, which tries the key before it is kept.
 - Ask the site with `SendAsync`. It goes through the user's proxy, and sends the key to nobody else when the site leads elsewhere.
 - Send the key over https, in a header and not in the address. Never show it, log it or put it in a mistake.
@@ -68,7 +68,7 @@ Some sites want an API key of the user's own. AppleCat asks for it in the same w
 - Say in the README how to get a key, whether it costs something, what is asked and how often, and what someone who has the key could do.
 - The tests use a made-up key and a made-up site: `new TestApp(web: …)` answers in its place.
 
-[Keys for sites](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/scripting.md#keys-for-sites) has the details, and RoomTemps is an example.
+[Keys for sites](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/scripting.md#keys-for-sites) has the details.
 
 ## What a good plugin does
 

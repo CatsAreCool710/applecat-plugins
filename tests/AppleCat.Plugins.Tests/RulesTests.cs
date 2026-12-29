@@ -36,7 +36,6 @@ public sealed class RulesTests : IDisposable
         ["AiUsage"] = "hours week reset contexttokens",
         ["BrowserExtras"] = "pages browsers",
         ["NowPlaying"] = "artist title length position playedon players endsat",
-        ["RoomTemps"] = "temps humidities names count rooms climate mode target",
         ["SystemInfo"] = "drivespace storagefree storagetotal boardmaker boardname boardversion biosmaker biosversion biosdate screen download upload received sent diskread diskwrite started",
     };
 
@@ -111,7 +110,7 @@ public sealed class RulesTests : IDisposable
         Assert.Empty(ExtensionHelp.Missing(it));
         var formats = it.OwnSettings.Where(s => s.HasVariables).Select(s => $"/set {name}.{s.Name} ").ToList();
         Assert.All(it.Help.Split('\n').Where(l => formats.Exists(f => l.Contains(f, StringComparison.Ordinal))).SelectMany(l => Regex.Matches(l.Split('`')[1], @"\$([a-z]+)").Select(m => m.Groups[1].Value)),
-            v => Assert.True(it.Variables.Any(o => o.Name == v) || (name, v) is ("RoomTemps", "room" or "temp" or "humidity"), v));
+            v => Assert.True(it.Variables.Any(o => o.Name == v), v));
         var before = t.Network.Server.Lines.Count;
         Assert.True(await Core.Commands.TypedAsync(t.App, t.Network.Server, "/help " + name));
         if (Environment.GetEnvironmentVariable("APPLECAT_SHOW") is { } show)
