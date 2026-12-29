@@ -75,6 +75,7 @@ BrowserExtras BrowserExtras.skip_media
 ChannelGuard /autoop
 ChannelGuard /autovoice
 ChannelGuard /clones
+ChannelGuard /find_clones
 ChannelGuard /modelock
 ChannelGuard /protect
 ChannelGuard ChannelGuard.all_words

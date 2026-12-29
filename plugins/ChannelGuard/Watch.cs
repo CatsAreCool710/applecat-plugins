@@ -55,6 +55,12 @@ internal sealed class Watch(TimeProvider clock)
         public DateTimeOffset? Offended { get; set; }
 
         public int Offences { get; set; }
+
+        /// <summary>They aren't in the channel now.</summary>
+        public bool HasLeft { get; set; }
+
+        /// <summary>Someone else was there with their address at the same time, so the address alone doesn't tell who it is any more.</summary>
+        public bool IsShared { get; set; }
     }
 
     /// <summary>Takes in what someone said. Returns what is wrong with it, or null.</summary>
@@ -119,6 +125,49 @@ internal sealed class Watch(TimeProvider clock)
         }
     }
 
+    /// <summary>Someone left the channel, or its server lost them.</summary>
+    public void Left(Who who)
+    {
+        foreach (var record in _people)
+        {
+            if (record.Nick.Equals(who.Nick, StringComparison.OrdinalIgnoreCase))
+            {
+                (record.HasLeft, record.IsShared) = (true, record.IsShared || !who.IsAlone);
+            }
+            else if (HasAddress(record, who))
+            {
+                // Whoever is still remembered with this address was there with them.
+                record.IsShared = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Someone came into the channel. Who comes from the address of someone who left is taken for
+    /// them, so that nobody starts over with a new nick, unless others were ever there with it too.
+    /// </summary>
+    public void Came(Who who)
+    {
+        var same = _people.Where(p => HasAddress(p, who)).ToList();
+        if (!who.IsAlone)
+        {
+            same.ForEach(p => p.IsShared = true);
+        }
+
+        if (same.Exists(p => p.Nick.Equals(who.Nick, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        if (same.Where(p => p is { HasLeft: true, IsShared: false } && (string.IsNullOrEmpty(who.Account) || p.Account is null || p.Account.Equals(who.Account, StringComparison.OrdinalIgnoreCase)))
+            .MaxBy(p => p.Last) is { } before)
+        {
+            (before.Nick, before.HasLeft) = (who.Nick, false);
+        }
+    }
+
+    private static bool HasAddress(Record it, Who who) => who.Address is not null && who.Address.Equals(it.Address, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>How many people and lines it remembers.</summary>
     internal (int People, int Lines) Size => (_people.Count, _people.Sum(p => p.Lines.Count));
 
@@ -137,17 +186,18 @@ internal sealed class Watch(TimeProvider clock)
 
         (record.Nick, record.Address, record.Last) = (who.Nick, who.Address ?? record.Address, now);
         record.Account = string.IsNullOrEmpty(who.Account) ? record.Account : who.Account;
+        (record.HasLeft, record.IsShared) = (false, record.IsShared || (who.Address is not null && !who.IsAlone));
         return record;
     }
 
     /// <summary>
-    /// Someone is known by their account, wherever they are. Without one it is their address, and their nick
-    /// too when others share that. Someone with another account is never the same person.
+    /// Someone is known by their account, wherever they are. Without one it is their address and nick, since
+    /// others can share the address. Someone with another account is never the same person.
     /// </summary>
     private static bool Is(Record it, Who who) =>
         !string.IsNullOrEmpty(who.Account) && it.Account is not null ? it.Account.Equals(who.Account, StringComparison.OrdinalIgnoreCase)
         : who.Address is null || it.Address is null ? it.Nick.Equals(who.Nick, StringComparison.OrdinalIgnoreCase)
-        : it.Address.Equals(who.Address, StringComparison.OrdinalIgnoreCase) && (who.IsAlone || it.Nick.Equals(who.Nick, StringComparison.OrdinalIgnoreCase));
+        : it.Address.Equals(who.Address, StringComparison.OrdinalIgnoreCase) && it.Nick.Equals(who.Nick, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsShouting(string text, Limits limits)
     {

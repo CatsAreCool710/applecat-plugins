@@ -50,6 +50,7 @@ Every plugin has a version of its own, in its `package.json`, with what changed 
 ### Fixed
 
 - AiUsage 1.2.6: a full limit is told of while your usage is in the status bar, and Codex conversations count right in every order.
+- ChannelGuard 1.1.3: guests with the same address are never told off for each other, and `/find_clones` is there for when a script has `/clones` too.
 - AiUsage 1.2.2, BrowserExtras 1.1.2, NowPlaying 1.7.1, RoomTemps 1.1.2 and SystemInfo 1.8.2: `-me` tells only you beside a comma too, as in `/www link,-me`. Before, that went to the conversation.
 - BrowserExtras 1.1.2 and NowPlaying 1.7.1: links with something like a key anywhere in them are told to nobody.
 - NowPlaying 1.7.1: a title that is only the name of a file isn't told to others unless you allow it, and `/np all` says where it couldn't be told.

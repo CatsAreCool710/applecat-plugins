@@ -88,8 +88,10 @@ public sealed class ChannelGuardTests
         Assert.Equal(1, Offend("bob", "u@h", "bobsaccount"));
         Assert.Equal(2, Offend("ann2", "x@elsewhere", "AnnsAccount"));
 
-        // Without an account the address tells, and a new nick starts nothing over.
+        // Without an account the address tells, and who comes back with a new nick starts nothing over.
         Assert.Equal(1, Offend("dan", "d@h2"));
+        watch.Left(new("dan", "d@h2", IsAlone: true));
+        watch.Came(new("dan2", "d@h2", IsAlone: true));
         Assert.Equal(2, Offend("dan2", "d@h2"));
         Assert.Equal(1, Offend("eve", "d@h2", isAlone: false));
         watch.Rename("eve", "fay");
@@ -97,6 +99,42 @@ public sealed class ChannelGuardTests
 
         // Logging in changes nothing either.
         Assert.Equal(3, Offend("fay", "d@h2", "fays", isAlone: false));
+    }
+
+    /// <summary>Once two people were there from one address at the same time, neither is ever taken for the other, however they come and go.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void People_who_share_an_address_are_never_taken_for_each_other(bool isKnown, bool comesBack)
+    {
+        var (watch, _) = Watching();
+
+        // The address of someone who says nothing can be unknown.
+        foreach (var i in Enumerable.Range(0, 5))
+        {
+            Assert.Null(watch.See(new("ann", "guest@web", IsAlone: !isKnown), $"line {i}", Usual));
+        }
+
+        watch.Left(new("ann", "guest@web", IsAlone: !isKnown));
+        if (comesBack)
+        {
+            watch.Left(new("bob", "guest@web", IsAlone: true));
+            watch.Came(new("bob", "guest@web", IsAlone: true));
+        }
+
+        Assert.Null(watch.See(new("bob", "guest@web", IsAlone: true), "hello", Usual));
+        Assert.Equal(1, watch.Offend(new("bob", "guest@web", IsAlone: true), TimeSpan.FromMinutes(10)));
+
+        // Someone who comes while the other is there is another person too.
+        watch.Offend(new("dan", "guest@other", IsAlone: true), TimeSpan.FromMinutes(10));
+        watch.Came(new("eve", "guest@other", IsAlone: false));
+        watch.Left(new("dan", "guest@other", IsAlone: false));
+        Assert.Equal(1, watch.Offend(new("eve", "guest@other", IsAlone: true), TimeSpan.FromMinutes(10)));
+        watch.Left(new("eve", "guest@other", IsAlone: true));
+        watch.Came(new("eve", "guest@other", IsAlone: true));
+        Assert.Equal(2, watch.Offend(new("eve", "guest@other", IsAlone: true), TimeSpan.FromMinutes(10)));
     }
 
     [Fact]
@@ -147,7 +185,7 @@ public sealed class ChannelGuardTests
         using var folder = new Folder();
         using var server = new ScriptedServer();
         await using var t = new TestApp(server.Config("#a"), clock: null, folder: Path.Combine(folder.Path, "data")) { Server = server };
-        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var it = PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
         var connecting = t.Network.ConnectAsync();
         await server.Accept("extended-join account-notify");
         await server.Expect("JOIN #a");
@@ -201,6 +239,60 @@ public sealed class ChannelGuardTests
         Assert.True(await Type("/clones"));
         Assert.Contains("have the same address", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/clones"));
+
+        // Another one with the same command, which was loaded first, changes nothing in the menu, and there is a name that only this one has.
+        t.App.Extensions.Unload(it);
+        Assert.Null(t.App.Extensions.Save("other", "applecat.command('clones', () => 'other');") ?? t.App.Extensions.Load("other", isPlugin: false));
+        Assert.Null(t.App.Extensions.Load("ChannelGuard", isPlugin: true));
+        Assert.False(await Type("/clones"));
+        Assert.EndsWith("other", t.Listener.Said[^1], StringComparison.Ordinal);
+        var target = new ActionTarget(channel);
+        foreach (var find in new Func<Task>[]
+        {
+            () => Type("/find_clones"),
+            () =>
+            {
+                t.App.Extensions.ActionsFor(ActionPlace.Conversation, target).Single(a => a.Name == "clones").RunOn!(target);
+                return Task.CompletedTask;
+            },
+        })
+        {
+            t.Listener.Take();
+            await find();
+            Assert.Contains("have the same address", t.Listener.Said[^1], StringComparison.Ordinal);
+        }
+    });
+
+    /// <summary>All of them are here with one address and without an account, as guests of a web page are.</summary>
+    [Fact]
+    public void A_flood_is_only_blamed_on_who_made_it() => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), clock: null, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :@me", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/protect on"));
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/set ChannelGuard.words spam"));
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/set ChannelGuard.flood_seconds 600"));
+        string[] Lines(string nick, int count) => [.. Enumerable.Range(0, count).Select(i => $":{nick}!guest@web PRIVMSG #a :{nick} says {i}")];
+        await server.Send([":ann!guest@web JOIN #a", ":bob!guest@web JOIN #a", .. Lines("ann", 5), ":ann!guest@web PART #a", .. Lines("bob", 1), ":bob!guest@web PRIVMSG #a :spam"]);
+        Assert.StartsWith("NOTICE bob :#a: Words that aren't wanted here", await Ticking(t, server.Expect("NOTICE")), StringComparison.Ordinal);
+
+        // Someone who was alone there, and comes back with a new nick after a kick, is the same.
+        await server.Send([":dan!dan@home JOIN #a", ":dan!dan@home PRIVMSG #a :spam"]);
+        Assert.StartsWith("NOTICE dan ", await Ticking(t, server.Expect("NOTICE")), StringComparison.Ordinal);
+        await server.Send([":me!u@h KICK #a dan :Bye", ":dan2!dan@home JOIN #a"]);
+        await Task.Delay(Watch.Grace + TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
+        await server.Send(":dan2!dan@home PRIVMSG #a :spam");
+        Assert.Equal("KICK #a dan2 :Words that aren't wanted here", await Ticking(t, server.Expect("KICK")));
     });
 
     [Fact]

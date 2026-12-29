@@ -142,6 +142,7 @@ public sealed class ChannelGuardPlugin : IPlugin
                 Renew(network, e.IsSelf ? null : e.User.Nick);
                 if (!e.IsSelf)
                 {
+                    SeenIn(channel).Watch?.Came(AsWho(channel, e.User));
                     Later(channel, e.User.Nick, isNew: !e.IsNetjoin);
                 }
             }
@@ -151,16 +152,19 @@ public sealed class ChannelGuardPlugin : IPlugin
         applecat.OnEvent<PartedEvent>((network, e) =>
         {
             Renew(network, e.IsHistory ? "" : e.User.Nick);
+            Left(network, e.IsHistory ? [] : [e.Channel], e.User);
             return e;
         });
         applecat.OnEvent<KickedEvent>((network, e) =>
         {
             Renew(network, e.IsHistory ? "" : e.Nick);
+            Left(network, e.IsHistory ? [] : [e.Channel], new UserInfo(e.Nick));
             return e;
         });
         applecat.OnEvent<QuitEvent>((network, e) =>
         {
             Renew(network, e.IsHistory ? "" : e.User.Nick);
+            Left(network, e.IsHistory ? [] : e.Channels, e.User);
             return e;
         });
         applecat.OnEvent<NickChangedEvent>((network, e) =>
@@ -389,15 +393,24 @@ public sealed class ChannelGuardPlugin : IPlugin
         || People.Has(_applecat.Read(_ops, channel), member.User, channel.Network.Rules.CaseMapping)
         || People.Has(_applecat.Read(_voices, channel), member.User, channel.Network.Rules.CaseMapping);
 
+    /// <summary>Several people can come from one address, and answer only for themselves. Someone who was always alone there can't start over with a new nick.</summary>
+    private static Who AsWho(Conversation channel, UserInfo user) => new(user.Nick, user.Host is null ? null : $"{user.User}@{user.Host}", user.Account,
+        user.Host is not null && !channel.People.Any(p => !channel.Network.Names.Equals(p.Nick, user.Nick) && string.Equals(p.Member.User.Host, user.Host, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>They are still among the people there when this is told.</summary>
+    private void Left(ChatNetwork network, IEnumerable<string> channels, UserInfo user)
+    {
+        foreach (var channel in channels.Select(network.Find).OfType<Conversation>())
+        {
+            SeenIn(channel).Watch?.Left(AsWho(channel, user.Host is null ? channel.FindPerson(user.Nick)?.Member.User ?? user : user));
+        }
+    }
+
     private void Judge(Conversation channel, MessageEvent e, ChannelMember? member)
     {
         var watch = SeenIn(channel).Watch ??= new Watch(_applecat.App.Clock);
         var nick = e.Sender.Name;
-        var host = e.Sender.Host ?? member?.User.Host;
-
-        // Several people can come from one address, and answer only for themselves. Someone alone there can't start over with a new nick.
-        var who = new Who(nick, host is null ? null : $"{e.Sender.User ?? member?.User.User}@{host}", member?.User.Account,
-            host is not null && channel.People.Count(p => string.Equals(p.Member.User.Host, host, StringComparison.OrdinalIgnoreCase)) <= 1);
+        var who = AsWho(channel, new UserInfo(nick, e.Sender.User ?? member?.User.User, e.Sender.Host ?? member?.User.Host, member?.User.Account));
         var limits = new Limits(
             _number("flood_lines"), TimeSpan.FromSeconds(_number("flood_seconds")), _number("repeat_times"), TimeSpan.FromSeconds(_number("repeat_seconds")),
             _number("caps_percent"), _number("caps_letters"),
@@ -728,28 +741,16 @@ public sealed class ChannelGuardPlugin : IPlugin
                     : $"{c.Conversation.Name} keeps {modes}{(c.Conversation.IsOperator ? "" : " once you have op")}");
         },
             (_, words) => words.Count == 1 ? ["off", "+nt"] : null);
-        _applecat.AddCommand("clones", "", "Lists people in the open channel who have the same address", c =>
+
+        // Another plugin or script can have a command /clones too, and then only the one that was loaded first gets it.
+        foreach (var name in new[] { "clones", "find_clones" })
         {
-            if (!IsChannel(c.Conversation))
-            {
-                return NotHere(c);
-            }
+            _applecat.AddCommand(name, "", "Lists people in the open channel who have the same address", FindClones);
+        }
 
-            var groups = Clones(c.Conversation);
-            foreach (var group in groups)
-            {
-                c.Show($"{group[0].Member.User.Host}: {Join(group.Select(p => p.Nick))}");
-            }
-
-            var unknown = c.Conversation.People.Count(p => p.Member.User.Host is not { Length: > 0 });
-            c.App.Announcer.Answer((groups.Count == 0 ? "Nobody has the same address" : groups.Count == 1
-                    ? $"{groups[0].Count} people have the same address: {Join(groups[0].Select(p => p.Nick))}" : $"{groups.Count} addresses are shared, by {groups.Sum(g => g.Count)} people")
-                + (unknown > 0 ? $". The address of {unknown} isn't known yet" : ""));
-            return Task.FromResult(true);
-        });
         _applecat.AddAction(new ExtensionAction("protect", "Protect this channel", t => _ = Toggle(t.Conversation, _protect)) { Place = ActionPlace.Conversation, Group = "Channel guard", IsFor = IsForChannel, IsOn = t => IsOn(t, _protect) });
         _applecat.AddAction(new ExtensionAction("clone_notice", "Tell me about clones", t => _ = Toggle(t.Conversation, _clones)) { Place = ActionPlace.Conversation, Group = "Channel guard", IsFor = IsForChannel, IsOn = t => IsOn(t, _clones) });
-        _applecat.AddAction(new ExtensionAction("clones", "Find clones", t => _ = Commands.DoAsync(_applecat.App, t.Conversation!, "/clones")) { Place = ActionPlace.Conversation, Group = "Channel guard", IsFor = IsForChannel });
+        _applecat.AddAction(new ExtensionAction("clones", "Find clones", t => _ = FindClones(new CommandCall(_applecat.App, t.Conversation!, ""))) { Place = ActionPlace.Conversation, Group = "Channel guard", IsFor = IsForChannel });
         foreach (var (name, title, setting, command) in new[] { ("auto_op", "Always give op here", _ops, "autoop"), ("auto_voice", "Always give voice here", _voices, "autovoice") })
         {
             _applecat.AddAction(new ExtensionAction(name, title, t => _ = ChangeListAsync(t.Conversation!, setting, t.Nick, adds: !IsListed(t, setting), command, isPerson: true))
@@ -760,6 +761,26 @@ public sealed class ChannelGuardPlugin : IPlugin
                 IsOn = t => IsListed(t, setting),
             });
         }
+    }
+
+    private Task<bool> FindClones(CommandCall c)
+    {
+        if (!IsChannel(c.Conversation))
+        {
+            return NotHere(c);
+        }
+
+        var groups = Clones(c.Conversation);
+        foreach (var group in groups)
+        {
+            c.Show($"{group[0].Member.User.Host}: {Join(group.Select(p => p.Nick))}");
+        }
+
+        var unknown = c.Conversation.People.Count(p => p.Member.User.Host is not { Length: > 0 });
+        c.App.Announcer.Answer((groups.Count == 0 ? "Nobody has the same address" : groups.Count == 1
+                ? $"{groups[0].Count} people have the same address: {Join(groups[0].Select(p => p.Nick))}" : $"{groups.Count} addresses are shared, by {groups.Sum(g => g.Count)} people")
+            + (unknown > 0 ? $". The address of {unknown} isn't known yet" : ""));
+        return Task.FromResult(true);
     }
 
     private bool HidesFromUs(Conversation where) => where.IsEncrypted && !_applecat.App.Preferences.ScriptsReadEncrypted;

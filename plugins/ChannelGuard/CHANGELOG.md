@@ -1,5 +1,10 @@
 # Changes in ChannelGuard
 
+## 1.1.3
+
+- People who are there from the same address without an account, such as guests of a web page, are never told off for what another one said, also when that one has left
+- /find_clones does the same as /clones, for when a script has a command /clones too, and Find clones in the menu is always the one of Channel guard
+
 ## 1.1.2
 
 - Op and voice go only to the account that someone has at that moment, and not to one that they left
