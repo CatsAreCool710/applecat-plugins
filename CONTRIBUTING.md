@@ -47,6 +47,7 @@ Send the source, not a built library. The packages are always built here.
 
 Every plugin has both in its own folder, and a test looks for them.
 
+- `applecat.Help` is what `/help plugin` and its name tell about your plugin, in windows and in a terminal. It needs an example for each command, and for each text that people write themselves unless it has presets. AppleCat tells the commands, settings and variables by itself. [The guide](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/scripting.md#help) shows how it is written, and the tests look for what is missing.
 - `README.md` tells people who use it what it does, with every command, setting and variable that it adds, what it sends to others or to a website, and on which systems it works.
 - `CHANGELOG.md` has a heading for every version, such as `## 1.1.0`, the newest first, with the same lines as `changes` in `package.json`.
 

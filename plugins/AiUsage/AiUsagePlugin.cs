@@ -101,6 +101,7 @@ public sealed class AiUsagePlugin : IPlugin
     {
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.Title = "AI usage";
+        applecat.Help = HelpText.All;
         applecat.OnUnload(() => _isOver = true);
         var format = applecat.AddSetting(new ExtensionSetting("format", "What /aiusage says", _presets[0].Value)
         {

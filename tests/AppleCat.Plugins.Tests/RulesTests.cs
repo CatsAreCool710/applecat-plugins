@@ -106,6 +106,19 @@ public sealed class RulesTests : IDisposable
             .Where(n => !text.Contains(n, StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.True(missing.Count == 0, $"{name}'s README doesn't have {string.Join(", ", missing)}");
 
+        // What /help says about it, with an example for every command, and texts that only use what there is.
+        Assert.NotEqual("", it.Help);
+        Assert.Empty(ExtensionHelp.Missing(it));
+        var formats = it.OwnSettings.Where(s => s.HasVariables).Select(s => $"/set {name}.{s.Name} ").ToList();
+        Assert.All(it.Help.Split('\n').Where(l => formats.Exists(f => l.Contains(f, StringComparison.Ordinal))).SelectMany(l => Regex.Matches(l.Split('`')[1], @"\$([a-z]+)").Select(m => m.Groups[1].Value)),
+            v => Assert.True(it.Variables.Any(o => o.Name == v) || (name, v) is ("RoomTemps", "room" or "temp" or "humidity"), v));
+        var before = t.Network.Server.Lines.Count;
+        Assert.True(await Core.Commands.TypedAsync(t.App, t.Network.Server, "/help " + name));
+        if (Environment.GetEnvironmentVariable("APPLECAT_SHOW") is { } show)
+        {
+            await File.WriteAllLinesAsync($"{show}-{name}.txt", t.Network.Server.Lines.Skip(before).Select(l => l.Text));
+        }
+
         // These have it wherever there are presets for a message. A plugin with little to tell needs none.
         var lacking = it.OwnSettings.Where(s => _twice.ContainsKey(name) && s.HasVariables && s.Name != "statusbar_format" && s.Presets.Length > 0
             && !s.Presets.Any(p => p.Name.StartsWith("Everything", StringComparison.Ordinal))).Select(s => s.Label).ToList();

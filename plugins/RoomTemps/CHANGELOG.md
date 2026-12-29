@@ -1,5 +1,10 @@
 # Changes in RoomTemps
 
+## 1.3.0
+
+- /help plugin RoomTemps and /help roomtemp tell how to use it, with examples. They have its settings, texts and variables, and so has /help RoomTemps.format
+- /set -preset RoomTemps.format lists the texts that it offers, and takes one of them
+
 ## 1.2.0
 
 - A preset called Everything for all rooms, and the one for each room has the lowest and highest of today too

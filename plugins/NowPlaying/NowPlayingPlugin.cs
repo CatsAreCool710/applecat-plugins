@@ -73,6 +73,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     {
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.Title = "Now playing";
+        applecat.Help = HelpText.All;
         applecat.VariableSpace = "np";
         Players.Start();
         applecat.OnUnload(() => _isOver = true);

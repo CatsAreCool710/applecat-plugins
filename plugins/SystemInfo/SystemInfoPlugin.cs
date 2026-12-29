@@ -93,6 +93,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     {
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.Title = "System info";
+        applecat.Help = HelpText.All;
         applecat.VariableSpace = "sysinfo";
         var format = applecat.AddSetting(new ExtensionSetting("format", "What /sysinfo says", Offered(Usual))
         {

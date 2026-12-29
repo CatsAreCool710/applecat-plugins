@@ -99,6 +99,7 @@ public sealed class ChannelGuardPlugin : IPlugin
         ArgumentNullException.ThrowIfNull(applecat);
         _applecat = applecat;
         applecat.Title = "Channel guard";
+        applecat.Help = HelpText.All;
         applecat.OnUnload(() => _isOver = true);
         var read = new Dictionary<string, Func<string>>();
         _number = name => int.Parse(read[name](), CultureInfo.InvariantCulture);

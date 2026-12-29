@@ -132,6 +132,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
         ArgumentNullException.ThrowIfNull(applecat);
         _applecat = applecat;
         applecat.Title = "Browser extras";
+        applecat.Help = HelpText.All;
         applecat.VariableSpace = "www";
         applecat.OnUnload(() => _isOver = true);
         _format = applecat.AddSetting(new ExtensionSetting("format", "What /www says", _presets[0].Value)

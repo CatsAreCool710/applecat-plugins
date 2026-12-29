@@ -1,5 +1,10 @@
 # Changes in SystemInfo
 
+## 1.12.0
+
+- /help plugin SystemInfo and /help sysinfo tell how to use it, with examples. They have its settings, texts and variables, and so has /help SystemInfo.format
+- /set -preset SystemInfo.format lists the texts that it offers, and takes one of them
+
 ## 1.11.3
 
 - Keys and aliases with its variables, such as $sysinfo.gpu, no longer hold up AppleCat while the computer is asked

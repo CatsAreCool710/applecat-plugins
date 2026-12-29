@@ -80,6 +80,7 @@ public sealed class FileServersPlugin : IPlugin
         ArgumentNullException.ThrowIfNull(applecat);
         _applecat = applecat;
         applecat.Title = "File servers";
+        applecat.Help = HelpText.All;
         _accepts = applecat.AddSetting(new ExtensionSetting("accept", "Take the files that I asked a bot for without asking me", "on") { Kind = ExtensionSettingKind.Switch });
         Func<string> Number(string name, string label, string usual, int most) => applecat.AddSetting(new ExtensionSetting(name, label, usual) { Kind = ExtensionSettingKind.Number, Least = 1, Most = most });
         var perBot = Number("per_bot", "Files at once from each bot", "1", 20);

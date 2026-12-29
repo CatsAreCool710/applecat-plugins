@@ -1,5 +1,9 @@
 # Changes in FileServers
 
+## 1.2.0
+
+- /help plugin FileServers and /help packs tell how to use it, with examples of its commands and settings
+
 ## 1.1.4
 
 - When you decline a file, the next one from that bot has its turn. Before, all that you wanted from it waited forever

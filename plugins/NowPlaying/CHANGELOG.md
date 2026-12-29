@@ -1,5 +1,11 @@
 # Changes in NowPlaying
 
+## 1.11.0
+
+- /help plugin NowPlaying and /help np tell how to use it, with examples. They have its settings, texts and variables, and so has /help NowPlaying.format
+- /set -preset NowPlaying.format lists the texts that it offers, and takes one of them
+- Settings with several lines can be changed by command, with ; between the lines or with /set -add and -remove
+
 ## 1.10.2
 
 - Keys and aliases with its variables, such as $np.track, no longer hold up AppleCat while the players are asked

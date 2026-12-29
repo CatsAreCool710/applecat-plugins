@@ -1,5 +1,9 @@
 # Changes in MediaControl
 
+## 1.4.0
+
+- /help plugin MediaControl and /help media tell how to use it, with examples of its commands and settings
+
 ## 1.3.0
 
 - Works on the Mac with Apple Music, Spotify, Apple TV, VLC and QuickTime Player. macOS asks you once for each of them whether AppleCat may, when you first use /media

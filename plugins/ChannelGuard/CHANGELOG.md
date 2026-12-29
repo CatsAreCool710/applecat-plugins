@@ -1,5 +1,10 @@
 # Changes in ChannelGuard
 
+## 1.2.0
+
+- /help plugin ChannelGuard and /help protect tell how to use it, with examples of its commands and settings
+- Settings with several lines can be changed by command, with ; between the lines or with /set -add and -remove
+
 ## 1.1.3
 
 - People who are there from the same address without an account, such as guests of a web page, are never told off for what another one said, also when that one has left

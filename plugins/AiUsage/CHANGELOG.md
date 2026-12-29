@@ -1,5 +1,10 @@
 # Changes in AiUsage
 
+## 1.3.0
+
+- /help plugin AiUsage and /help aiusage tell how to use it, with examples. They have its settings, texts and variables, and so has /help AiUsage.format
+- /set -preset AiUsage.format lists the texts that it offers, and takes one of them
+
 ## 1.2.6
 
 - You are warned of a full limit while your AI usage is in the status bar or is asked for often. Before, that could put the warning off for as long as it went on

@@ -1,5 +1,10 @@
 # Changes in BrowserExtras
 
+## 1.5.0
+
+- /help plugin BrowserExtras, /help www and /help pages tell how to use it, with examples. They have its settings, texts and variables too
+- /set -preset BrowserExtras.format lists the texts that it offers, and takes one of them
+
 ## 1.4.2
 
 - Keys and aliases with its variables, such as $www.title, no longer hold up AppleCat while the browsers are asked

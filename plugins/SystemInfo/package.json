@@ -1,11 +1,11 @@
 {
   "kind": "plugin",
   "name": "SystemInfo",
-  "version": "1.11.3",
+  "version": "1.12.0",
   "about": "Adds /sysinfo, which tells others about your computer, or only about one part of it, /netstats for how much the network was used, and on Windows and Linux /apps for the programs that are open. Its variables, such as $sysinfo.cpu and $sysinfo.memory, work in aliases, messages and scripts.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
-  "needs": "0.1.0, API 9",
+  "needs": "0.1.0, API 10",
   "apps": ["gui", "cli"],
   "systems": [
     "windows",
@@ -13,6 +13,13 @@
     "macos"
   ],
   "changes": [
+    {
+      "version": "1.12.0",
+      "what": [
+        "/help plugin SystemInfo and /help sysinfo tell how to use it, with examples. They have its settings, texts and variables, and so has /help SystemInfo.format",
+        "/set -preset SystemInfo.format lists the texts that it offers, and takes one of them"
+      ]
+    },
     {
       "version": "1.11.3",
       "what": [

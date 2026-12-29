@@ -45,6 +45,7 @@ public sealed class MediaControlPlugin : IPlugin, IDisposable
     {
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.Title = "Media control";
+        applecat.Help = HelpText.All;
         Players.Start();
         _which = applecat.AddSetting(_player);
         _ignored = applecat.AddSetting(new ExtensionSetting("ignored_players", IsMac ? "Players to leave alone, such as VLC, Spotify" : "Players to leave alone, such as Brave, Edge"));

@@ -103,6 +103,7 @@ public sealed partial class RoomTempsPlugin : IPlugin
     {
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.Title = "Room temperatures";
+        applecat.Help = HelpText.All;
         applecat.VariableSpace = "roomtemp";
         _sensibo = new Sensibo(q => applecat.SendAsync(q));
         _key = applecat.AddKey(new ExtensionKey("Sensibo")
