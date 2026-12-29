@@ -1,5 +1,9 @@
 # Changes in SystemInfo
 
+## 1.11.3
+
+- Keys and aliases with its variables, such as $sysinfo.gpu, no longer hold up AppleCat while the computer is asked
+
 ## 1.11.2
 
 - Everything doesn't tell the names that you gave to your drives. /sysinfo drivespace still does

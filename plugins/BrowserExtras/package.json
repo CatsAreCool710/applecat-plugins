@@ -1,17 +1,23 @@
 {
   "kind": "plugin",
   "name": "BrowserExtras",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "about": "Adds /www, which tells others the page that is open in your browser, and /pages, which lists the open tabs of Firefox, Chrome, Brave, Edge and the like, to share or copy one. On the Mac, Firefox can't be asked. Nothing is asked of any website, and private windows are never told.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
-  "needs": "0.1.0, API 2",
+  "needs": "0.1.0, API 9",
   "apps": ["gui"],
   "systems": [
     "windows",
     "macos"
   ],
   "changes": [
+    {
+      "version": "1.4.2",
+      "what": [
+        "Keys and aliases with its variables, such as $www.title, no longer hold up AppleCat while the browsers are asked"
+      ]
+    },
     {
       "version": "1.4.1",
       "what": [

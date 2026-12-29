@@ -1,5 +1,9 @@
 # Changes in NowPlaying
 
+## 1.10.2
+
+- Keys and aliases with its variables, such as $np.track, no longer hold up AppleCat while the players are asked
+
 ## 1.10.1
 
 - The link of a page that you closed isn't told for one with the same title in another window

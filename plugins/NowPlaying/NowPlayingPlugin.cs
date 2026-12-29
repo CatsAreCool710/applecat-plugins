@@ -165,6 +165,15 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
             new ExtensionAction(name, title, t => _ = Commands.DoAsync(applecat.App, t.Conversation!, command)) { Place = ActionPlace.Extras, Group = "Media", IsFor = t => t.Conversation is not null });
         Offer("hear_playing", "Hear what is playing", "/np -me");
         Offer("tell_playing", "Tell what is playing", "/np");
+        // Keys, aliases and messages with some of them don't keep everything else waiting.
+        applecat.OnVariablesWanted(async names =>
+        {
+            await RefreshAsync();
+            if (Pick(_last) is { } playing)
+            {
+                _early = new(await LookUpAsync(playing, string.Join(' ', names)), TimeProvider.System.GetTimestamp());
+            }
+        });
         applecat.AddTimer(_step, () => Watch(applecat, Format), isRepeated: true);
         applecat.OfferStatus("What is playing", "$track[ on $player]", _step, StatusAsync,
         [
@@ -295,6 +304,15 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         await WaitAsync(asking);
         return asking.IsCompletedSuccessfully ? asking.Result : "";
     }
+
+    /// <summary>What was looked up for a text that is about to be filled in.</summary>
+    private volatile LookedUp? _early;
+
+    private sealed record LookedUp(Telling Telling, long At);
+
+    private Telling? Early() => _early is var (telling, at) && TimeProvider.System.GetElapsedTime(at) < TimeSpan.FromSeconds(2) ? telling : null;
+
+    private Telling? Of(Playing playing) => Early() is { } telling && telling.Playing.Track == playing.Track ? telling : null;
 
     private Func<bool> _hasLink = static () => false;
     private Func<bool> _asksSite = static () => false;
@@ -490,12 +508,12 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     internal static string Length(TimeSpan time) => time <= TimeSpan.Zero ? "" : Phrases.Duration(time, DurationStyle.Clock);
 
     /// <summary>Its address. A browser is only asked for it when a text has it, because that makes the browser work for screen readers.</summary>
-    private string Address(Playing playing) => _told.Value?.Address ?? (playing.Address.Length > 0 ? playing.Address : Ask(playing, AskAddress));
+    private string Address(Playing playing) => _told.Value?.Address ?? Of(playing)?.Address ?? (playing.Address.Length > 0 ? playing.Address : Ask(playing, AskAddress));
 
     /// <summary>The site that it is on. The same goes for it, unless the title of a window tells it.</summary>
     private string Site(Playing playing)
     {
-        var site = _told.Value?.Site ?? (playing.Site.Length > 0 ? playing.Site : Ask(playing, AskSite));
+        var site = _told.Value?.Site ?? Of(playing)?.Site ?? (playing.Site.Length > 0 ? playing.Site : Ask(playing, AskSite));
 
         // Some sites only say their own name, and Netflix on Netflix says it twice.
         return site.Equals(playing.Title, StringComparison.OrdinalIgnoreCase) || site.Equals(playing.Player, StringComparison.OrdinalIgnoreCase) ? "" : site;
@@ -514,7 +532,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         }
     }
 
-    private Playing? Now() => _told.Value?.Playing ?? Pick(All());
+    private Playing? Now() => _told.Value?.Playing ?? (_isAskedFor.Value ? null : Early()?.Playing) ?? Pick(All());
 
     private Playing? Pick(IReadOnlyList<Playing> all) => Choose(_isAskedFor.Value ? all : Tellable(all), _ignored(), _paused() == "on", _ignoredTitles(), _preferred());
 

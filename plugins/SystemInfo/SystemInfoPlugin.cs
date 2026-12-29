@@ -142,10 +142,16 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         _computer = Ask() ?? _computer;
         foreach (var part in Parts().Where(p => !IsMac || !_notOnMac.Contains(p.Name)).Select(p => IsMac && _onMac.TryGetValue(p.Name, out var its) ? p with { Title = its.Title ?? p.Title, About = its.About } : p))
         {
-            applecat.AddVariable(part.Name, part.About, () => _measured.Value?.GetValueOrDefault(part.Name) ?? part.Read());
+            applecat.AddVariable(part.Name, part.About, () => _measured.Value?.GetValueOrDefault(part.Name) ?? Early(part.Name) ?? part.Read());
             _parts.Add(part);
         }
 
+        // Keys, aliases and messages with some of them don't keep everything else waiting.
+        applecat.OnVariablesWanted(async names =>
+        {
+            var values = await MeasureAsync(names);
+            _early = new(values, TimeProvider.System.GetTimestamp());
+        });
         ReadRecord(applecat.DataFolder);
         _usage = new AppUsage(Path.Combine(applecat.DataFolder, "applecat-usage.txt"), Environment.ProcessId, AppUsage.AppStarted(), static () => DateTime.UtcNow, traffic: AppTraffic);
         applecat.AddTimer(TimeSpan.FromHours(1), () =>
@@ -185,11 +191,18 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     private readonly AsyncLocal<Dictionary<string, string>?> _measured = new();
 
     /// <summary>Measures the parts that a text has on another thread, since some take a moment.</summary>
-    private Task<Dictionary<string, string>> MeasureAsync(string format)
-    {
-        var known = System.Text.RegularExpressions.Regex.Matches(format, @"\$\{?(?:sysinfo\.)?(\w+)").Select(m => m.Groups[1].Value).ToHashSet();
-        return Task.Run(() => _parts.Where(p => known.Contains(p.Name)).ToDictionary(p => p.Name, Try));
-    }
+    private Task<Dictionary<string, string>> MeasureAsync(string format) =>
+        MeasureAsync(System.Text.RegularExpressions.Regex.Matches(format, @"\$\{?(?:sysinfo\.)?(\w+)").Select(m => m.Groups[1].Value).ToHashSet());
+
+    private Task<Dictionary<string, string>> MeasureAsync(IReadOnlySet<string> names) =>
+        Task.Run(() => _parts.Where(p => names.Contains(p.Name)).ToDictionary(p => p.Name, Try));
+
+    /// <summary>What was measured for a text that is about to be filled in.</summary>
+    private volatile Measured? _early;
+
+    private sealed record Measured(IReadOnlyDictionary<string, string> Values, long At);
+
+    private string? Early(string name) => _early is var (values, at) && TimeProvider.System.GetElapsedTime(at) < TimeSpan.FromSeconds(2) ? values.GetValueOrDefault(name) : null;
 
     private async Task<bool> RunAsync(CommandCall c, Extension applecat, Func<string> format)
     {

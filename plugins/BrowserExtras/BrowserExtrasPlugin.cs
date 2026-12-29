@@ -178,6 +178,9 @@ public sealed class BrowserExtrasPlugin : IPlugin
         applecat.AddVariable("pages", "the titles of your open pages, such as Cats, Dogs and 3 more", () => Some(p => p.Title));
         applecat.AddVariable("links", "the same, with the link of each that has one", () => Some(p => SafeLinks.Clean(p.Address).Address is { } link ? $"{p.Title} {link}" : p.Title));
         applecat.AddVariable("sites", "the sites of your open pages, as far as they are known", () => Some(SiteOf));
+
+        // Keys, aliases and messages with some of them don't keep everything else waiting.
+        applecat.OnVariablesWanted(_ => RefreshAsync());
         applecat.AddCommand("www", "[BROWSER] [title, link, site, browser or tabs] [-me]", "Tells this channel or chat which page is open in the browser window that you used last, or in one browser, or only a part of that. With -me, only you get it",
             WwwAsync, (_, words) => [.. _parts.Keys, .. _last.Where(p => !p.IsPrivate).Select(p => p.Browser).Distinct(), "-me"]);
         applecat.AddCommand("browsers", "[-me]", "Tells this channel or chat which browsers are open, with how many tabs. With -me, only you get it", BrowsersAsync, static (_, words) => words.Count == 1 ? ["-me"] : null);

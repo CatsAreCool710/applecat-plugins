@@ -1,5 +1,9 @@
 # Changes in BrowserExtras
 
+## 1.4.2
+
+- Keys and aliases with its variables, such as $www.title, no longer hold up AppleCat while the browsers are asked
+
 ## 1.4.1
 
 - Refresh in the list of /pages cat keeps to the pages with that word
