@@ -1,5 +1,10 @@
 # Changes in SystemInfo
 
+## 1.11.2
+
+- Everything doesn't tell the names that you gave to your drives. /sysinfo drivespace still does
+- /sysinfo list says that the names of your drives can say something about you
+
 ## 1.11.1
 
 - The most memory that AppleCat used is counted on a Mac as Activity Monitor does too

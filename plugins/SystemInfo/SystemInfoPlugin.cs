@@ -347,7 +347,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("swap", "Page file", "how much of a drive is there for when memory runs out", () => Size(c.Swap().Total)),
             new("swapused", "Page file in use", "how much of that is in use", () => Size(c.Swap().Used)),
             new("storage", "Storage", "free and total space on its drives", Storage),
-            new("drivespace", "Space on each drive", "free and total space on each of its drives", () => OnEach(c.Places())),
+            new("drivespace", "Space on each drive", "free and total space on each of its drives, with the names that you gave them", () => OnEach(c.Places()), IsPrivate: true),
             new("storagefree", "Free storage", "how much is free on all its drives together", () => Size(Whole().Sum(p => Room(p).Free))),
             new("storagetotal", "All storage", "how much all its drives hold together", () => Size(Whole().Sum(p => Room(p).Total))),
             new("alldrives", "All drives", "the space on each of its drives and on all together, and nothing when it has only one", AllDrives),
@@ -489,11 +489,15 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     {
         var places = _computer.Places();
         var rooms = places.Where(p => !_computer.IsWithinAnother(p)).Select(Room).Where(r => r.Total > 0).ToList();
-        return rooms.Count < 2 ? "" : $"by drive {OnEach(places)}, {Size(rooms.Sum(r => r.Free))} free of {Size(rooms.Sum(r => r.Total))} on all drives";
+        return rooms.Count < 2 ? "" : $"by drive {OnEach(places, isNamed: false)}, {Size(rooms.Sum(r => r.Free))} free of {Size(rooms.Sum(r => r.Total))} on all drives";
     }
 
-    private string OnEach(IReadOnlyList<string> places) =>
-        string.Join(", ", places.Select(p => (Name: _computer.PlaceName(p), Space: Space(p))).Where(p => p.Space.Length > 0).Select(p => $"{p.Name} {p.Space}"));
+    /// <param name="places">Where the drives are.</param>
+    /// <param name="isNamed">Whether to tell what the user called them, which can be a name of someone.</param>
+    private string OnEach(IReadOnlyList<string> places, bool isNamed = true) =>
+        string.Join(", ", places.Select(p => (Name: isNamed || !IsNamedByUser(p) ? _computer.PlaceName(p) : "another drive", Space: Space(p))).Where(p => p.Space.Length > 0).Select(p => $"{p.Name} {p.Space}"));
+
+    private bool IsNamedByUser(string place) => _computer.PlaceName(place) is not ("/" or "/home" or "/boot" or [_, ':']);
 
     private string Space(string place) => Room(place) is { Total: > 0 } room ? $"{Size(room.Free)} free of {Size(room.Total)}" : "";
 
