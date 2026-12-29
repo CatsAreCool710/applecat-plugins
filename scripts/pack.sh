@@ -38,9 +38,17 @@ for plugin in plugins/*/*.csproj; do
         done
     elif grep -q '<TargetFramework>net11.0-windows' "$plugin"; then kinds='net11.0-windows10.0.17763.0:windows'
     else kinds='net11.0:.'; fi
+    built=''
     for kind in $kinds; do
+        to="artifacts/plugins/$name/${kind#*:}"
+        # Linux and the Mac have the same, so it is built once for both.
+        if [ "${built%%:*}" = "${kind%%:*}" ]; then
+            cp -R "artifacts/plugins/$name/${built#*:}" "$to"
+            continue
+        fi
         # shellcheck disable=SC2086
-        dotnet publish "$plugin" --configuration Release --framework "${kind%%:*}" --output "artifacts/plugins/$name/${kind#*:}" -p:DebugType=none $quiet
+        dotnet publish "$plugin" --configuration Release --framework "${kind%%:*}" --output "$to" -p:DebugType=none $quiet
+        built=$kind
     done
     rm -f "artifacts/plugins/$name"/*/package.json
     cp "plugins/$name/package.json" "artifacts/plugins/$name/"
