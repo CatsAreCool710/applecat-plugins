@@ -94,6 +94,9 @@ public sealed class BrowserExtrasPlugin : IPlugin
     private long _askedAt;
     private Conversation? _where;
 
+    /// <summary>What the pages in the list were searched for, which stays so when it is refreshed.</summary>
+    private string _words = "";
+
     /// <summary>For tests, which have no browser.</summary>
     internal Func<(IReadOnlyList<Page> Pages, string WhyNotLast)> Ask { get; set; }
 
@@ -119,7 +122,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
                 new("_Tell this channel or chat", rows => Tell(PageOf(rows[0]))) { IsFor = r => !PageOf(r).IsPrivate, Closes = true },
                 new("_Copy link", rows => _applecat.Copy(SafeLinks.Clean(PageOf(rows[0]).Address).Address ?? PageOf(rows[0]).Address)) { IsFor = HasLink },
                 new("Copy t_itle", rows => _applecat.Copy(PageOf(rows[0]).Title)),
-                new("_Refresh", rows => { _ = FillAsync(""); }) { NeedsRow = false },
+                new("_Refresh", rows => { _ = FillAsync(_words); }) { NeedsRow = false },
             ],
         };
     }
@@ -367,7 +370,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
     private async Task ShowAsync(Conversation? where, string words)
     {
-        _where = where;
+        (_where, _words) = (where, words);
         await FillAsync(words);
         if (_isLate)
         {

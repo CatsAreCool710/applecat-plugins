@@ -150,6 +150,19 @@ public sealed class WindowsBrowserTests : IDisposable
         await Commands.TypedAsync(t.App, here, "/pages song");
         Assert.Equal("Song - YouTube, playing sound, shown, Brave window 2", here.Lines[^1].Text);
 
+        // Refreshing the list keeps to the words that were searched for.
+        var client = new FileServersTests.Shown();
+        t.App.Client = client;
+        await Commands.TypedAsync(t.App, here, "/pages song");
+        pages.Add(new("Song 2", "", "Brave", 1, false, false, false));
+        var refreshed = new TaskCompletionSource();
+        client.List!.Changed += () => refreshed.TrySetResult();
+        client.List.Buttons.Single(b => b.Title == "_Refresh").Run([]);
+        await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal(["Song - YouTube", "Song 2"], client.List.Rows.Select(r => ((Page)r.Tag!).Title));
+        t.App.Client = null;
+        pages.RemoveAt(3);
+
         // What is private stays so, whatever asks for it.
         pages[0] = pages[0] with { IsPrivate = true };
         await Commands.TypedAsync(t.App, here, "/pages");

@@ -62,7 +62,8 @@ internal static class WindowsBrowsers
 
     /// <summary>
     /// The page that plays, or null when it can't be told for sure: of several with the same title it can
-    /// be any. One that isn't shown now is taken for the one that was seen, while there is just one like it.
+    /// be any. One that isn't shown now is taken for the one that was seen, while there is just one like it
+    /// and that is in the same window.
     /// </summary>
     /// <param name="shown">The windows that show a page with its title, and the address of that page, or null for a private one.</param>
     /// <param name="open">Every window of the browser.</param>
@@ -80,7 +81,7 @@ internal static class WindowsBrowsers
             return addresses is [{ Length: > 0 } one] ? new(shown[0].Window, one, now) : null;
         }
 
-        return before is not null && open.Contains(before.Window) && now - before.At < playing.Length + _likely && tabs().Where(t => Has(t.Title, playing)).ToList() is [{ IsPrivate: false }] ? before : null;
+        return before is not null && open.Contains(before.Window) && now - before.At < playing.Length + _likely && tabs().Where(t => Has(t.Title, playing)).ToList() is [{ IsPrivate: false } its] && its.Handle == before.Window ? before : null;
     }
 
     /// <summary>The name of the site, when it is one that is known for what it plays.</summary>

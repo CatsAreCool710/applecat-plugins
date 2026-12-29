@@ -28,4 +28,7 @@ internal sealed record Page(string Title, string Address, string Browser, int Wi
 {
     /// <summary>It stands for a browser whose tabs changed while it was asked, so nothing of them is known for sure. It is told to nobody, as a private one.</summary>
     public bool IsUnsure { get; init; }
+
+    /// <summary>The window that it is in, as Windows knows it, or 0.</summary>
+    public nint Handle { get; init; }
 }

@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "BrowserExtras",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "about": "Adds /www, which tells others the page that is open in your browser, and /pages, which lists the open tabs of Firefox, Chrome, Brave, Edge and the like, to share or copy one. On the Mac, Firefox can't be asked. Nothing is asked of any website, and private windows are never told.",
   "author": "Jeremiah Ticket",
   "license": "GPL-3.0-or-later",
@@ -12,6 +12,12 @@
     "macos"
   ],
   "changes": [
+    {
+      "version": "1.4.1",
+      "what": [
+        "Refresh in the list of /pages cat keeps to the pages with that word"
+      ]
+    },
     {
       "version": "1.4.0",
       "what": [

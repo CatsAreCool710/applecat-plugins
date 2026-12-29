@@ -1,5 +1,9 @@
 # Changes in NowPlaying
 
+## 1.10.1
+
+- The link of a page that you closed isn't told for one with the same title in another window
+
 ## 1.10.0
 
 - Works on the Mac: it asks Apple Music, Spotify, Apple TV, VLC and QuickTime Player, and macOS asks you once for each of them whether AppleCat may. That only happens when you use /np

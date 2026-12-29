@@ -1,5 +1,9 @@
 # Changes in BrowserExtras
 
+## 1.4.1
+
+- Refresh in the list of /pages cat keeps to the pages with that word
+
 ## 1.4.0
 
 - Works on the Mac with Chrome, Brave, Edge, Vivaldi, Opera and Chromium, with the link of every tab. macOS asks you once for each of them whether AppleCat may, when you first use a command

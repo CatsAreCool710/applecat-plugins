@@ -129,13 +129,13 @@ internal static partial class WindowsPages
                 var (its, isHeard) = Tidy(name);
                 var isShown = isSelected && !isFound;
                 isFound |= isShown;
-                all.Add(new(its, isShown ? address : "", browser, number, isShown, isHeard, isPrivate));
+                all.Add(new(its, isShown ? address : "", browser, number, isShown, isHeard, isPrivate) { Handle = window });
             }
 
             if (!isFound && (address.Length > 0 || tabs.Count == 0))
             {
                 // An app made of a page has no tabs, and a browser can keep them to itself.
-                all.Add(new(bare, address, browser, number, true, false, isPrivate));
+                all.Add(new(bare, address, browser, number, true, false, isPrivate) { Handle = window });
             }
 
             number++;

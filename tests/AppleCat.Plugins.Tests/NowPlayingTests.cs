@@ -299,7 +299,7 @@ public sealed class NowPlayingTests : IDisposable
     {
         var now = DateTimeOffset.UtcNow;
         var song = new Playing("Song", "Brave") { Length = TimeSpan.FromMinutes(3) };
-        Page Tab(string title, bool isPrivate = false) => new(title, "", "Brave", 0, false, false, isPrivate);
+        Page Tab(string title, bool isPrivate = false, nint window = 1) => new(title, "", "Brave", 0, false, false, isPrivate) { Handle = window };
         WindowsBrowsers.Seen? Decide((nint, string?)[] shown, WindowsBrowsers.Seen? before, Page[] tabs, int minutes = 0) =>
             WindowsBrowsers.Decide(shown, before, song, [1, 2], () => tabs, now.AddMinutes(minutes));
         var seen = Decide([(1, "https://example.org/one")], null, [])!;
@@ -317,7 +317,10 @@ public sealed class NowPlayingTests : IDisposable
         Assert.Null(Decide([], seen, [Tab("Song - Cats"), Tab("Song - Dogs")]));
         Assert.Null(Decide([], seen, [Tab("Mail")]));
         Assert.Null(Decide([], seen, [Tab("Song - Cats")], 14));
-        Assert.Null(Decide([], seen with { Window = 3 }, [Tab("Song - Cats")]));
+        Assert.Null(Decide([], seen with { Window = 3 }, [Tab("Song - Cats", window: 3)]));
+
+        // One in another window isn't the page that was seen, which was closed.
+        Assert.Null(Decide([], seen, [Tab("Mail"), Tab("Song - Cats", window: 2)]));
         Assert.Null(Decide([], null, [Tab("Song - Cats")]));
     }
 #endif
