@@ -4,6 +4,7 @@
   "version": "1.4.0",
   "about": "Adds /media, which controls the music or video that plays in Spotify, Brave, VLC or nearly any other player or browser, and on the Mac in Apple Music, Spotify, Apple TV, VLC and QuickTime Player: play, pause, next, previous, seek, volume, shuffle, repeat and speed, where the player lets it.",
   "author": "Jeremiah Ticket",
+  "group": "Music and computer",
   "license": "GPL-3.0-or-later",
   "needs": "0.1.0, API 10",
   "apps": ["gui", "cli"],

@@ -49,7 +49,7 @@ scripts/setup-dev.sh
 scripts/pack.sh
 ```
 
-The packages are then in `artifacts/packages`. `scripts/check.sh` runs every check and test. How plugins are written is in [AppleCat's guide](applecat.core/docs/scripting.md).
+The packages are then in `artifacts/packages`. `scripts/check.sh` runs every check and test. [Writing a plugin](applecat.core/docs/plugins.md) tells how plugins are written, and when a script is better.
 
 ## How these plugins are made
 

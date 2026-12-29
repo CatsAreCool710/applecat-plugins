@@ -16,4 +16,8 @@
 - [ ] I tried it in AppleCat, with every command and setting. For an update, also over the version that people have now, with settings and formats changed there.
 - [ ] No setting, variable, command or choice went away or has another name. If one did, I say here what people have to do.
 - [ ] It says nothing to others unless the user asks.
+- [ ] A script couldn't do it, because:
+- [ ] AppleCat goes on without a pause while it works, also when what it asks doesn't answer.
+- [ ] After `/plugin unload`, nothing of it is left running.
+- [ ] It names only systems where it works. I tried it on:
 - [ ] I ran `scripts/check.sh`, or am leaving that to the pull request.

@@ -2,7 +2,9 @@
 
 Thank you for sharing one. Plugins that are taken in show up under **Get more** in AppleCat and on [the website](https://dev.terrible.fail/applecat/), for everyone to install.
 
-A plugin can do anything that a program can. If a script can do the same, [write a script](https://github.com/CatsAreCool710/applecat-scripts/blob/dev/CONTRIBUTING.md): it is smaller, safer and works on every system.
+A plugin can do anything that a program can. If a script can do the same, [write a script](https://github.com/CatsAreCool710/applecat-scripts/blob/dev/CONTRIBUTING.md): it is smaller, safer and works on every system. [A script or a plugin?](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/plugins.md#a-script-or-a-plugin) helps you decide.
+
+[Writing a plugin](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/plugins.md) tells how it is done, and what goes wrong most often. Read it before you begin.
 
 You don't have to send a plugin here to share it. The [plugin template](https://github.com/CatsAreCool710/applecat-plugin-template) makes a package that you can put wherever you like.
 
@@ -29,7 +31,8 @@ Send the source, not a built library. The packages are always built here.
   "about": "What it does, in one sentence.",
   "author": "Ann Example",
   "license": "GPL-3.0-or-later",
-  "needs": "0.1.0, API 4",
+  "needs": "0.1.0, API 10",
+  "group": "Channel tools",
   "systems": ["windows"],
   "changes": [
     { "version": "1.0.0", "what": ["The first version"] }
@@ -41,6 +44,7 @@ Send the source, not a built library. The packages are always built here.
 - `author` is your name or nick. Whoever changes someone else's plugin keeps the name that is there and adds theirs, with a comma between.
 - `license` is the GNU General Public License, version 3 or later, or one that goes with it, such as MIT, BSD-3-Clause, Apache-2.0 or MPL-2.0, by its [SPDX name](https://spdx.org/licenses/).
 - `needs` is the oldest AppleCat it works with. The number after `API` goes up when AppleCat gets something new for scripts and plugins, and `ProgramVersion.Api` in the core is the newest. Someone with an older AppleCat is told to update it first, instead of getting a plugin that fails.
+- `group` is the category that people find it under, one of `Channel games`, `Games for yourself`, `Fun`, `Text and faces`, `Channel tools`, `People`, `Look things up`, `Notes and reminders`, `Writing and sending`, `Music and computer`.
 - `systems` is only for a plugin that doesn't work on all of them.
 
 ## README.md and CHANGELOG.md
@@ -50,8 +54,6 @@ Every plugin has both in its own folder, and a test looks for them.
 - `applecat.Help` is what `/help plugin` and its name tell about your plugin, in windows and in a terminal. It needs an example for each command, and for each text that people write themselves unless it has presets. AppleCat tells the commands, settings and variables by itself. [The guide](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/scripting.md#help) shows how it is written, and the tests look for what is missing.
 - `README.md` tells people who use it what it does, with every command, setting and variable that it adds, what it sends to others or to a website, and on which systems it works.
 - `CHANGELOG.md` has a heading for every version, such as `## 1.1.0`, the newest first, with the same lines as `changes` in `package.json`.
-
-How plugins are written is in [AppleCat's guide](https://github.com/CatsAreCool710/applecat.core/blob/dev/docs/scripting.md#plugins).
 
 ## When it needs a key
 
@@ -78,13 +80,16 @@ Some sites want an API key of the user's own. AppleCat asks for it in the same w
 - What it says can be changed: a format with variables and some presets, instead of one fixed sentence.
 - Variables can be asked for by any thread, and have to be quick.
 - Counts, lists, sizes, times, temperatures and units come from `Phrases` and `Units`, which every plugin has, so that all of them say it in the same way.
-- Long work happens on other threads, and everything ends when the plugin is unloaded.
+- Nothing holds up AppleCat: long work happens on other threads, every question has an end, and what failed isn't tried again each second.
+- What isn't known is never told as nothing. "The player didn't answer" isn't "nothing is playing".
+- Names of files, drives and computers, private windows and keys in links stay out of what others read.
+- Everything ends when the plugin is unloaded.
 - It uses few libraries, and says why it needs each.
 
 ## What isn't taken in
 
 - Nothing that hides what it does, or gets more code to run.
-- Nothing that sends what people read or type to a site that they didn't choose or weren't told about. Say in the first lines, and in the README's list, what is sent and where.
+- Nothing that sends what people read or type to a site that they didn't choose or weren't told about. Say in `about` and in its README what is sent and where.
 - Nothing that bothers a channel by itself: answers that nobody asked for, floods, colors on everything.
 - No copy of another plugin with small changes. Make that one better instead.
 - Only code that you wrote or may pass on. Other people's code keeps their name and license.

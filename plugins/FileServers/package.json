@@ -4,6 +4,7 @@
   "version": "1.2.0",
   "about": "For channels with file servers. Collects the files that bots offer into a list you can search, gets those you want one after another, and can keep the offers from being read out.",
   "author": "Jeremiah Ticket",
+  "group": "Channel tools",
   "license": "GPL-3.0-or-later",
   "needs": "0.1.0, API 10",
   "apps": ["gui", "cli"],

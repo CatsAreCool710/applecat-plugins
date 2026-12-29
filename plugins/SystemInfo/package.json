@@ -4,6 +4,7 @@
   "version": "1.12.0",
   "about": "Adds /sysinfo, which tells others about your computer, or only about one part of it, /netstats for how much the network was used, and on Windows and Linux /apps for the programs that are open. Its variables, such as $sysinfo.cpu and $sysinfo.memory, work in aliases, messages and scripts.",
   "author": "Jeremiah Ticket",
+  "group": "Music and computer",
   "license": "GPL-3.0-or-later",
   "needs": "0.1.0, API 10",
   "apps": ["gui", "cli"],
