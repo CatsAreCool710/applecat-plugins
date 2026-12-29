@@ -111,6 +111,12 @@ public sealed class FileServersPlugin : IPlugin
         {
             if (_queue.All.Any(w => !w.IsOver))
             {
+                // AppleCat doesn't tell of an offer that the user declined. It is only gone from its files.
+                foreach (var declined in _queue.All.Where(w => w is { State: WantedState.Asked, Transfer.State: TransferState.Offered } && !applecat.App.Files.All.Contains(w.Transfer)))
+                {
+                    (declined.State, declined.Problem) = (WantedState.Failed, "you declined it");
+                }
+
                 _queue.Go();
             }
 

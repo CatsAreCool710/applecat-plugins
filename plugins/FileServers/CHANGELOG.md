@@ -1,5 +1,9 @@
 # Changes in FileServers
 
+## 1.1.4
+
+- When you decline a file, the next one from that bot has its turn. Before, all that you wanted from it waited forever
+
 ## 1.1.3
 
 - A file with another ending or other signs in its name than the one that you asked for isn't taken by itself, and neither is one that you asked for by a number only

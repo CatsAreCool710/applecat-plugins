@@ -133,7 +133,7 @@ public sealed class FileServersTests : IDisposable
     public void Another_ending_is_another_file(string wanted, string sent, bool isSame) => Assert.Equal(isSame, FileOffers.IsSame(wanted, sent));
 
     /// <summary>A program that shows a list.</summary>
-    private sealed class Shown : IClientActions
+    internal sealed class Shown : IClientActions
     {
         public ListContent? List { get; private set; }
 
@@ -201,6 +201,46 @@ public sealed class FileServersTests : IDisposable
         await t.Until(() => t.App.Files.All.Any(f => f.Name == "list.txt"), "the list");
         Assert.Equal(TransferState.Offered, t.App.Files.All.Single(f => f.Name == "list.txt").State);
         Assert.DoesNotContain(server.Received, l => l.StartsWith("PRIVMSG #b", StringComparison.Ordinal) && l.Contains("Song", StringComparison.Ordinal));
+    });
+
+    /// <summary>AppleCat tells plugins nothing of it, and the next file of that bot still has its turn.</summary>
+    [Fact]
+    public void A_file_that_is_declined_makes_room_for_the_next() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(_folder, "data")) { Server = server };
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        var client = new Shown();
+        t.App.Client = client;
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me Bot", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("Bot") is not null, "the channel");
+        t.App.Current = t.Conversation("#a");
+        Assert.True(await Commands.TypedAsync(t.App, t.App.Current, "/packs get Bot 1,2"));
+        Assert.Equal("PRIVMSG Bot :xdcc send #1", await server.Expect("PRIVMSG Bot"));
+        await server.Send(":Bot!u@h PRIVMSG me :\u0001DCC SEND cat.txt 2130706433 1 6\u0001");
+        await t.Until(() => t.App.Files.All.Count == 1, "the offer");
+
+        // While it is only offered, the user can still take it.
+        async Task Pass(int seconds)
+        {
+            for (var i = 0; i < seconds * 10; i++)
+            {
+                t.App.Tick();
+                await Task.Delay(100, TestContext.Current.CancellationToken);
+            }
+        }
+
+        await Pass(6);
+        Assert.DoesNotContain(server.Received, l => l.EndsWith("xdcc send #2", StringComparison.Ordinal));
+        t.App.Files.Decline(t.App.Files.All[0]);
+        await Pass(6);
+        Assert.Equal("PRIVMSG Bot :xdcc send #2", await server.Expect("PRIVMSG Bot"));
+        Assert.True(await Commands.TypedAsync(t.App, t.App.Current, "/packs wanted"));
+        Assert.Equal(["cat.txt, Bot, failed: you declined it", "pack 2, Bot, asked for"], client.List!.Rows.Select(r => r.Text));
     });
 
     private static MessageEvent Said(string nick, string text) => new() { Sender = new IrcSource(nick, "u", "h"), Conversation = "#a", Text = text, Kind = MessageKind.Message };
