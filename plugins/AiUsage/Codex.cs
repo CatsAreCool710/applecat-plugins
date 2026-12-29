@@ -41,7 +41,7 @@ internal sealed class Codex(string folder) : IAgent
     private sealed record Answer(string Id, DateTimeOffset At, string Model, string Thread, Count Count);
 
     /// <summary>What a conversation took in all up to a time, and what was new then.</summary>
-    private sealed record Counter(DateTimeOffset At, Count Total, Count Last, Count More);
+    private sealed record Counter(DateTimeOffset At, string Model, Count Total, Count Last, Count More);
 
     /// <summary>What one file has, of today and later.</summary>
     private sealed class Conversation(string file)
@@ -88,6 +88,10 @@ internal sealed class Codex(string folder) : IAgent
 
         public long Window { get; set; }
 
+        /// <summary>One goes on from the other, both go on from the same one, or they have an answer in common. Only then can what is in both be a copy.</summary>
+        public bool IsKinOf(Conversation other) => this == other || Id == other.Id || Before.Contains(other.Id) || other.Before.Contains(Id) || Before.Overlaps(other.Before)
+            || Answers.Exists(a => other.Answers.Exists(b => b.Id == a.Id));
+
         /// <summary>It isn't from a conversation that this one goes on from.</summary>
         public bool IsOwn(Answer answer) => answer.Thread.Length == 0 || answer.Thread == Id;
 
@@ -118,38 +122,74 @@ internal sealed class Codex(string folder) : IAgent
         }
 
         _lines.Read(today, now - Day.Longest, (file, line) => See(file, line, today), file => _conversations.Remove(file),
-            () => _conversations.Values.Any(c => c.IsHelper != true && (c.Counted ?? (object?)c.Recorded) is not null));
+            () => _conversations.Values.Any(c => c.IsHelper != true && (c.Counted ?? (object?)c.Recorded) is not null),
+            file => _conversations.TryGetValue(file, out var old) && _conversations.Values.Any(c => c != old && c.Before.Contains(old.Id)));
 
-        // The first of them that has something is where it was, and the others have copies. Nothing depends on which file was read first.
-        List<Conversation> all = [.. _conversations.Values.OrderBy(c => c.Began).ThenBy(c => c.File, StringComparer.Ordinal)];
+        // The first of them that has something is where it was, and the others have copies. So one that others go on from
+        // comes before them, whatever their times and names say, and nothing depends on which file was read first.
+        List<Conversation> known = [.. _conversations.Values.OrderBy(c => c.Began).ThenBy(c => c.File, StringComparer.Ordinal)];
+        var byId = known.ToLookup(c => c.Id);
+        List<Conversation> BeforeOf(Conversation one) => [.. one.Before.SelectMany(id => byId[id]).Where(c => c != one)];
+        var all = new List<Conversation>();
+        var placed = new HashSet<Conversation>();
+        void Place(Conversation one)
+        {
+            if (placed.Add(one))
+            {
+                BeforeOf(one).ForEach(Place);
+                all.Add(one);
+            }
+        }
+
+        known.ForEach(Place);
         var helpers = all.Where(c => c.IsHelper == true).Select(c => c.Id).ToHashSet();
         var answers = new Dictionary<string, (Conversation In, Answer Answer)>();
         foreach (var one in all)
         {
             foreach (var answer in one.Answers)
             {
-                if (!answers.TryGetValue(answer.Id, out var known))
+                if (!answers.TryGetValue(answer.Id, out var first))
                 {
                     answers[answer.Id] = (one, answer);
                 }
-                else if (known.Answer.Thread.Length == 0 && answer.Thread.Length > 0)
+                else if (first.Answer.Thread.Length == 0 && answer.Thread.Length > 0)
                 {
-                    answers[answer.Id] = (known.In, known.Answer with { Thread = answer.Thread });
+                    answers[answer.Id] = (first.In, first.Answer with { Thread = answer.Thread });
                 }
             }
         }
 
         // A read can end after midnight. What is of tomorrow waits for it.
         bool IsToday(DateTimeOffset time) => Day.Start(time) == today;
-        var counted = new HashSet<(DateTimeOffset At, Count Total)>();
-        var byId = all.ToLookup(c => c.Id);
+        var counted = new Dictionary<(DateTimeOffset At, Count Total), List<Conversation>>();
         var shares = new List<(string Thread, Share Share)>();
+        var worked = answers.Values.Where(a => IsToday(a.Answer.At)).Select(a => (a.Answer.At, a.Answer.Model)).ToList();
         foreach (var one in all)
         {
-            var before = one.Before.SelectMany(id => byId[id]).Where(c => c != one).ToList();
-            var own = one.Counters.Where(c => counted.Add((c.At, c.Total)) && !before.Exists(b => b.Totals.Contains((c.Total, c.Last))) && IsToday(c.At)).ToList();
+            // Two that have nothing to do with each other can have the same total at the same time.
+            bool IsCopy(Counter counter)
+            {
+                if (!counted.TryGetValue((counter.At, counter.Total), out var having))
+                {
+                    counted[(counter.At, counter.Total)] = having = [];
+                }
+
+                var isCopy = having.Exists(one.IsKinOf);
+                having.Add(one);
+                return isCopy;
+            }
+
+            var before = BeforeOf(one);
+            var own = one.Counters.Where(c => !IsCopy(c) && !before.Exists(b => b.Totals.Contains((c.Total, c.Last))) && IsToday(c.At)).ToList();
             var recorded = one.Answers.Where(a => IsToday(a.At) && one.IsOwn(a) && answers[a.Id].In == one).ToList();
-            shares.Add((one.Id, Unrecorded(own, recorded)));
+            var share = Unrecorded(own, recorded);
+            shares.Add((one.Id, share));
+            if (share != default)
+            {
+                // Those that a record tells of are in the list already.
+                var told = recorded.ConvertAll(a => a.Count);
+                worked.AddRange(own.Where(c => !told.Remove(c.Last)).Select(c => (c.At, c.Model)));
+            }
         }
 
         shares.AddRange(answers.Values.Where(a => IsToday(a.Answer.At)).Select(a => (a.Answer.Thread.Length > 0 ? a.Answer.Thread : a.In.Id, new Share(a.Answer.Count, 1, null))));
@@ -167,7 +207,6 @@ internal sealed class Codex(string folder) : IAgent
 
         var usedAt = uses[^1].At;
         var last = uses.LastOrDefault(u => u.IsHelper != true);
-        var ofToday = answers.Values.Where(a => IsToday(a.Answer.At)).Select(a => a.Answer).ToList();
         var done = all.SelectMany(c => c.Done).Where(d => IsToday(d.At)).DistinctBy(d => d.Id).ToList();
 
         // The limit of a single model isn't the one of the plan.
@@ -182,8 +221,8 @@ internal sealed class Codex(string folder) : IAgent
             Window = last.c?.Window ?? 0,
             Conversations = shares.Where(s => s.Share.Answers > 0 && !helpers.Contains(s.Thread)).Select(s => s.Thread).Distinct().Count(),
             Conversation = shares.Where(s => s.Thread == last.c?.Id).Aggregate(default(Count), (sum, s) => sum + s.Share.Count),
-            Models = [.. ofToday.Where(a => a.Model.Length > 0).GroupBy(a => a.Model).OrderByDescending(g => g.Count()).Select(g => g.Key)],
-            Worked = Words.Worked(ofToday.Select(a => a.At)),
+            Models = [.. worked.Where(a => a.Model.Length > 0).GroupBy(a => a.Model).OrderByDescending(g => g.Count()).Select(g => g.Key)],
+            Worked = Words.Worked(worked.Select(a => a.At)),
             Tools = done.Count(d => !d.IsSearch),
             Searches = done.Count(d => d.IsSearch),
             Shortened = all.SelectMany(c => c.Shortened).Where(IsToday).Distinct().Count(),
@@ -231,9 +270,10 @@ internal sealed class Codex(string folder) : IAgent
                     {
                         conversation.IsHelper = its.In("source").In("subagent") is not null;
                         conversation.Id = id.Length > 0 ? id : file;
-                        conversation.Before.Add(its.In("forked_from_id").Text());
+                        id = its.In("forked_from_id").Text();
                     }
-                    else
+
+                    if (id.Length > 0)
                     {
                         conversation.Before.Add(id);
                     }
@@ -295,8 +335,10 @@ internal sealed class Codex(string folder) : IAgent
             var isMore = more.Tokens + more.Repeated > 0;
             if ((conversation.Total is null || isMore) && !(time < conversation.Counted?.At))
             {
-                conversation.Counted = (time, conversation.Model, conversation.Effort);
                 (conversation.Context, conversation.Window) = (info.In("last_token_usage").In("total_tokens").Number(), info.In("model_context_window").Number());
+
+                // The first one can come before any answer, and then nothing was used yet.
+                conversation.Counted = isMore ? (time, conversation.Model, conversation.Effort) : conversation.Counted;
             }
 
             conversation.Total = total;
@@ -305,7 +347,7 @@ internal sealed class Codex(string folder) : IAgent
                 conversation.Totals.Add((total, last));
                 if (time >= today)
                 {
-                    conversation.Counters.Add(new(time, total, last, more));
+                    conversation.Counters.Add(new(time, conversation.Model, total, last, more));
                 }
             }
         }

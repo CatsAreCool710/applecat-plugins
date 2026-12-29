@@ -432,8 +432,15 @@ public sealed class AiUsagePlugin : IPlugin
         }
 
         var isAnnouncedAnywhere = applecat.App.Conversations.Any(c => c.IsTalk && _isAnnounced(c) == "on");
-        if (_isWatching || (!isAnnouncedAnywhere && applecat.App.Clock.GetUtcNow() - _readAt < _readEvery))
+        if (_isWatching)
         {
+            return;
+        }
+
+        if (!isAnnouncedAnywhere && applecat.App.Clock.GetUtcNow() - _readAt < _readEvery)
+        {
+            // The status bar and commands read it too, and may have found a limit that is full.
+            Warn(applecat.App);
             return;
         }
 

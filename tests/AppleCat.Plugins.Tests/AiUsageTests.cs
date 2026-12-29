@@ -202,16 +202,20 @@ public sealed class AiUsageTests : IDisposable
 
     private const string Helper = """{"subagent":{"other":"review"}}""";
 
-    /// <summary>One that goes on from another begins with a copy of what that one had, whether there are records in it or only totals.</summary>
+    /// <summary>One that goes on from another begins with a copy of what that one had, whether there are records in it or only totals. The names of the files say nothing of which was first.</summary>
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    public void Copied_totals_of_Codex_count_once(bool isParentLast, bool isHelper)
+    [InlineData(true, false, "1")]
+    [InlineData(false, false, "1")]
+    [InlineData(true, true, "1")]
+    [InlineData(false, true, "1")]
+    [InlineData(true, false, "9")]
+    [InlineData(false, false, "9")]
+    [InlineData(true, true, "9")]
+    [InlineData(false, true, "9")]
+    public void Copied_totals_of_Codex_count_once(bool isParentLast, bool isHelper, string parent)
     {
         var first = Codex(_now.AddHours(-3), 100, 100);
-        Write("sessions/1.jsonl", Begin("one") + first, isParentLast ? _now : _now.AddHours(-2));
+        Write($"sessions/{parent}.jsonl", Begin("one") + first, isParentLast ? _now : _now.AddHours(-2));
         Write("sessions/2.jsonl", Begin("two", isHelper ? Helper : "\"cli\"") + Begin("one") + first + Codex(_now.AddHours(-1), 150, 50), _now.AddHours(-1));
 
         // This one wrote the copy down with a time of its own.
@@ -221,17 +225,82 @@ public sealed class AiUsageTests : IDisposable
         Assert.Equal(isHelper ? (100, 57, 1) : (157, 0, 3), (usage.Own.Count.Tokens, usage.Helpers.Count.Tokens, usage.Conversations));
     }
 
-    /// <summary>A record without a conversation belongs to the one that began first, and what only the totals have isn't lost behind a copy.</summary>
+    /// <summary>A record without a conversation belongs to the one that others go on from, and what only the totals have isn't lost behind a copy.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Copied_records_of_Codex_count_where_they_come_from(bool isParentLast)
+    [InlineData(true, "1")]
+    [InlineData(false, "1")]
+    [InlineData(true, "9")]
+    [InlineData(false, "9")]
+    public void Copied_records_of_Codex_count_where_they_come_from(bool isParentLast, string parent)
     {
         var a = Record(_now.AddHours(-3), "a", 100);
-        Write("sessions/1.jsonl", Begin("one") + a, isParentLast ? _now : _now.AddHours(-2));
+        Write($"sessions/{parent}.jsonl", Begin("one") + a, isParentLast ? _now : _now.AddHours(-2));
         Write("sessions/2.jsonl", Begin("two") + Begin("one") + a + Codex(_now.AddHours(-1), 150, 50), _now.AddHours(-1));
         var usage = new Codex(_folder).Read(_now)!;
         Assert.Equal((150, 2, 2, 50), (usage.Today.Count.Tokens, usage.Today.Answers, usage.Conversations, usage.Conversation.Tokens));
+    }
+
+    /// <summary>What was answered before is of the one that was gone on from, also when it is read after the other.</summary>
+    [Theory]
+    [InlineData("1", "2")]
+    [InlineData("2", "1")]
+    public void Conversations_of_Codex_are_counted_the_same_whatever_their_files_are_called(string parent, string child)
+    {
+        var a = Record(_now.AddHours(-3), "a", 100);
+        Write($"sessions/{parent}.jsonl", Begin("one") + a);
+        Write($"sessions/{child}.jsonl", Begin("two") + Begin("one") + a + Record(_now.AddHours(-2), "b", 30));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((130, 2, 2, 30), (usage.Today.Count.Tokens, usage.Today.Answers, usage.Conversations, usage.Conversation.Tokens));
+    }
+
+    /// <summary>The same total at the same time says nothing by itself. A copy is of a conversation that the other goes on from, of the same one, or has an answer in common.</summary>
+    [Fact]
+    public void Conversations_of_Codex_that_have_nothing_to_do_with_each_other_both_count()
+    {
+        var first = Codex(_now, 100, 100);
+        Write("sessions/1.jsonl", Begin("one") + first);
+        Write("sessions/2.jsonl", Begin("two") + first);
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((200, 2, 2), (usage.Today.Count.Tokens, usage.Today.Answers, usage.Conversations));
+
+        // Both go on from one whose file is gone.
+        Write("sessions/3.jsonl", Begin("three") + Begin("lost") + Codex(_now, 40, 40));
+        Write("sessions/4.jsonl", Begin("four") + Begin("lost") + Codex(_now, 40, 40));
+        Assert.Equal(240, new Codex(_folder).Read(_now)!.Today.Count.Tokens);
+
+        // Neither says where it is from.
+        var both = Record(_now, "a", 7) + Codex(_now, 7, 7);
+        Write("sessions/5.jsonl", both);
+        Write("sessions/6.jsonl", both);
+        Assert.Equal(247, new Codex(_folder).Read(_now)!.Today.Count.Tokens);
+    }
+
+    /// <summary>Versions of Codex before the records have only totals, and some answers have both.</summary>
+    [Fact]
+    public void Answers_that_only_the_totals_of_Codex_tell_of_have_a_model_and_a_time()
+    {
+        Write("sessions/1.jsonl", Begin("one") + Model("gpt-6-sol") + Codex(_now.AddMinutes(-4), 100, 100) + Codex(_now.AddMinutes(-2), 150, 50));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((2, "gpt-6-sol", "2 minutes"), (usage.Today.Answers, string.Join(", ", usage.Models), Words.Time(usage.Worked)));
+
+        // Three of the other model, of which one is in both.
+        Write("sessions/2.jsonl", Begin("two") + Model("gpt-6-luna") + Record(_now.AddMinutes(-1), "a", 30) + Codex(_now.AddMinutes(-1), 30, 30) + Codex(_now, 50, 20));
+        usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((4, 2, "4 minutes"), (usage.Today.Answers, usage.Models.Count, Words.Time(usage.Worked)));
+        Write("sessions/2.jsonl", Codex(_now, 60, 10));
+        Assert.Equal(["gpt-6-luna", "gpt-6-sol"], new Codex(_folder).Read(_now)!.Models);
+    }
+
+    /// <summary>A conversation can have totals before anything was answered in it.</summary>
+    [Fact]
+    public void A_conversation_of_Codex_without_any_use_isnt_the_last_one()
+    {
+        Write("sessions/2.jsonl", Begin("two") + Model("gpt-6-sol") + Codex(_now, 0, 0));
+        var codex = new Codex(_folder);
+        Assert.Null(codex.Read(_now));
+        Write("sessions/1.jsonl", Begin("one") + Model("gpt-6-luna") + Record(_now.AddHours(-1), "a", 100));
+        var usage = codex.Read(_now)!;
+        Assert.Equal((_now.AddHours(-1), "gpt-6-luna", 100), (usage.UsedAt, usage.Model, usage.Conversation.Tokens));
     }
 
     [Fact]
@@ -389,6 +458,52 @@ public sealed class AiUsageTests : IDisposable
         Write("a.jsonl", "new\n");
         Read();
         Assert.Equal(["again", "new"], seen);
+    }
+
+    /// <summary>What nobody wrote to for a week is forgotten, unless another file needs it, and read from its beginning when someone does again.</summary>
+    [Fact]
+    public void Old_files_are_forgotten()
+    {
+        List<string> seen = [];
+        var lines = new NewLines(_folder);
+        var needed = "b.jsonl";
+        void Read(DateTimeOffset now) => lines.Read(now.AddDays(-1), now.AddDays(-7), (file, line) => seen.Add(Path.GetFileName(file) + " " + Encoding.UTF8.GetString(line.Span)),
+            file => seen.Add("forgot " + Path.GetFileName(file)), isNeeded: file => Path.GetFileName(file) == needed);
+        Write("a.jsonl", "one\n");
+        Write("b.jsonl", "two\n");
+        Read(_now);
+        Read(_now.AddDays(6));
+        Assert.Equal(["a.jsonl one", "b.jsonl two"], seen);
+        seen.Clear();
+        Read(_now.AddDays(8));
+        Assert.Equal(["forgot a.jsonl"], seen);
+        needed = "";
+        Read(_now.AddDays(8));
+        Assert.Equal(["forgot a.jsonl", "forgot b.jsonl"], seen);
+        seen.Clear();
+        Write("a.jsonl", "three\n", _now.AddDays(9));
+        Read(_now.AddDays(9));
+        Assert.Equal(["a.jsonl one", "a.jsonl three"], seen);
+    }
+
+    /// <summary>One that is gone on from after a long time is still known by what it had.</summary>
+    [Fact]
+    public void An_old_conversation_of_Codex_that_another_goes_on_from_isnt_forgotten()
+    {
+        var first = Codex(_now, 100, 100);
+        Write("sessions/1.jsonl", Begin("one") + first);
+        var codex = new Codex(_folder);
+        Assert.Equal(100, codex.Read(_now)!.Today.Count.Tokens);
+
+        // The copy has times of its own, so only the totals tell that it is one.
+        var later = _now.AddDays(6);
+        Write("sessions/2.jsonl", Begin("two") + Begin("one") + Codex(later, 100, 100) + Codex(later, 107, 7), later);
+        Assert.Equal(7, codex.Read(later)!.Today.Count.Tokens);
+        later = _now.AddDays(9);
+        Write("sessions/2.jsonl", Codex(later, 110, 3), later);
+        Assert.Equal(3, codex.Read(later)!.Today.Count.Tokens);
+        Write("sessions/3.jsonl", Begin("three") + Begin("one") + Codex(later, 100, 100) + Codex(later, 109, 9), later);
+        Assert.Equal(12, codex.Read(later)!.Today.Count.Tokens);
     }
 
     /// <summary>A line that nothing with numbers can be is passed over, and what comes after it is read.</summary>
@@ -565,7 +680,7 @@ public sealed class AiUsageTests : IDisposable
             Assert.Equal(0, Sent());
 
             // What messages and scripts have stays current by itself.
-            Write("codex/sessions/2.jsonl", Model("gpt-6-sol") + Codex(clock.GetUtcNow(), 0, 0, Primary(40, 10080, _now.AddDays(3).AddMinutes(1))));
+            Write("codex/sessions/2.jsonl", Model("gpt-6-sol") + Codex(clock.GetUtcNow(), 1, 1, Primary(40, 10080, _now.AddDays(3).AddMinutes(1))));
             await Pass(TimeSpan.FromMinutes(6));
             await t.Until(() => Variables.Fill("$aiusage.model", t.Network) == "gpt-6-sol", "the new model");
             Write("codex/sessions/1.jsonl", Codex(clock.GetUtcNow(), 2510, 10, Primary(40, 10080, _now.AddDays(3).AddMinutes(1))));
@@ -574,9 +689,14 @@ public sealed class AiUsageTests : IDisposable
             Assert.True(await Type("/aiusage"));
             Assert.Equal(Told, await server.Expect("PRIVMSG"));
 
-            // The user is told once when a limit gets full, and nobody else is.
+            // The user is told once when a limit gets full, and nobody else is. That the numbers are read all the time, as for the status bar, doesn't put it off.
             Assert.True(await Type("/set AiUsage.warn_at 40"));
-            await Pass(TimeSpan.FromMinutes(6));
+            for (var i = 0; i < 6; i++)
+            {
+                Assert.True(await Type("/aiusage list"));
+                await Pass(TimeSpan.FromMinutes(1));
+            }
+
             Assert.Single(channel.Lines, l => l.Text == "Codex: you have used 40% of this week's limit. It starts again in 2 days");
 
             // Once where it is wanted, and not again while nothing more is used.

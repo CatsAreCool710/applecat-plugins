@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "AiUsage",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "about": "Adds /aiusage, which tells others how much you have used the AI coding tool that you work with: Codex or Claude Code, whichever is open. It can announce it by itself while you work. It reads only numbers that these tools keep on this computer, never what you say to them.",
   "author": "Apple",
   "license": "GPL-3.0-or-later",
@@ -11,6 +11,16 @@
     "windows"
   ],
   "changes": [
+    {
+      "version": "1.2.6",
+      "what": [
+        "You are warned of a full limit while your AI usage is in the status bar or is asked for often. Before, that could put the warning off for as long as it went on",
+        "Codex conversations that go on from another count right whatever their files are called, and those that have nothing to do with each other all count",
+        "Models today and Time worked today also have what older versions of Codex wrote down",
+        "A Codex conversation in which nothing was answered yet isn't taken for the last one",
+        "What wasn't used for a week, and isn't needed for anything newer, takes no memory any more"
+      ]
+    },
     {
       "version": "1.2.5",
       "what": [

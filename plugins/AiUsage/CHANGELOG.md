@@ -1,5 +1,13 @@
 # Changes in AiUsage
 
+## 1.2.6
+
+- You are warned of a full limit while your AI usage is in the status bar or is asked for often. Before, that could put the warning off for as long as it went on
+- Codex conversations that go on from another count right whatever their files are called, and those that have nothing to do with each other all count
+- Models today and Time worked today also have what older versions of Codex wrote down
+- A Codex conversation in which nothing was answered yet isn't taken for the last one
+- What wasn't used for a week, and isn't needed for anything newer, takes no memory any more
+
 ## 1.2.5
 
 - /aiusage claude usage says why your limits aren't known and what to do, instead of only that Claude Code doesn't tell them

@@ -26,14 +26,17 @@ internal sealed class NewLines(string folder)
 {
     private const int Longest = 64 << 20;
     private const int MostOlder = 20;
-    private readonly Dictionary<string, long> _read = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How far each file was read, and when it was written to last.</summary>
+    private readonly Dictionary<string, (long To, DateTimeOffset WrittenAt)> _read = new(StringComparer.OrdinalIgnoreCase);
 
     public delegate void Reader(string file, ReadOnlyMemory<byte> line);
 
     /// <summary>Reads the files that changed since a time, oldest first, and always the newest one.</summary>
-    /// <param name="restarted">Called for a file that is read from its beginning again, since it got shorter.</param>
+    /// <param name="restarted">Called for a file that is read from its beginning again, since it got shorter or nobody wrote to it for long.</param>
     /// <param name="isEnough">Older files are read too, the newest of them first, until it is so.</param>
-    public void Read(DateTimeOffset since, DateTimeOffset oldest, Reader reader, Action<string> restarted, Func<bool>? isEnough = null)
+    /// <param name="isNeeded">Whether what a file has is needed for another one, however old it is.</param>
+    public void Read(DateTimeOffset since, DateTimeOffset oldest, Reader reader, Action<string> restarted, Func<bool>? isEnough = null, Func<string, bool>? isNeeded = null)
     {
         List<FileInfo> files;
         try
@@ -60,13 +63,23 @@ internal sealed class NewLines(string folder)
         {
             Read(file, reader, restarted);
         }
+
+        // They would only add up while AppleCat is open. One that is written to again after all is read anew.
+        foreach (var file in _read.Where(r => r.Value.WrittenAt < oldest).Select(r => r.Key).ToList())
+        {
+            if (isNeeded?.Invoke(file) != true)
+            {
+                _read.Remove(file);
+                restarted(file);
+            }
+        }
     }
 
     private void Read(FileInfo file, Reader reader, Action<string> restarted)
     {
         try
         {
-            var from = _read.GetValueOrDefault(file.FullName);
+            var from = _read.GetValueOrDefault(file.FullName).To;
             using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             if (stream.Length < from)
             {
@@ -75,12 +88,7 @@ internal sealed class NewLines(string folder)
             }
 
             // Nothing is new in most of them.
-            if (stream.Length == from)
-            {
-                return;
-            }
-
-            _read[file.FullName] = from + Read(stream, from, line => reader(file.FullName, line));
+            _read[file.FullName] = (stream.Length == from ? from : from + Read(stream, from, line => reader(file.FullName, line)), file.LastWriteTimeUtc);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
