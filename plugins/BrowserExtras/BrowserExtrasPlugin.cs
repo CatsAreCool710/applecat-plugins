@@ -433,7 +433,8 @@ public sealed class BrowserExtrasPlugin : IPlugin
         {
             var ignored = Ignored;
             _whyNotLast = open.WhyNotLast;
-            _last = [.. open.Pages.Where(p => !ignored.Contains(p.Browser, StringComparer.OrdinalIgnoreCase))];
+            _last = [.. open.Pages.Where(p => !ignored.Contains(p.Browser, StringComparer.OrdinalIgnoreCase))
+                .Select(p => p with { Title = Phrases.Plain(p.Title) })];
             (_isLate, _askedAt) = (isLate, TimeProvider.System.GetTimestamp());
         }
     }

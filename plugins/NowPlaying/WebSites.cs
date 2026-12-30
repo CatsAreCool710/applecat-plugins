@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using AppleCat.Core;
+
 namespace NowPlaying;
 
 /// <summary>
@@ -172,6 +174,23 @@ internal static class WebSites
     public static Playing Tidy(Playing playing)
     {
         ArgumentNullException.ThrowIfNull(playing);
+
+        // All of this comes from pages, files and players, and goes into messages.
+        playing = playing with
+        {
+            Title = Phrases.Plain(playing.Title),
+            Artist = Phrases.Plain(playing.Artist),
+            Album = Phrases.Plain(playing.Album),
+            AlbumArtist = Phrases.Plain(playing.AlbumArtist),
+            Genre = Phrases.Plain(playing.Genre),
+            Subtitle = Phrases.Plain(playing.Subtitle),
+            Composer = Phrases.Plain(playing.Composer),
+            Publisher = Phrases.Plain(playing.Publisher),
+            Comment = Phrases.Plain(playing.Comment),
+            Format = Phrases.Plain(playing.Format),
+            Site = Phrases.Plain(playing.Site),
+            Player = Phrases.Plain(playing.Player),
+        };
         var site = playing.Site;
         if (site.Length == 0 && playing.Artist.Contains('.', StringComparison.Ordinal) && !playing.Artist.Any(char.IsWhiteSpace) && OfAddress("https://" + playing.Artist) is { Length: > 0 } its)
         {

@@ -69,6 +69,17 @@ public sealed class WindowsBrowserTests : IDisposable
     [InlineData("C:/Users/ann/cats.html", "")]
     public void The_address_bar_leaves_some_out(string value, string address) => Assert.Equal(address, Pages.Typed(value));
 
+    /// <summary>What a page is called goes into messages, where nothing of it may turn or color the rest.</summary>
+    [Fact]
+    public void Titles_of_pages_are_plain_words() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var plugin = new BrowserExtrasPlugin { Ask = () => ([new("\u202ECats\u0003" + "04 and\r\ndogs\u2066", "https://example.org/cats", "Firefox", 0, true, false, false)], "") };
+        Assert.Null(t.App.Extensions.Save("standin", "") ?? t.App.Extensions.Load("standin", isPlugin: false));
+        plugin.Start(t.App.Extensions.Find("standin")!);
+        Assert.Equal("Cats and dogs", Variables.Fill("$www.title", t.Network));
+    });
+
     [Fact]
     public void Tells_the_page_and_lists_the_tabs() => OneThread.Run(async () =>
     {

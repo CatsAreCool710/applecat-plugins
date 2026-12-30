@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Concurrent;
+using AppleCat.Core;
 
 namespace NowPlaying;
 
@@ -121,7 +122,7 @@ internal static class WindowsBrowsers
 
     private static bool IsPlayer(Playing playing, string program) => IsPlayer(playing.Browser.Length > 0 ? playing.Browser : playing.Player, program);
 
-    private static bool Has(string title, Playing playing) => playing.Title.Length > 0 && title.Contains(playing.Title, StringComparison.OrdinalIgnoreCase);
+    private static bool Has(string title, Playing playing) => playing.Title.Length > 0 && Phrases.Plain(title).Contains(Phrases.Plain(playing.Title), StringComparison.OrdinalIgnoreCase);
 
     private static IReadOnlyList<(nint Window, string Title, string Program)> WindowsOf(Playing playing) => WindowsPages.Windows(program => IsPlayer(playing, program));
 

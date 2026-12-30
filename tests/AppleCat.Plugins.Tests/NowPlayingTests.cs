@@ -288,6 +288,17 @@ public sealed class NowPlayingTests : IDisposable
     });
 
 #if WINDOWS
+    /// <summary>A song or a page can be called anything, and that goes into messages.</summary>
+    [Fact]
+    public void What_plays_is_told_in_plain_words()
+    {
+        const string Odd = "\u202EC\u0002at\u0003" + "04,05s\u2066\nand\tdogs\u0007";
+        var its = WebSites.Tidy(new(Odd, Odd) { Artist = Odd, Album = Odd, AlbumArtist = Odd, Genre = Odd, Subtitle = Odd, Composer = Odd, Publisher = Odd, Comment = Odd, Format = Odd, Site = Odd });
+        Assert.All([its.Title, its.Player, its.Artist, its.Album, its.AlbumArtist, its.Genre, its.Subtitle, its.Composer, its.Publisher, its.Comment, its.Format, its.Site], text => Assert.Equal("Cats and dogs", text));
+        var words = WebSites.Tidy(new("Caf\u00E9 \u2013 \u732B \U0001F408", "VLC") { Artist = "Ann & Bob" });
+        Assert.Equal(("Caf\u00E9 \u2013 \u732B \U0001F408", "Ann & Bob"), (words.Title, words.Artist));
+    }
+
     [Theory]
     [InlineData("4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App", "Netflix")]
     [InlineData("AmazonVideo.PrimeVideo_pwbj9vvecjh7j!App", "Prime Video")]
