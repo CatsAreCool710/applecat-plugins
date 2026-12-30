@@ -20,6 +20,7 @@ extern alias browser;
 using AppleCat.Core;
 using AppleCat.Core.Tests;
 using browser::BrowserExtras;
+using Microsoft.Extensions.Time.Testing;
 using NowPlaying;
 using Page = browser::NowPlaying.Page;
 using Pages = browser::NowPlaying.WindowsPages;
@@ -68,6 +69,24 @@ public sealed class WindowsBrowserTests : IDisposable
     [InlineData("cats:", "")]
     [InlineData("C:/Users/ann/cats.html", "")]
     public void The_address_bar_leaves_some_out(string value, string address) => Assert.Equal(address, Pages.Typed(value));
+
+    [Fact]
+    public void A_slow_text_does_not_ask_the_browsers_again() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock, folder: Path.Combine(_folder, "data"));
+        var calls = 0;
+        var plugin = WithPages(t);
+        plugin.Ask = () => ([Tab(Interlocked.Increment(ref calls) == 1 ? "Cats" : "Dogs")], "");
+        for (var i = 1; i <= 2; i++)
+        {
+            const string Text = "$www.title";
+            await t.App.Extensions.PrepareAsync(Text);
+            clock.Advance(TimeSpan.FromSeconds(5));
+            Assert.Equal(i == 1 ? "Cats" : "Dogs", Variables.Fill(Text, t.Network));
+            Assert.Equal(i, calls);
+        }
+    });
 
     private static BrowserExtrasPlugin WithPages(TestApp t, params Page[] pages)
     {

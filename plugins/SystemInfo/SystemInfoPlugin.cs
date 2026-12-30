@@ -140,10 +140,10 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         });
 
         _app = applecat.App;
-        _computer = Ask() ?? _computer;
+        _computer = ThisComputer ?? Ask() ?? _computer;
         foreach (var part in Parts().Where(p => !IsMac || !_notOnMac.Contains(p.Name)).Select(p => IsMac && _onMac.TryGetValue(p.Name, out var its) ? p with { Title = its.Title ?? p.Title, About = its.About } : p))
         {
-            applecat.AddVariable(part.Name, part.About, () => _measured.Value?.GetValueOrDefault(part.Name) ?? Early(part.Name) ?? part.Read());
+            applecat.AddVariable(part.Name, part.About, () => (_measured.Value ?? _early)?.GetValueOrDefault(part.Name) ?? part.Read());
             _parts.Add(part);
         }
 
@@ -151,7 +151,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         applecat.OnVariablesWanted(async names =>
         {
             var values = await MeasureAsync(names);
-            _early = new(values, TimeProvider.System.GetTimestamp());
+            _early = values;
         });
         ReadRecord(applecat.DataFolder);
         _usage = new AppUsage(Path.Combine(applecat.DataFolder, "applecat-usage.txt"), Environment.ProcessId, AppUsage.AppStarted(), static () => DateTime.UtcNow, traffic: AppTraffic);
@@ -163,7 +163,11 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         AddFigures(applecat);
 
         // Some parts take a moment to measure, and the window shouldn't wait for them.
-        applecat.OfferStatus("How busy this computer is", "[Processor $cpuload][, memory $memoryload]", TimeSpan.FromSeconds(10), static async fill => await Task.Run(fill),
+        applecat.OfferStatus("How busy this computer is", "[Processor $cpuload][, memory $memoryload]", TimeSpan.FromSeconds(10), async fill =>
+        {
+            _measured.Value = [];
+            return await Task.Run(fill);
+        },
         [
             ("Processor and memory", "[Processor $cpuload][, memory $memoryload]"),
             ("Processor", "[Processor $cpuload]"),
@@ -199,11 +203,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         Task.Run(() => _parts.Where(p => names.Contains(p.Name)).ToDictionary(p => p.Name, Try));
 
     /// <summary>What was measured for a text that is about to be filled in.</summary>
-    private volatile Measured? _early;
-
-    private sealed record Measured(IReadOnlyDictionary<string, string> Values, long At);
-
-    private string? Early(string name) => _early is var (values, at) && TimeProvider.System.GetElapsedTime(at) < TimeSpan.FromSeconds(2) ? values.GetValueOrDefault(name) : null;
+    private volatile IReadOnlyDictionary<string, string>? _early;
 
     private async Task<bool> RunAsync(CommandCall c, Extension applecat, Func<string> format)
     {
@@ -282,6 +282,8 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     /// <summary>This computer, or null on a system that can't be asked much.</summary>
     internal static Computer? Ask() => OperatingSystem.IsWindows() ? new WindowsComputer() : OperatingSystem.IsLinux() ? new LinuxComputer("/", new Remembered(LinuxComputer.Run).Ask)
         : OperatingSystem.IsMacOS() ? new MacComputer("/", new Remembered(LinuxComputer.Run).Ask, LinuxComputer.Run) : null;
+
+    internal Computer? ThisComputer { get; init; }
 
     private Computer _computer = new Unknown();
 

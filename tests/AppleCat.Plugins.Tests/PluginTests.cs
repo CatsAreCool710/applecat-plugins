@@ -22,6 +22,7 @@ using AppleCat.Core;
 using AppleCat.Core.Extensions;
 using AppleCat.Core.Tests;
 using AppleCat.Irc;
+using Microsoft.Extensions.Time.Testing;
 using NowPlaying;
 using SystemInfo;
 
@@ -95,6 +96,33 @@ public sealed class PluginTests : IDisposable
         Assert.Equal("! Whichever player plays is controlled", t.Listener.Said[^1]);
         Assert.Equal(5, it.OwnSettings.Count);
         Assert.Contains("prev", CommandCompletion.After(t.Network.Server, ["media"], "p")!);
+    });
+
+    private sealed class ChangingComputer : Computer
+    {
+        public override string System => "Here";
+
+        public int Calls { get; private set; }
+
+        public override (long Total, long Free) Memory() => (100, ++Calls * 10);
+    }
+
+    [Fact]
+    public void A_measurement_is_kept_until_the_next_request_for_variables() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock, folder: Path.Combine(_folder, "data"));
+        var computer = new ChangingComputer();
+        using var plugin = new SystemInfoPlugin { ThisComputer = computer };
+        Apart.Start(t, plugin);
+        for (var i = 1; i <= 2; i++)
+        {
+            const string Text = "$sysinfo.memoryload";
+            await t.App.Extensions.PrepareAsync(Text);
+            clock.Advance(TimeSpan.FromSeconds(5));
+            Assert.Equal($"{100 - 10 * i}%", Variables.Fill(Text, t.Network));
+            Assert.Equal(i, computer.Calls);
+        }
     });
 
     [Fact]

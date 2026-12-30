@@ -93,6 +93,8 @@ public sealed class BrowserExtrasPlugin : IPlugin
     /// <summary>Why the page that the user had in front last isn't one of those, or empty.</summary>
     private string _whyNotLast = "";
     private long _askedAt;
+    private bool _prepared;
+    private TimeProvider _clock = TimeProvider.System;
     private Conversation? _where;
 
     /// <summary>What the pages in the list were searched for, which stays so when it is refreshed.</summary>
@@ -137,6 +139,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
         ArgumentNullException.ThrowIfNull(applecat);
         _applecat = applecat;
         applecat.Title = "Browser extras";
+        _clock = applecat.App.Clock;
         applecat.Help = HelpText.All;
         applecat.VariableSpace = "www";
         applecat.OnUnload(() => _isOver = true);
@@ -186,7 +189,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
         applecat.AddVariable("sites", "the sites of your open pages, as far as they are known", () => Some(SiteOf));
 
         // Keys, aliases and messages with some of them don't keep everything else waiting.
-        applecat.OnVariablesWanted(_ => RefreshAsync());
+        applecat.OnVariablesWanted(_ => RefreshAsync(preparing: true));
         applecat.AddCommand("www", "[BROWSER] [title, link, site, browser or tabs] [-me]", "Tells this channel or chat which page is open in the browser window that you used last, or in one browser, or only a part of that. With -me, only you get it",
             WwwAsync, (_, words) => [.. _parts.Keys, .. _last.Where(p => !p.IsPrivate).Select(p => p.Browser).Distinct(), "-me"]);
         applecat.AddCommand("browsers", "[-me]", "Tells this channel or chat which browsers are open, with how many tabs. With -me, only you get it", BrowsersAsync, static (_, words) => words.Count == 1 ? ["-me"] : null);
@@ -454,7 +457,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
     private Page? Shown(IReadOnlyList<Page> pages, string browser) => browser.Length == 0 && _whyNotLast.Length > 0 ? null : pages.FirstOrDefault(p => p.IsShown && IsIn(p, browser));
 
     /// <summary>Asks the browsers anew, and lets everything else go on meanwhile.</summary>
-    private async Task<IReadOnlyList<Page>> RefreshAsync(long? request = null)
+    private async Task<IReadOnlyList<Page>> RefreshAsync(long? request = null, bool preparing = false)
     {
         await Browsers.AllowAsync(TakesSafari, Ignored);
         var asking = Task.Run(Ask);
@@ -477,20 +480,21 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
         if (!_isOver && (request is null || request == _request))
         {
-            Keep(open, late);
+            Keep(open, late, preparing);
         }
 
         return _last;
     }
 
-    private void Keep((IReadOnlyList<Page> Pages, string WhyNotLast) open, bool isLate)
+    private void Keep((IReadOnlyList<Page> Pages, string WhyNotLast) open, bool isLate, bool preparing = false)
     {
         lock (_asking)
         {
             var ignored = Ignored;
+            _prepared = preparing;
             _whyNotLast = open.WhyNotLast;
             _last = [.. open.Pages.Where(p => !ignored.Contains(p.Browser, StringComparer.OrdinalIgnoreCase))];
-            (_isLate, _askedAt) = (isLate, TimeProvider.System.GetTimestamp());
+            (_isLate, _askedAt) = (isLate, _clock.GetTimestamp());
         }
     }
 
@@ -499,7 +503,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
     {
         lock (_asking)
         {
-            if (_askedAt == 0 || TimeProvider.System.GetElapsedTime(_askedAt) >= _fresh)
+            if (!_prepared && (_askedAt == 0 || _clock.GetElapsedTime(_askedAt) >= _fresh))
             {
                 // Not on the window's own thread, where waiting for a browser could wait for itself.
                 var asking = Task.Run(Ask);
