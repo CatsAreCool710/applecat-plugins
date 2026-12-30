@@ -84,7 +84,7 @@ internal static partial class SafeLinks
             return (null, "Its address has something like a password or a key in it");
         }
 
-        var rest = string.Join('&', parts.Where(p => !IsTrace(Name(p))));
+        var rest = string.Join('&', parts.Where(p => !IsTraceOn(host, Name(p))));
         return ($"{uri.Scheme}://{uri.Authority}{uri.AbsolutePath}{(rest.Length > 0 ? "?" + rest : "")}{fragment}", "");
     }
 
@@ -95,6 +95,36 @@ internal static partial class SafeLinks
             && (path == "/watch" || path.StartsWith("/shorts/", StringComparison.Ordinal) || path.StartsWith("/live/", StringComparison.Ordinal)));
 
     private static string Name(string part) => Uri.UnescapeDataString(part.Split('=')[0]);
+
+    private static bool IsTraceOn(string host, string name)
+    {
+        bool On(string site) => host.Equals(site, StringComparison.OrdinalIgnoreCase) || host.EndsWith("." + site, StringComparison.OrdinalIgnoreCase);
+        bool Regional(string site)
+        {
+            if (On(site + ".com"))
+            {
+                return true;
+            }
+
+            var dot = host.LastIndexOf('.');
+            if (dot < 0 || host.Length - dot != 3 || !char.IsAsciiLetter(host[dot + 1]) || !char.IsAsciiLetter(host[dot + 2]))
+            {
+                return false;
+            }
+
+            var country = host[dot..];
+            return On(site + country) || On(site + ".co" + country) || On(site + ".com" + country);
+        }
+
+        return name.ToLowerInvariant() switch
+        {
+            "si" or "feature" or "pp" => On("youtube.com") || On("youtu.be") || On("spotify.com"),
+            "form" or "cvid" => On("bing.com"),
+            "ei" => Regional("google"),
+            "qid" => Regional("amazon"),
+            _ => IsTrace(name),
+        };
+    }
 
     private static bool IsTrace(string name) => _traces.Contains(name) || name.StartsWith("utm_", StringComparison.OrdinalIgnoreCase);
 
