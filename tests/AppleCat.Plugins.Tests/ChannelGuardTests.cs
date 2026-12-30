@@ -506,6 +506,9 @@ public sealed class ChannelGuardTests
     [InlineData("-x+l 50", "+xl 7 10", "-x+l 7 50")]
     [InlineData("+l-x 50", "+xl 7 10", "+l-x 50 7")]
     [InlineData("+xl 8 50", "+xl 7 10", "+x+l 8 50")]
+    [InlineData("-k+l 50", "+l 10", "+l 50")]
+    [InlineData("-k+l 50", "+kl key 10", "-k+l key 50")]
+    [InlineData("+l-k 50", "+kl key 10", "+l-k 50 key")]
     public void Removing_a_mode_leaves_the_value_for_the_limit(string modes, string before, string expected) => OneThread.Run(async () =>
     {
         using var folder = new Folder();
@@ -516,7 +519,7 @@ public sealed class ChannelGuardTests
         var connecting = t.Network.ConnectAsync();
         await server.Accept();
         await server.Expect("JOIN #a");
-        await server.Send(":s 005 me CHANMODES=b,x,l,nt :ok", ":me!u@h JOIN #a", ":s 353 me = #a :@me", ":s 366 me #a :End", ":s 324 me #a " + before);
+        await server.Send(":s 005 me CHANMODES=b,xk,l,nt :ok", ":me!u@h JOIN #a", ":s 353 me = #a :@me", ":s 366 me #a :End", ":s 324 me #a " + before);
         await connecting;
         await t.Until(() => t.Network.Find("#a") is { IsOperator: true, KnowsModes: true }, "the channel");
         var channel = t.Conversation("#a");
