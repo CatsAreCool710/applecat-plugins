@@ -25,10 +25,11 @@ namespace SystemInfo;
 /// </summary>
 /// <param name="root">Where the files are, which is / but for tests.</param>
 /// <param name="ask">Runs a command and gives what it writes, or nothing.</param>
-internal sealed partial class LinuxComputer(string root, Func<string, string[], string> ask) : Computer, IDisposable
+/// <param name="nvidia">A stand-in for the driver in tests.</param>
+internal sealed partial class LinuxComputer(string root, Func<string, string[], string> ask, INvidia? nvidia = null) : Computer, IDisposable
 {
     /// <summary>Not in tests, which have a computer of their own.</summary>
-    private readonly Nvidia? _nvidia = root == "/" ? new() : null;
+    private readonly INvidia? _nvidia = nvidia ?? (root == "/" ? new Nvidia(largest: true) : null);
 
     /// <summary>Where systems keep the names of all cards.</summary>
     private static readonly string[] _cardLists = ["usr/share/hwdata/pci.ids", "usr/share/misc/pci.ids"];
@@ -161,27 +162,49 @@ internal sealed partial class LinuxComputer(string root, Func<string, string[], 
 
     private IEnumerable<string> Cards => Folders("sys/class/drm").Where(c => c[(c.LastIndexOf('/') + 1)..] is ['c', 'a', 'r', 'd', .. var number] && number.All(char.IsAsciiDigit)).Select(c => c + "/device");
 
+    private sealed record Adapter(string Path, bool Nvidia);
+
+    private Adapter? _graphics;
+
+    private Adapter Card => LazyInitializer.EnsureInitialized(ref _graphics, ChooseCard);
+
+    private Adapter ChooseCard()
+    {
+        var cards = Cards.Where(c => !Of(Pairs(Lines(c + "/uevent"), '='), "DRIVER").StartsWith("faux", StringComparison.Ordinal));
+        var best = cards.Select(c => (Path: c, Total: Number(c + "/mem_info_vram_total"))).OrderByDescending(c => c.Total).FirstOrDefault();
+        var own = _nvidia?.Memory.Total ?? 0;
+        return own > best.Total || (best.Total == 0 && _nvidia?.Name is { Length: > 0 })
+            ? new("", true) : new(best.Path ?? "", false);
+    }
+
     public override IReadOnlyList<string> Graphics
     {
         get
         {
-            var ids = Cards.Select(c => Of(Pairs(Lines(c + "/uevent"), '='), "PCI_ID").ToLowerInvariant().Split(':')).Where(i => i.Length == 2).ToList();
-            var names = new List<string>();
+            if (Card.Nvidia)
+            {
+                return [_nvidia!.Name];
+            }
+
+            var info = CardInfo;
+            var id = Of(info, "PCI_ID").ToLowerInvariant().Split(':');
+            if (Card.Path.Length == 0 || Of(info, "DRIVER") == "nvidia" || id is ["10de", _])
+            {
+                var own = Folders("proc/driver/nvidia/gpus").Select(g => Of(Pairs(Lines(g + "/information"), ':'), "Model")).Where(m => m.Length > 0).ToList();
+                if (own.Count == 1)
+                {
+                    return own;
+                }
+            }
+
+            if (id.Length != 2)
+            {
+                return [];
+            }
+
             var known = _cardLists.FirstOrDefault(f => File.Exists(Path.Combine(root, f)));
-            foreach (var id in ids)
-            {
-                names.Add(known is null ? Maker(id[0], "") : NameOf(Lines(known), id[0], id[1]));
-            }
-
-            // NVIDIA's own driver knows the name that is on the box.
-            var own = Folders("proc/driver/nvidia/gpus").Select(g => Of(Pairs(Lines(g + "/information"), ':'), "Model")).Where(m => m.Length > 0).ToList();
-            if (own.Count > 0)
-            {
-                names.RemoveAll(n => n.StartsWith("NVIDIA", StringComparison.Ordinal));
-                names.AddRange(own);
-            }
-
-            return [.. names.Where(n => n.Length > 0).Distinct()];
+            var name = known is null ? Maker(id[0], "") : NameOf(Lines(known), id[0], id[1]);
+            return name.Length > 0 ? [name] : [];
         }
     }
 
@@ -212,30 +235,34 @@ internal sealed partial class LinuxComputer(string root, Func<string, string[], 
 
     private static string Maker(string id, string name) => id switch { "10de" => "NVIDIA", "1002" => "AMD", "8086" => "Intel", _ => name.Trim() };
 
-    public override long GraphicsMemory => Cards.Select(c => Number(c + "/mem_info_vram_total")).DefaultIfEmpty().Max() is > 0 and var size ? size : _nvidia?.Memory.Total ?? 0;
+    private Dictionary<string, string> CardInfo => Card.Path.Length > 0 ? Pairs(Lines(Card.Path + "/uevent"), '=') : [];
 
-    public override long GraphicsMemoryUsed() => Cards.OrderByDescending(c => Number(c + "/mem_info_vram_total")).Select(c => Number(c + "/mem_info_vram_used")).FirstOrDefault() is > 0 and var size
-        ? size : _nvidia?.Memory.Used ?? 0;
+    private long CardNumber(string name) => Card.Path.Length > 0 ? Number(Card.Path + "/" + name) : 0;
 
-    public override int? GraphicsLoad() => Cards.Select(c => Text(c + "/gpu_busy_percent")).Where(t => t.Length > 0).Select(t => (int?)int.Parse(t, CultureInfo.InvariantCulture)).Max() ?? _nvidia?.Load;
+    public override long GraphicsMemory => Card.Nvidia ? _nvidia!.Memory.Total : CardNumber("mem_info_vram_total");
 
-    /// <summary>What the graphics measure about themselves, which is where all measurements are.</summary>
-    private string? Sensors => Folders("sys/class/hwmon").FirstOrDefault(s => Text(s + "/name") is "amdgpu" or "radeon" or "nouveau" or "i915" or "xe");
+    public override long GraphicsMemoryUsed() => Card.Nvidia ? _nvidia!.Memory.Used : CardNumber("mem_info_vram_used");
+
+    public override int? GraphicsLoad() => Card.Nvidia ? _nvidia!.Load
+        : Card.Path.Length > 0 && int.TryParse(Text(Card.Path + "/gpu_busy_percent"), CultureInfo.InvariantCulture, out var load) ? load : null;
+
+    private string? Sensors => Card.Path.Length == 0 ? null : Folders(Card.Path + "/hwmon").FirstOrDefault(s => Text(s + "/name") is "amdgpu" or "radeon" or "nouveau" or "i915" or "xe");
 
     private double? Measured(string name, double unit) => Sensors is { } at && Number($"{at}/{name}") is > 0 and var value ? value / unit : null;
 
-    public override double? GraphicsTemperature() => Measured("temp1_input", 1000) ?? _nvidia?.Temperature;
+    public override double? GraphicsTemperature() => Card.Nvidia ? _nvidia!.Temperature : Measured("temp1_input", 1000);
 
-    public override double? GraphicsPower() => Measured("power1_average", 1e6) ?? Measured("power1_input", 1e6) ?? _nvidia?.Power;
+    public override double? GraphicsPower() => Card.Nvidia ? _nvidia!.Power : Measured("power1_average", 1e6) ?? Measured("power1_input", 1e6);
 
-    public override string GraphicsFan() => Measured("fan1_input", 1) is { } turns ? $"{turns} rpm" : _nvidia?.Fan is { } fan ? $"{fan}%" : "";
+    public override string GraphicsFan() => Card.Nvidia ? _nvidia!.Fan is { } fan ? $"{fan}%" : ""
+        : Measured("fan1_input", 1) is { } turns ? $"{turns} rpm" : "";
 
-    public override double GraphicsSpeed() => Measured("freq1_input", 1e9) ?? _nvidia?.Speed ?? 0;
+    public override double GraphicsSpeed() => Card.Nvidia ? _nvidia!.Speed ?? 0 : Measured("freq1_input", 1e9) ?? 0;
 
     public void Dispose() => _nvidia?.Dispose();
 
-    public override string GraphicsDriver => Text("sys/module/nvidia/version") is { Length: > 0 } version ? "nvidia " + version
-        : string.Join(" and ", Cards.Select(c => Of(Pairs(Lines(c + "/uevent"), '='), "DRIVER")).Where(d => d.Length > 0 && !d.StartsWith("faux", StringComparison.Ordinal)).Distinct());
+    public override string GraphicsDriver => Card.Nvidia || Of(CardInfo, "DRIVER") == "nvidia"
+        ? Named("nvidia", Text("sys/module/nvidia/version")) : Of(CardInfo, "DRIVER");
 
     // ---- Memory and drives.
 

@@ -365,6 +365,68 @@ public sealed class PluginTests : IDisposable
         Assert.Equal("11", File.ReadAllText(file));
     }
 
+    private sealed class OtherCard(long size) : INvidia
+    {
+        public (long Total, long Used) Memory => (size, 3L << 30);
+        public double? Temperature => 48;
+        public double? Speed => 1.8;
+        public double? Power => 27;
+        public int? Load => 22;
+        public int? Fan => 45;
+        public string Name => "NVIDIA Big";
+        public void Dispose() { }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(12)]
+    public void All_the_figures_come_from_the_same_graphics_card(int other)
+    {
+        const string Small = "sys/class/drm/card0/device/";
+        const string Big = "sys/class/drm/card1/device/";
+        using var files = Linux((Small + "uevent", "DRIVER=radeon\nPCI_ID=1002:1001"),
+            (Small + "mem_info_vram_total", "536870912"), (Small + "mem_info_vram_used", "64"), (Small + "gpu_busy_percent", "99"),
+            (Small + "hwmon/hwmon0/name", "radeon"), (Small + "hwmon/hwmon0/temp1_input", "81000"),
+            ("sys/class/hwmon/hwmon0/name", "radeon"), ("sys/class/hwmon/hwmon0/temp1_input", "81000"),
+            (Big + "uevent", "DRIVER=amdgpu\nPCI_ID=1002:1002"), (Big + "mem_info_vram_total", "8589934592"),
+            (Big + "mem_info_vram_used", "0"), (Big + "gpu_busy_percent", "7"), (Big + "hwmon/hwmon1/name", "amdgpu"),
+            (Big + "hwmon/hwmon1/temp1_input", "53000"), (Big + "hwmon/hwmon1/power1_input", "35000000"),
+            (Big + "hwmon/hwmon1/freq1_input", "1900000000"), ("usr/share/hwdata/pci.ids", "1002  AMD\n\t1001  Small\n\t1002  Large\n"));
+        using var c = new LinuxComputer(Path.Combine(_folder, "root"), (_, _) => "", other > 0 ? new OtherCard((long)other << 30) : null);
+        if (other > 8)
+        {
+            Assert.Equal(["NVIDIA Big"], c.Graphics);
+            Assert.Equal((12L << 30, 3L << 30, 22, "nvidia"), (c.GraphicsMemory, c.GraphicsMemoryUsed(), c.GraphicsLoad(), c.GraphicsDriver));
+            Assert.Equal((48.0, 27.0, "45%", 1.8), (c.GraphicsTemperature(), c.GraphicsPower(), c.GraphicsFan(), c.GraphicsSpeed()));
+        }
+        else
+        {
+            Assert.Equal(["AMD Large"], c.Graphics);
+            Assert.Equal((8L << 30, 0L, 7, "amdgpu"), (c.GraphicsMemory, c.GraphicsMemoryUsed(), c.GraphicsLoad(), c.GraphicsDriver));
+            Assert.Equal((53.0, 35.0, "", 1.9), (c.GraphicsTemperature(), c.GraphicsPower(), c.GraphicsFan(), c.GraphicsSpeed()));
+        }
+    }
+
+    [Fact]
+    public void The_largest_Nvidia_card_can_come_after_an_unavailable_one()
+    {
+        Assert.Equal((nint)3, Nvidia.Largest(4, i => i == 1 ? 0 : (nint)i + 1, id => id == 3 ? 12UL : 4UL));
+    }
+
+    [Theory]
+    [InlineData("amdgpu", "", "amdgpu")]
+    [InlineData("nvidia", "NVIDIA Test", "nvidia 600")]
+    public void A_card_without_a_number_only_gets_its_own_name(string driver, string name, string version)
+    {
+        using var computer = Linux(("sys/class/drm/card0/device/uevent", "DRIVER=" + driver),
+            ("sys/class/drm/card0/device/mem_info_vram_total", "8589934592"),
+            ("proc/driver/nvidia/gpus/other/information", "Model: NVIDIA Test"),
+            ("sys/module/nvidia/version", "600"));
+        Assert.Equal(name, string.Join(" ", computer.Graphics));
+        Assert.Equal(version, computer.GraphicsDriver);
+    }
+
     [Fact]
     public void Linux_tells_as_much_as_it_can()
     {
@@ -381,7 +443,7 @@ public sealed class PluginTests : IDisposable
             ("sys/devices/system/cpu/cpu0/cache/index0/level", "1\n"), ("sys/devices/system/cpu/cpu0/cache/index0/type", "Data\n"), ("sys/devices/system/cpu/cpu0/cache/index0/size", "48K\n"), ("sys/devices/system/cpu/cpu0/cache/index0/shared_cpu_list", "0-1\n"),
             ("sys/devices/system/cpu/cpu1/cache/index0/level", "1\n"), ("sys/devices/system/cpu/cpu1/cache/index0/type", "Data\n"), ("sys/devices/system/cpu/cpu1/cache/index0/size", "48K\n"), ("sys/devices/system/cpu/cpu1/cache/index0/shared_cpu_list", "0-1\n"),
             ("sys/devices/system/cpu/cpu0/cache/index3/level", "3\n"), ("sys/devices/system/cpu/cpu0/cache/index3/type", "Unified\n"), ("sys/devices/system/cpu/cpu0/cache/index3/size", "32M\n"), ("sys/devices/system/cpu/cpu0/cache/index3/shared_cpu_list", "0-2\n"),
-            ("sys/class/hwmon/hwmon2/name", "amdgpu\n"), ("sys/class/hwmon/hwmon2/temp1_input", "52000\n"), ("sys/class/hwmon/hwmon2/power1_average", "35000000\n"), ("sys/class/hwmon/hwmon2/fan1_input", "1200\n"), ("sys/class/hwmon/hwmon2/freq1_input", "1900000000\n"),
+            ("sys/class/drm/card1/device/hwmon/hwmon2/name", "amdgpu\n"), ("sys/class/drm/card1/device/hwmon/hwmon2/temp1_input", "52000\n"), ("sys/class/drm/card1/device/hwmon/hwmon2/power1_average", "35000000\n"), ("sys/class/drm/card1/device/hwmon/hwmon2/fan1_input", "1200\n"), ("sys/class/drm/card1/device/hwmon/hwmon2/freq1_input", "1900000000\n"),
             ("sys/block/sr0/device/vendor", "Cat\n"), ("sys/block/sr0/device/model", "DVD 16X\n"), ("sys/block/sr0/size", "2097151\n"),
             ("sys/class/drm/card1/device/uevent", "DRIVER=amdgpu\nPCI_ID=1002:73BF\n"), ("sys/class/drm/card1/device/mem_info_vram_total", "17163091968\n"), ("sys/class/drm/card1/device/mem_info_vram_used", "1073741824\n"),
             ("sys/class/drm/card1/device/gpu_busy_percent", "7\n"), ("sys/class/drm/card1-DP-1/status", "connected\n"), ("sys/class/drm/card1-DP-1/modes", "2560x1440\n1920x1080\n"), ("sys/class/drm/card1-HDMI-1/status", "disconnected\n"),
