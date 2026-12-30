@@ -133,6 +133,20 @@ internal abstract class Computer
     /// <summary>Where files are: the drives in this computer, each once, that of the system first.</summary>
     public virtual IReadOnlyList<string> Places() => [];
 
+    public virtual (long Free, long Total) Room(string place)
+    {
+        try
+        {
+            var drive = new DriveInfo(place);
+            return (drive.AvailableFreeSpace, drive.TotalSize);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // It is locked, or there is nothing in it.
+            return default;
+        }
+    }
+
     /// <summary>What a place is called when it is told to others, without the name of the user.</summary>
     public virtual string PlaceName(string place) => place.TrimEnd('\\');
 

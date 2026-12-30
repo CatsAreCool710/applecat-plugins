@@ -364,8 +364,8 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("swapused", "Page file in use", "how much of that is in use", () => Size(c.Swap().Used)),
             new("storage", "Storage", "free and total space on its drives", Storage),
             new("drivespace", "Space on each drive", "free and total space on each of its drives, with the names that you gave them", () => OnEach(c.Places()), IsPrivate: true),
-            new("storagefree", "Free storage", "how much is free on all its drives together", () => Size(Whole().Sum(p => Room(p).Free))),
-            new("storagetotal", "All storage", "how much all its drives hold together", () => Size(Whole().Sum(p => Room(p).Total))),
+            new("storagefree", "Free storage", "how much is free on all its drives together", () => FreeSpace(Whole().Select(c.Room))),
+            new("storagetotal", "All storage", "how much all its drives hold together", () => Size(Whole().Sum(p => c.Room(p).Total))),
             new("alldrives", "All drives", "the space on each of its drives and on all together, and nothing when it has only one", AllDrives),
             new("filesystem", "File system", "how files are kept on the system drive, such as NTFS", () => c.Places() is [var first, ..] ? new DriveInfo(first).DriveFormat : ""),
             new("opticaldrives", "Disc drive", "what reads CDs and DVDs", () => string.Join(", ", c.OpticalDrives())),
@@ -506,8 +506,8 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     private string AllDrives()
     {
         var places = _computer.Places();
-        var rooms = places.Where(p => !_computer.IsWithinAnother(p)).Select(Room).Where(r => r.Total > 0).ToList();
-        return rooms.Count < 2 ? "" : $"by drive {OnEach(places, isNamed: false)}, {Size(rooms.Sum(r => r.Free))} free of {Size(rooms.Sum(r => r.Total))} on all drives";
+        var rooms = places.Where(p => !_computer.IsWithinAnother(p)).Select(_computer.Room).Where(r => r.Total > 0).ToList();
+        return rooms.Count < 2 ? "" : $"by drive {OnEach(places, isNamed: false)}, {FreeSpace(rooms)} free of {Size(rooms.Sum(r => r.Total))} on all drives";
     }
 
     /// <param name="places">Where the drives are.</param>
@@ -517,21 +517,15 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
 
     private bool IsNamedByUser(string place) => _computer.PlaceName(place) is not ("/" or "/home" or "/boot" or [_, ':']);
 
-    private string Space(string place) => Room(place) is { Total: > 0 } room ? $"{Size(room.Free)} free of {Size(room.Total)}" : "";
-
-    private static (long Free, long Total) Room(string place)
+    private string FreeSpace(IEnumerable<(long Free, long Total)> rooms)
     {
-        try
-        {
-            var drive = new DriveInfo(place);
-            return (drive.AvailableFreeSpace, drive.TotalSize);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // It is locked, or there is nothing in it.
-            return default;
-        }
+        var known = rooms.Where(r => r.Total > 0).ToList();
+        return known.Count == 0 ? "" : Free(known.Sum(r => r.Free));
     }
+
+    private string Free(long bytes) => bytes == 0 ? "0 MB" : Size(bytes);
+
+    private string Space(string place) => _computer.Room(place) is { Total: > 0 } room ? $"{Free(room.Free)} free of {Size(room.Total)}" : "";
 
     /// <summary>Caches are too small for the units of everything else.</summary>
     internal static string Caches((long First, long Second, long Third) sizes) => string.Join(", ", new[] { ("L1", sizes.First), ("L2", sizes.Second), ("L3", sizes.Third) }

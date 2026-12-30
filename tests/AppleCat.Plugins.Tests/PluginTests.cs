@@ -221,6 +221,39 @@ public sealed class PluginTests : IDisposable
         });
     }
 
+    private sealed class Drives(bool known) : Computer
+    {
+        public override string System => "Test";
+
+        public override IReadOnlyList<string> Places() => ["A:", "B:"];
+
+        public override (long Free, long Total) Room(string place) => (0, known ? 500L << 30 : 0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_full_drive_is_different_from_an_unknown_one(bool known) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        using var plugin = new SystemInfoPlugin { ThisComputer = new Drives(known) };
+        Apart.Start(t, plugin);
+        var free = Variables.Fill("$sysinfo.storagefree", t.Network);
+        Assert.Equal(known ? "0 MB" : "", free);
+        foreach (var name in new[] { "storage", "drivespace", "alldrives" })
+        {
+            var answer = Variables.Fill("$sysinfo." + name, t.Network);
+            if (known)
+            {
+                Assert.Contains("0 MB free of 500 GB", answer, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Empty(answer);
+            }
+        }
+    });
+
     [Fact]
     public void Linux_tells_as_much_as_it_can()
     {
