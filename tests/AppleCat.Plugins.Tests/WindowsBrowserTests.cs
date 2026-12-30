@@ -69,6 +69,98 @@ public sealed class WindowsBrowserTests : IDisposable
     [InlineData("C:/Users/ann/cats.html", "")]
     public void The_address_bar_leaves_some_out(string value, string address) => Assert.Equal(address, Pages.Typed(value));
 
+    private static BrowserExtrasPlugin WithPages(TestApp t, params Page[] pages)
+    {
+        var plugin = new BrowserExtrasPlugin { Ask = () => (pages, "") };
+        Assert.Null(t.App.Extensions.Save("standin", "") ?? t.App.Extensions.Load("standin", isPlugin: false));
+        plugin.Start(t.App.Extensions.Find("standin")!);
+        return plugin;
+    }
+
+    private static Page Tab(string title) => new(title, $"https://example.org/{title}", "Firefox", 0, true, false, false);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_list_of_pages_keeps_the_chat_it_belongs_to(bool another) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a", "#b"), folder: Path.Combine(_folder, "data")) { Server = server };
+        var plugin = WithPages(t, Tab("Cats"));
+        var client = new FileServersTests.Shown();
+        t.App.Client = client;
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me", ":s 366 me #a :End", ":me!u@h JOIN #b", ":s 353 me = #b :me", ":s 366 me #b :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("me") is not null && t.Network.Find("#b")?.FindPerson("me") is not null, "the channels");
+        var a = t.Conversation("#a");
+        var b = t.Conversation("#b");
+        t.App.Current = a;
+        Assert.True(await Commands.TypedAsync(t.App, a, "/pages"));
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var ready = new ManualResetEventSlim();
+        plugin.Ask = () =>
+        {
+            asked.TrySetResult();
+            Assert.True(ready.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            return ([Tab("Dogs")], "");
+        };
+        var pending = Commands.TypedAsync(t.App, b, "/pages dogs");
+        string? told = null;
+        try
+        {
+            await asked.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            plugin.Ask = () => ([Tab("Rabbits")], "");
+            if (another)
+            {
+                Assert.True(await Commands.TypedAsync(t.App, a, "/pages rabbits"));
+            }
+            else
+            {
+                client.List!.Buttons[0].Run(client.List.Rows);
+                told = await server.Expect("PRIVMSG");
+            }
+        }
+        finally
+        {
+            ready.Set();
+            await pending;
+        }
+
+        if (another)
+        {
+            client.List!.Buttons[0].Run(client.List.Rows);
+            told = await server.Expect("PRIVMSG");
+        }
+
+        Assert.StartsWith("PRIVMSG #a ", told, StringComparison.Ordinal);
+        Assert.Contains(another ? "Rabbits" : "Cats", told, StringComparison.Ordinal);
+        Assert.Contains(another ? "#a" : "#b", client.List!.Title, StringComparison.Ordinal);
+        Assert.Equal(another ? "Rabbits" : "Dogs", ((Page)Assert.Single(client.List.Rows).Tag!).Title);
+    });
+
+    [Fact]
+    public void A_tab_keeps_its_place_when_another_one_closes() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var plugin = WithPages(t, Tab("A"), Tab("B"), Tab("C"));
+        var client = new FileServersTests.Shown();
+        t.App.Client = client;
+        var here = t.Network.Open("#a", ConversationKind.Channel);
+        Assert.True(await Commands.TypedAsync(t.App, here, "/pages"));
+        var list = client.List!;
+        var selected = list.Rows[1].Key;
+        plugin.Ask = () => ([Tab("B"), Tab("C"), Tab("C")], "");
+        var refreshed = new TaskCompletionSource();
+        list.Changed += () => refreshed.TrySetResult();
+        list.Buttons.Single(b => b.Title == "_Refresh").Run([]);
+        await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal(selected, list.Rows[0].Key);
+        Assert.Equal(3, list.Rows.Select(r => r.Key).Distinct().Count());
+    });
+
     [Fact]
     public void Tells_the_page_and_lists_the_tabs() => OneThread.Run(async () =>
     {

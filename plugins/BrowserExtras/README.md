@@ -6,7 +6,7 @@ Tells others about the page that you have open in Firefox, Chrome, Brave, Edge o
 - `/www firefox` takes the page of that browser, and `/www title`, `/www link`, `/www site`, `/www browser` and `/www tabs` tell only that part.
 - `/pages all` tells this channel or chat your open pages, up to 10 at first. `/pages all -me` tells only you, which is good to do before. When Now playing is installed, YouTube and other sites that it knows are left out.
 - `/browsers` tells which browsers are open, with how many tabs.
-- `/pages` lists the open tabs of every browser, on Windows with which of them plays sound. `/pages cat` has only those with that word. You can tell this channel or chat about one, or copy its link or title. Only you see the list.
+- `/pages` lists the open tabs of every browser, on Windows with which of them plays sound. `/pages cat` has only those with that word. The title names the channel or private chat where you can tell others about a page. You can also copy a link or title. Only you see the list.
 - Its settings are **What /www says**, **What /pages all says** and **What /browsers says**, each with presets, **Most pages that /pages all names**, **Leave YouTube and the like out of /pages all when Now playing is installed**, **Leave tabs whose address isn't known out of /pages all** (only on Windows), and **Browsers to ignore, such as Edge, Brave**. The Mac has one more, **Include Safari**.
 - The variables are `$www.title`, `$www.link`, `$www.site` and `$www.browser` for the page, and `$www.pages`, `$www.links`, `$www.sites`, `$www.tabs`, `$www.browsers` and `$www.browserswithtabs` for all of them.
 - All are in the Extras menu, under Browser, and can have keys.
