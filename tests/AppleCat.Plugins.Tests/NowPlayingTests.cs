@@ -122,6 +122,19 @@ public sealed class NowPlayingTests : IDisposable
         Assert.Equal("Nothing is playing", t.App.Announcer.Last);
     });
 
+    [Fact]
+    public void Ignored_players_are_only_named_in_the_private_list() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        _open.Add(new("Movie", "Edge"));
+        _open.Add(new("Other", "VLC"));
+        Apart.Start(t, Plugin());
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set standin.ignored_players edge"));
+        Assert.Equal("Spotify, VLC | VLC", Variables.Fill("$np.players | $np.others", t.Network));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/np list"));
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("Edge", StringComparison.Ordinal) && l.Text.Contains("ignored", StringComparison.Ordinal));
+    });
+
     [Theory]
     [InlineData("Ann - Song - VLC media player", "listening to Ann - Song")]
     [InlineData("Ann - Song.mp3 - VLC media player", "listening to Ann - Song")]

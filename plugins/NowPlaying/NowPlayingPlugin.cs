@@ -148,11 +148,17 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         Add("player", "the app that plays it, such as Spotify or Brave", p => p.Player);
         Add("site", "the site that it is on, such as YouTube or Netflix, when a browser plays it and the site is a known one", Site);
         Add("playedon", "the site that it is on, or the app that plays it when there is none", p => Site(p) is { Length: > 0 } site ? site : p.Player);
-        applecat.AddVariable("players", "every app that has something open", () => string.Join(", ", All().Select(p => p.Player).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)));
+        IEnumerable<string> NamesOfPlayers()
+        {
+            var ignored = Names(_ignored());
+            return All().Select(p => p.Player).Where(p => p.Length > 0 && !ignored.Contains(p, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase);
+        }
+
+        applecat.AddVariable("players", "every app that has something open and isn't ignored", () => string.Join(", ", NamesOfPlayers()));
         applecat.AddVariable("others", "the other apps that have something open, beside the one that is told", () =>
         {
             var here = Now()?.Player ?? "";
-            return string.Join(", ", All().Select(p => p.Player).Where(p => p.Length > 0 && !p.Equals(here, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase));
+            return string.Join(", ", NamesOfPlayers().Where(p => !p.Equals(here, StringComparison.OrdinalIgnoreCase)));
         });
         foreach (var name in new[] { "np", "nowplaying" })
         {
@@ -268,9 +274,11 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
             case "LIST":
                 await RefreshAsync();
                 var all = _last;
+                var ignored = Names(_ignored());
                 foreach (var one in all)
                 {
-                    c.Show($"{one.Player}, {(one.IsPlaying ? "playing" : "paused")}: {one.Track}");
+                    var note = ignored.Contains(one.Player, StringComparer.OrdinalIgnoreCase) ? " (ignored)" : "";
+                    c.Show($"{one.Player}{note}, {(one.IsPlaying ? "playing" : "paused")}: {one.Track}");
                 }
 
                 return Answer(c, all.Count switch { 0 => await NothingAsync("No player is open"), 1 => "1 player listed", var count => $"{count} players listed" }, all.Count > 0);
