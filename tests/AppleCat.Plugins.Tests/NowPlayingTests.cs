@@ -250,7 +250,7 @@ public sealed class NowPlayingTests : IDisposable
         Assert.Equal((site, isWatched), (WebSites.OfAddress(address), WebSites.IsWatched(WebSites.OfAddress(address))));
 
     [Fact]
-    public void New_tracks_are_announced_where_the_user_wants_it() => OneThread.Run(async () =>
+    public void Announcing_new_tracks_can_be_changed_for_one_chat() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
         var it = Apart.Start(t, Plugin());
