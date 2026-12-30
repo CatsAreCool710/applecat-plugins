@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "NowPlaying",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "about": "Adds /np, which tells others what is playing in Spotify, Brave, VLC or nearly any other player or browser, and on the Mac in Apple Music, Spotify, Apple TV, VLC, QuickTime Player and browsers like Chrome. It can announce each new track by itself. Its variables, such as $np.track, work in aliases, messages and scripts.",
   "author": "Jeremiah Ticket",
   "group": "Music and computer",
@@ -14,6 +14,22 @@
     "macos"
   ],
   "changes": [
+    {
+      "version": "1.11.1",
+      "what": [
+        "Showing what plays in the status bar doesn't hold up typing",
+        "Tells when the players couldn't be asked",
+        "Lists of players leave out those you ignore",
+        "Media Player, Movies & TV, Apple Music and Apple TV have their names",
+        "A notice of Firefox about playing isn't taken for a track",
+        "Sleep doesn't announce a track at once, and setting the clock back doesn't stop announcements",
+        "The end of a track is right when the clock changes",
+        "Two open players don't read the same files over and over",
+        "Reaches a channel that was moved into a buffer",
+        "On the Mac, its settings ask for the permission too",
+        "The Extras menu works also when another command has the name"
+      ]
+    },
     {
       "version": "1.11.0",
       "what": [

@@ -1,5 +1,11 @@
 # Changes in MediaControl
 
+## 1.4.1
+
+- Turning up a loud player doesn't make it quieter
+- Repeat goes from all to off in Winamp and WACUP
+- Players with the same name have numbers in /media list, and keep them
+
 ## 1.4.0
 
 - /help plugin MediaControl and /help media tell how to use it, with examples of its commands and settings

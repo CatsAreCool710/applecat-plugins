@@ -1,5 +1,19 @@
 # Changes in NowPlaying
 
+## 1.11.1
+
+- Showing what plays in the status bar doesn't hold up typing
+- Tells when the players couldn't be asked
+- Lists of players leave out those you ignore
+- Media Player, Movies & TV, Apple Music and Apple TV have their names
+- A notice of Firefox about playing isn't taken for a track
+- Sleep doesn't announce a track at once, and setting the clock back doesn't stop announcements
+- The end of a track is right when the clock changes
+- Two open players don't read the same files over and over
+- Reaches a channel that was moved into a buffer
+- On the Mac, its settings ask for the permission too
+- The Extras menu works also when another command has the name
+
 ## 1.11.0
 
 - /help plugin NowPlaying and /help np tell how to use it, with examples. They have its settings, texts and variables, and so has /help NowPlaying.format

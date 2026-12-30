@@ -1,5 +1,15 @@
 # Changes in SystemInfo
 
+## 1.12.1
+
+- Counts the traffic of networks that you removed
+- On Linux, the name and the numbers are those of the same graphics card, and the processor is told better
+- Knows Windows Server
+- Tells when a drive has no space left
+- Keeps the longest time that the computer was on when the file can't be written
+- The time since restart is right when the clock changes
+- A text with something slow in it doesn't measure everything twice
+
 ## 1.12.0
 
 - /help plugin SystemInfo and /help sysinfo tell how to use it, with examples. They have its settings, texts and variables, and so has /help SystemInfo.format

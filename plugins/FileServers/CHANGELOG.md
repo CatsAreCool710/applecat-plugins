@@ -1,5 +1,13 @@
 # Changes in FileServers
 
+## 1.2.1
+
+- Files wait for the network, channel or bot to come back
+- The files you want are kept with their pack number, and with the network when that matters
+- The list says how many files it shows, and how to search all of them
+- Reading back keeps newer offers, and leaves requests alone
+- Tells when a list couldn't be asked for
+
 ## 1.2.0
 
 - /help plugin FileServers and /help packs tell how to use it, with examples of its commands and settings

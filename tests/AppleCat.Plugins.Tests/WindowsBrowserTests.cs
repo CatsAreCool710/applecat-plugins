@@ -118,6 +118,23 @@ public sealed class WindowsBrowserTests : IDisposable
         }
     });
 
+    [Fact]
+    public void What_was_asked_for_one_text_is_too_old_for_a_later_one() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock, folder: Path.Combine(_folder, "data"));
+        var calls = 0;
+        var plugin = WithPages(t);
+        plugin.Ask = () => ([Tab(Interlocked.Increment(ref calls) == 1 ? "Cats" : "Dogs")], "");
+        await t.App.Extensions.PrepareAsync("$www.title");
+        clock.Advance(TimeSpan.FromSeconds(11));
+        Assert.Equal("Cats", Variables.Fill("$www.title", t.Network));
+
+        // Such as an answer to somebody who asks an hour later, which nothing was measured for.
+        clock.Advance(TimeSpan.FromHours(1));
+        Assert.Equal("Dogs", Variables.Fill("$www.title", t.Network));
+    });
+
     private static BrowserExtrasPlugin WithPages(TestApp t, params Page[] pages)
     {
         var plugin = new BrowserExtrasPlugin { Ask = () => (pages, "") };

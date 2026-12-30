@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "BrowserExtras",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "about": "Adds /www, which tells others the page that is open in your browser, and /pages, which lists the open tabs of Firefox, Chrome, Brave, Edge and the like, to share or copy one. On the Mac, Firefox can't be asked. Nothing is asked of any website, and private windows are never told.",
   "author": "Jeremiah Ticket",
   "group": "Music and computer",
@@ -13,6 +13,14 @@
     "macos"
   ],
   "changes": [
+    {
+      "version": "1.5.1",
+      "what": [
+        "Browsers that you ignore don't hold up the others",
+        "A text with something slow in it doesn't ask the browsers twice",
+        "The Extras menu works also when another command has the name"
+      ]
+    },
     {
       "version": "1.5.0",
       "what": [

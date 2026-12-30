@@ -1,5 +1,12 @@
 # Changes in ChannelGuard
 
+## 1.2.1
+
+- People who come from the same address without an account, such as guests of a web page, are told apart, so that nobody gets the warnings of someone else. Someone who takes another nick begins again too
+- A delay on the way, or a server whose clock is ahead, doesn't make ordinary messages look like a flood
+- /modelock keeps the right limit, explains modes that are unknown or there twice, and stops after ten changes in an hour
+- /clones explains how to look in every channel
+
 ## 1.2.0
 
 - /help plugin ChannelGuard and /help protect tell how to use it, with examples of its commands and settings

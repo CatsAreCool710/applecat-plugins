@@ -1,5 +1,11 @@
 # Changes in BrowserExtras
 
+## 1.5.1
+
+- Browsers that you ignore don't hold up the others
+- A text with something slow in it doesn't ask the browsers twice
+- The Extras menu works also when another command has the name
+
 ## 1.5.0
 
 - /help plugin BrowserExtras, /help www and /help pages tell how to use it, with examples. They have its settings, texts and variables too

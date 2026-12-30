@@ -1,5 +1,18 @@
 # Changes in AiUsage
 
+## 1.3.1
+
+- Counts archived conversations, and more kinds of searches and tools
+- Counts answers that are copied into another conversation once, on the day they came
+- A damaged line doesn't stop the report
+- Leaving out helpers leaves them out of the current conversation too
+- Knows the full number of a model, and warns when a raised limit is near
+- Counts from the start of the day, and tells waits under two days in hours
+- Gives the number of tokens when the size of the context isn't known
+- Reading older answers keeps the latest version
+- Reaches a channel that was moved into a buffer
+- The Extras menu works also when another command has the name
+
 ## 1.3.0
 
 - /help plugin AiUsage and /help aiusage tell how to use it, with examples. They have its settings, texts and variables, and so has /help AiUsage.format
