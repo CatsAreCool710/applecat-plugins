@@ -69,6 +69,44 @@ public sealed class NowPlayingTests : IDisposable
         Assert.Contains("listening to Ann - Song", await server.Expect("PRIVMSG #a"), StringComparison.Ordinal);
     });
 
+    [Theory]
+    [InlineData("site", "YouTube")]
+    [InlineData("playedon", "YouTube")]
+    [InlineData("link", "https://example.org/song")]
+    [InlineData("others", "VLC")]
+    [InlineData("players", "Brave, VLC")]
+    public void The_status_bar_does_not_wait_for_a_browser_or_ask_players_twice(string variable, string expected) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var ui = SynchronizationContext.Current!;
+        var calls = 0;
+
+        // The answer depends on the window being able to do something else meanwhile.
+        string Answer(string text)
+        {
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ui.Post(_ => ready.SetResult(), null);
+            return ready.Task.Wait(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken) ? text : "late";
+        }
+
+        Apart.Start(t, new NowPlayingPlugin
+        {
+            AskPlayers = () =>
+            {
+                Interlocked.Increment(ref calls);
+                return Task.FromResult<IReadOnlyList<Playing>>([new("Song", "Brave"), new("Album", "VLC")]);
+            },
+            AskAddress = _ => Answer("https://example.org/song"),
+            AskSite = _ => Answer("YouTube"),
+        });
+        var server = t.Network.Server;
+        Assert.True(await Commands.TypedAsync(t.App, server, "/set standin.statusbar_format Value $" + variable));
+        Assert.True(await Commands.TypedAsync(t.App, server, "/set standin.statusbar on"));
+        await t.Until(() => t.App.Extensions.StatusTexts.Count > 0, "the status bar");
+        Assert.Equal("Value " + expected, Assert.Single(t.App.Extensions.StatusTexts));
+        Assert.Equal(1, calls);
+    });
+
     [Fact]
     public void It_answers_whatever_plays() => OneThread.Run(async () =>
     {

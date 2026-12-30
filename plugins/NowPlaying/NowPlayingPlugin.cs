@@ -49,6 +49,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     private sealed record Telling(Playing Playing, string? Address = null, string? Site = null);
 
     private readonly AsyncLocal<Telling?> _told = new();
+    private readonly AsyncLocal<IReadOnlyList<Playing>?> _showing = new();
 
     /// <summary>The user asked for it just now, or is the only one to get it, so the name of a file is fine.</summary>
     private readonly AsyncLocal<bool> _isAskedFor = new();
@@ -176,7 +177,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
             }
         });
         applecat.AddTimer(_step, () => Watch(applecat, Format), isRepeated: true);
-        applecat.OfferStatus("What is playing", "$track[ on $player]", _step, StatusAsync,
+        applecat.OfferStatus("What is playing", "$track[ on $player]", _step, fill => StatusAsync(applecat, fill),
         [
             ("Track and app", "$track[ on $player]"),
             ("Only the track", "$track"),
@@ -335,12 +336,19 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     private static async Task WaitAsync(Task task) => await task.WaitAsync(_longPatience).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
 
     /// <summary>For the status bar. The players are asked on another thread, so that the window never waits for them.</summary>
-    private async Task<string?> StatusAsync(Func<string> fill)
+    internal async Task<string?> StatusAsync(Extension applecat, Func<string> fill)
     {
         _isAskedFor.Value = true;
-        var playing = Pick([.. (await Task.Run(AskPlayers)).Select(WebSites.Tidy)]);
-        _told.Value = playing is null ? null : new(playing);
-        return playing is null ? null : fill();
+        await RefreshAsync();
+        _showing.Value = _last;
+        if (Pick(_last) is not { } playing)
+        {
+            return null;
+        }
+
+        var format = applecat.OwnSettings.Single(s => s.Name == "statusbar_format");
+        _told.Value = await LookUpAsync(playing, applecat.Read(format));
+        return fill();
     }
 
     private static bool Answer(CommandCall c, string text, bool isDone)
@@ -509,12 +517,12 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     internal static string Length(TimeSpan time) => time <= TimeSpan.Zero ? "" : Phrases.Duration(time, DurationStyle.Clock);
 
     /// <summary>Its address. A browser is only asked for it when a text has it, because that makes the browser work for screen readers.</summary>
-    private string Address(Playing playing) => _told.Value?.Address ?? Of(playing)?.Address ?? (playing.Address.Length > 0 ? playing.Address : Ask(playing, AskAddress));
+    private string Address(Playing playing) => _told.Value?.Address ?? Of(playing)?.Address ?? (playing.Address.Length > 0 ? playing.Address : _showing.Value is null ? Ask(playing, AskAddress) : "");
 
     /// <summary>The site that it is on. The same goes for it, unless the title of a window tells it.</summary>
     private string Site(Playing playing)
     {
-        var site = _told.Value?.Site ?? Of(playing)?.Site ?? (playing.Site.Length > 0 ? playing.Site : Ask(playing, AskSite));
+        var site = _told.Value?.Site ?? Of(playing)?.Site ?? (playing.Site.Length > 0 ? playing.Site : _showing.Value is null ? Ask(playing, AskSite) : "");
 
         // Some sites only say their own name, and Netflix on Netflix says it twice.
         return site.Equals(playing.Title, StringComparison.OrdinalIgnoreCase) || site.Equals(playing.Player, StringComparison.OrdinalIgnoreCase) ? "" : site;
@@ -571,6 +579,11 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     /// <summary>What every player has open. One question is enough for all the variables in a text.</summary>
     private IReadOnlyList<Playing> All()
     {
+        if (_showing.Value is { } shown)
+        {
+            return shown;
+        }
+
         lock (_asking)
         {
             if (_askedAt != 0 && TimeProvider.System.GetElapsedTime(_askedAt) < _fresh)
