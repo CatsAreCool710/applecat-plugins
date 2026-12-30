@@ -370,6 +370,104 @@ public sealed class ChannelGuardTests
         Assert.StartsWith("NOTICE dan2 ", await Ticking(t, server.Expect("")), StringComparison.Ordinal);
     });
 
+    [Theory]
+    [InlineData("-x+l 50", "+l 10", "+l 50")]
+    [InlineData("+l-x 50", "+l 10", "+l 50")]
+    [InlineData("-x+l 50", "+xl 7 10", "-x+l 7 50")]
+    [InlineData("+l-x 50", "+xl 7 10", "+l-x 50 7")]
+    [InlineData("+xl 8 50", "+xl 7 10", "+x+l 8 50")]
+    public void Removing_a_mode_leaves_the_value_for_the_limit(string modes, string before, string expected) => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":s 005 me CHANMODES=b,x,l,nt :ok", ":me!u@h JOIN #a", ":s 353 me = #a :@me", ":s 366 me #a :End", ":s 324 me #a " + before);
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true, KnowsModes: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        var since = server.Received.Count;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/modelock " + modes));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        t.App.Tick();
+        Assert.Equal("MODE #a " + expected, Assert.Single(await server.Rest(t, since), l => l.StartsWith("MODE #a ", StringComparison.Ordinal)));
+    });
+
+    [Theory]
+    [InlineData("+nn", "n")]
+    [InlineData("+n-n", "n")]
+    [InlineData("+ll 5 6", "l")]
+    [InlineData("+Z", "Z")]
+    [InlineData("+s", "s")]
+    public void Only_modes_the_channel_can_keep_are_accepted(string modes, string letter) => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(folder.Path, "data")) { Server = server };
+        var it = PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":s 005 me CHANMODES=b,x,l,nt :ok", ":me!u@h JOIN #a", ":s 353 me = #a :@me", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/modelock +nt"));
+        Assert.False(await Commands.TypedAsync(t.App, channel, "/modelock " + modes));
+        Assert.Contains(letter, t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Equal("+nt", it.Read(it.SettingsOf(channel).Single(o => o.Name == "mode_lock"), channel));
+    });
+
+    [Fact]
+    public void Ten_changes_in_an_hour_also_end_a_quarrel() => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :@me ann", ":s 366 me #a :End", ":s 324 me #a +n");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true, KnowsModes: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/modelock +n"));
+        for (var i = 0; i < 11; i++)
+        {
+            clock.Advance(TimeSpan.FromMinutes(i == 1 ? 61 : 2));
+            await server.Send(":ann!u@h MODE #a -n");
+            await t.Until(() => !channel.HasMode('n'), "the change");
+            var since = server.Received.Count;
+            clock.Advance(TimeSpan.FromSeconds(2));
+            t.App.Tick();
+            if (i == 10)
+            {
+                Assert.Contains(channel.Lines, l => l.Text.EndsWith("Type /modelock +n to go on", StringComparison.Ordinal));
+                Assert.DoesNotContain(await server.Rest(t, since), l => l.StartsWith("MODE #a +", StringComparison.Ordinal));
+            }
+            else
+            {
+                Assert.Equal("MODE #a +n", Assert.Single(await server.Rest(t, since), l => l.StartsWith("MODE #a +", StringComparison.Ordinal)));
+                await server.Send(":me!u@h MODE #a +n");
+                await t.Until(() => channel.HasMode('n'), "the mode");
+            }
+        }
+
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/modelock +n"));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        t.App.Tick();
+        Assert.Equal("MODE #a +n", await server.Expect("MODE #a +n"));
+    });
+
     [Fact]
     public void A_quarrel_about_modes_ends_until_the_user_wants_them_again() => OneThread.Run(async () =>
     {
