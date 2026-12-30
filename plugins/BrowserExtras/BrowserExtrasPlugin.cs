@@ -267,12 +267,14 @@ public sealed class BrowserExtrasPlugin : IPlugin
     /// </summary>
     private IEnumerable<Page> Told() => Tellable().Where(p => p.Address.Length > 0 || _isOnlyForUser.Value || _knownOnly() != "on");
 
-    /// <summary>The same with those whose address isn't known. Now playing has a command of its own for what plays.</summary>
-    private IEnumerable<Page> Tellable()
-    {
-        var skips = _skipsMedia() == "on" && _applecat.App.Extensions.Find("NowPlaying") is not null;
-        return Pages().Where(p => p.Title.Length > 0 && WhyNotAt(p) is null && !(skips && (WebSites.OfAddress(p.Address).Length > 0 || WebSites.OfTitle(p.Title).Length > 0)));
-    }
+    private static bool IsMedia(Page page) => WebSites.OfAddress(page.Address).Length > 0 || WebSites.OfTitle(page.Title).Length > 0;
+
+    private bool SkipsMedia => _skipsMedia() == "on" && _applecat.App.Extensions.Find("NowPlaying") is not null;
+
+    private IEnumerable<Page> Named() => Pages().Where(p => p.Title.Length > 0 && WhyNotAt(p) is null);
+
+    /// <summary>Now playing has a command of its own for what plays.</summary>
+    private IEnumerable<Page> Tellable() => SkipsMedia ? Named().Where(p => !IsMedia(p)) : Named();
 
     private string Some(Func<Page, string> read)
     {
@@ -352,19 +354,26 @@ public sealed class BrowserExtrasPlugin : IPlugin
     {
         var hidden = _knownOnly() == "on" ? Tellable().Count(p => p.Address.Length == 0) : 0;
         const string Why = "Browsers only tell the address of the tab that each window shows, and the others could be on your own network";
+        var media = SkipsMedia ? Named().Count(IsMedia) : 0;
+        var leftOut = media == 1 ? "1 page of a media site left out" : $"{media} pages of media sites left out";
+        var text = hidden > 0 ? $"{(isOnlyForUser ? $"Others wouldn't get {Tabs(hidden)} of these" : $"{Tabs(hidden)} left out")}. {Why}" : "";
+        if (media > 0)
+        {
+            text = hidden > 0 ? $"{text}. {leftOut}" : leftOut;
+        }
+
         _isOnlyForUser.Value = isOnlyForUser;
         try
         {
             if (!Told().Any())
             {
-                return Answer(c, _isLate ? Late : hidden > 0 ? $"Nothing is told. {Tabs(hidden)} left out. {Why}. /pages lists them, to tell about one" : await NothingAsync("No page is open that can be told"));
+                return Answer(c, _isLate ? Late : text.Length > 0 ? $"Nothing is told. {text}. /pages lists them, to tell about one" : await NothingAsync("No page is open that can be told"));
             }
 
             var isDone = await SayAsync(c, _pagesFormat(), isOnlyForUser);
-            if (isDone && hidden > 0)
+            if (isDone && text.Length > 0)
             {
                 // After what is told, and without cutting it off.
-                var text = $"{(isOnlyForUser ? $"Others wouldn't get {Tabs(hidden)} of these" : $"{Tabs(hidden)} left out")}. {Why}";
                 c.Show(text);
                 c.App.Announcer.Hint(text);
             }

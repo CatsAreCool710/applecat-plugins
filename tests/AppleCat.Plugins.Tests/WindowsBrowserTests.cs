@@ -161,6 +161,27 @@ public sealed class WindowsBrowserTests : IDisposable
         Assert.Equal(3, list.Rows.Select(r => r.Key).Distinct().Count());
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Pages_tells_how_many_media_pages_were_left_out(bool onlyMedia) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        Assert.Null(t.App.Extensions.Save("NowPlaying", "") ?? t.App.Extensions.Load("NowPlaying", isPlugin: false));
+        var one = Tab("One") with { Address = "https://www.bbc.com/news/one" };
+        var two = Tab("Two") with { Address = "https://www.bbc.com/news/two" };
+        WithPages(t, onlyMedia ? [one, two] : [Tab("Cats"), one, two]);
+        var here = t.Network.Open("#a", ConversationKind.Channel);
+        t.App.Current = here;
+        Assert.Equal(!onlyMedia, await Commands.TypedAsync(t.App, here, "/pages all -me"));
+        Assert.Contains("2 pages of media sites left out", here.Lines[^1].Text, StringComparison.Ordinal);
+        if (!onlyMedia)
+        {
+            Assert.Contains("Cats", here.Lines[^2].Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("One", here.Lines[^2].Text, StringComparison.Ordinal);
+        }
+    });
+
     [Fact]
     public void Tells_the_page_and_lists_the_tabs() => OneThread.Run(async () =>
     {
