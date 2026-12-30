@@ -406,29 +406,30 @@ public sealed class PluginTests : IDisposable
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
         Install(t, typeof(SystemInfoPlugin));
-        async Task Says(string command, string pattern)
-        {
-            Assert.True(await Type(t, command), command + ": " + t.Listener.Said[^1]);
-            Assert.Matches(pattern, t.Listener.Said[^1]);
-            Assert.DoesNotContain("$", t.Listener.Said[^1], StringComparison.Ordinal);
-            Assert.DoesNotContain("[", t.Listener.Said[^1], StringComparison.Ordinal);
-        }
-
-        await Says("/appstats -me", @"AppleCat has been open for \d+\w.*, was opened 1 time and was open for \d+\w.* in all\. It uses \d+ MB of memory, at most \d+ MB, and took .+ of processor time$");
-        if (Variables.Fill("$sysinfo.apps", t.Network).Length > 0)
-        {
-            await Says("/apps -me", "Open programs: .+");
-        }
-        await Says("/sysmem", @"Memory: .+ of .+ in use \(\d+%\), .+ free$");
-        await Says("/diskspace -me", "Free space: .+");
+        await Says(t, "/appstats -me", @"AppleCat has been open for \d+\w.*, was opened 1 time and was open for \d+\w.* in all\. It uses \d+ MB of memory, at most \d+ MB, and took .+ of processor time$");
+        await Says(t, "/sysmem", @"Memory: .+ of .+ in use \(\d+%\), .+ free$");
+        await Says(t, "/diskspace -me", "Free space: .+");
         Assert.False(await Type(t, "/netstats dogs"));
-
-        // Not every place where this is tested is online.
-        if (Variables.Fill("$sysinfo.adaptertraffic", t.Network).Length > 0)
-        {
-            await Says("/netstats", @"Network traffic since the computer was started .+ ago: .+ received, .+ sent");
-        }
     });
+
+    [Theory]
+    [InlineData("$sysinfo.apps", "/apps -me", "Open programs: .+", "No open programs were reported")]
+    [InlineData("$sysinfo.adaptertraffic", "/netstats", "Network traffic since the computer was started .+ ago: .+ received, .+ sent", "No network traffic was reported")]
+    public void Short_commands_that_need_running_programs_or_a_network(string variable, string command, string pattern, string reason) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        Install(t, typeof(SystemInfoPlugin));
+        Assert.SkipUnless(Variables.Fill(variable, t.Network).Length > 0, reason);
+        await Says(t, command, pattern);
+    });
+
+    private static async Task Says(TestApp t, string command, string pattern)
+    {
+        Assert.True(await Type(t, command), command + ": " + t.Listener.Said[^1]);
+        Assert.Matches(pattern, t.Listener.Said[^1]);
+        Assert.DoesNotContain("$", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain("[", t.Listener.Said[^1], StringComparison.Ordinal);
+    }
 
     [Fact]
     public void What_IRC_took_is_told() => OneThread.Run(async () =>

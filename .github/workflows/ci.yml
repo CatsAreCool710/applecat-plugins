@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [windows-latest, ubuntu-latest]
+        system: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 15
     steps:
@@ -36,11 +36,17 @@ jobs:
       - shell: bash
         run: |
           tests=tests/AppleCat.Plugins.Tests/bin/Release
-          dotnet $tests/net11.0/AppleCat.Tests.dll
+          if [ "$RUNNER_OS" = macOS ]; then
+            dotnet $tests/net11.0/AppleCat.Tests.dll -noAutoReporters -reporter verbose
+          else
+            dotnet $tests/net11.0/AppleCat.Tests.dll
+          fi
           if [ "$RUNNER_OS" = Windows ]; then dotnet $tests/net11.0-windows10.0.17763.0/AppleCat.Tests.dll; fi
       - shell: bash
+        if: runner.os != 'macOS'
         run: scripts/pack.sh
       - name: Try the packages
+        if: runner.os != 'macOS'
         shell: bash
         env:
           APPLECAT_PACKAGES: ${{ github.workspace }}/artifacts/packages
