@@ -399,6 +399,22 @@ public sealed class AiUsageTests : IDisposable
     }
 
     [Fact]
+    public void Moving_a_conversation_to_the_archive_keeps_its_use()
+    {
+        var path = Write("sessions/day/one.jsonl", Begin("one") + Codex(_now.AddMinutes(-1), 100, 100));
+        var codex = new Codex(_folder);
+        Assert.Equal(100, codex.Read(_now)!.Today.Count.Tokens);
+        Directory.CreateDirectory(Path.Combine(_folder, "archived_sessions"));
+        File.Move(path, Path.Combine(_folder, "archived_sessions", "one.jsonl"));
+        Write("archived_sessions/one.jsonl", Codex(_now, 120, 20));
+        foreach (var reader in new[] { codex, new Codex(_folder) })
+        {
+            var usage = reader.Read(_now)!;
+            Assert.Equal((120, 2, 1), (usage.Today.Count.Tokens, usage.Today.Answers, usage.Conversations));
+        }
+    }
+
+    [Fact]
     public void Tools_searches_and_the_time_worked_are_counted_once()
     {
         string Answer(int minute, string id, string content) => $$$$$$"""{"type":"assistant","version":"3.1","sessionId":"s1","timestamp":"{{{{{{Text(_now.AddMinutes(minute))}}}}}}","message":{"id":"{{{{{{id}}}}}}","model":"claude-opus-5-6","content":[{{{{{{content}}}}}}],"usage":{"input_tokens":1,"output_tokens":1,"server_tool_use":{"web_search_requests":1}}}}""" + "\n";

@@ -27,7 +27,7 @@ internal sealed class Codex(string folder) : IAgent
 {
     /// <summary>What was known this long before the last answer may be of another plan.</summary>
     private static readonly TimeSpan _old = TimeSpan.FromHours(1);
-    private readonly NewLines _lines = new(Path.Combine(folder, "sessions"));
+    private readonly NewLines _lines = new(Path.Combine(folder, "sessions"), Path.Combine(folder, "archived_sessions"));
 
     /// <summary>What each file has. One that goes on from another begins with a copy of that one, so what is there twice is sorted out once all are read.</summary>
     private readonly Dictionary<string, Conversation> _conversations = new(StringComparer.OrdinalIgnoreCase);
