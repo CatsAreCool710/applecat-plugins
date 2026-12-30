@@ -58,7 +58,7 @@ public sealed class FileServersPlugin : IPlugin
             Buttons =
             [
                 new("_Get", rows => Want(_network!, rows.Select(r => (FileOffer)r.Tag!))) { IsFor = r => r.Tag is FileOffer },
-                new("Get this bot's _list", rows => AskList(_network!, ((FileOffer)rows[0].Tag!).Bot)) { IsFor = r => r.Tag is FileOffer },
+                new("Get this bot's _list", rows => _ = AskListAsync(_network!, ((FileOffer)rows[0].Tag!).Bot)) { IsFor = r => r.Tag is FileOffer },
                 new("_Wanted files", _ => ShowWanted()) { NeedsRow = false },
             ],
         };
@@ -331,27 +331,35 @@ public sealed class FileServersPlugin : IPlugin
 
     // ---- Lists.
 
-    private bool AskList(ChatNetwork network, string bot)
+    private async Task<bool> AskListAsync(ChatNetwork network, string bot)
     {
         // One with numbered packs is asked by itself, and others by their trigger in the channel.
-        string? where = null;
         var hasPacks = _offers.TryGetValue(network, out var known) && known.Values.Any(o => o.Number > 0 && network.Names.Equals(o.Bot, bot));
-        if (hasPacks)
+        Conversation? channel = null;
+        if (!hasPacks)
         {
-            _ = network.SendAsync("PRIVMSG", bot, "xdcc list");
+            channel = FileQueue.ChannelWith(network, bot, _applecat.App.Current is { } open && open.Network == network ? open.Name : null, isOnlyThere: false, out var problem, out _);
+            if (channel is null)
+            {
+                Say(problem);
+                return false;
+            }
         }
-        else if (FileQueue.ChannelWith(network, bot, _applecat.App.Current is { } open && open.Network == network ? open.Name : null, isOnlyThere: false, out var problem, out _) is { } channel)
+
+        // A reply can arrive before the send returns.
+        var key = (network, bot.ToUpperInvariant());
+        var asking = _lists[key] = (channel?.Name, _applecat.App.Clock.GetUtcNow(), null);
+        if (!(channel is null ? await network.SendAsync("PRIVMSG", bot, "xdcc list") : await network.SayAsync(channel, "@" + bot)))
         {
-            where = channel.Name;
-            _ = network.SayAsync(channel, "@" + bot);
-        }
-        else
-        {
-            Say(problem);
+            if (_lists.GetValueOrDefault(key) == asking)
+            {
+                _lists.Remove(key);
+            }
+
+            Say($"Couldn't ask {bot} for its list");
             return false;
         }
 
-        _lists[(network, bot.ToUpperInvariant())] = (where, _applecat.App.Clock.GetUtcNow(), null);
         Say($"Asked {bot} for its list");
         return true;
     }
@@ -407,7 +415,7 @@ public sealed class FileServersPlugin : IPlugin
                     : new FileOffer(bot, n, $"pack {n}", "", $"xdcc send #{n.ToString(CultureInfo.InvariantCulture)}", IsToChannel: false) { IsUnnamed = true }));
                 return true;
             case "LIST" when rest.Length > 0 && !rest.Contains(' ', StringComparison.Ordinal):
-                return AskList(c.Network, rest);
+                return await AskListAsync(c.Network, rest);
             case "READ" when rest.Length > 0:
                 var from = rest.LastIndexOf(" from ", StringComparison.OrdinalIgnoreCase);
                 var (file, whose) = from > 0 && !rest[(from + 6)..].Trim().Contains(' ', StringComparison.Ordinal) ? (rest[..from], rest[(from + 6)..].Trim()) : (rest, "");

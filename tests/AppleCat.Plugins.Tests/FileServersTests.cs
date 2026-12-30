@@ -458,6 +458,16 @@ public sealed class FileServersTests : IDisposable
         Assert.StartsWith("cat.txt, Bot #2 on Two,", rows[3].Text, StringComparison.Ordinal);
     });
 
+    [Fact]
+    public void A_list_cannot_be_asked_for_without_a_connection() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        t.Network.Handle(Said("Bot", "#7  2x [6B] cat.txt"));
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/packs list Bot"));
+        Assert.Contains("Couldn't ask Bot for its list", t.App.Announcer.Last, StringComparison.Ordinal);
+    });
+
     private static MessageEvent Said(string nick, string text) => new() { Sender = new IrcSource(nick, "u", "h"), Conversation = "#a", Text = text, Kind = MessageKind.Message };
 
     [Fact]
