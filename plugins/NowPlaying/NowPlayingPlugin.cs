@@ -56,6 +56,8 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     private Func<string> _fileNames = static () => "off";
     private bool _isLate;
     private bool _isOver;
+    private Exception? _problem;
+    private bool _reported;
 
     /// <summary>A Mac is only offered what its players can tell.</summary>
     internal bool IsMac { get; init; } = OperatingSystem.IsMacOS();
@@ -298,7 +300,9 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     }
 
     /// <summary>Why there is nothing to tell.</summary>
-    private async Task<string> NothingAsync(string text = "Nothing is playing") => _isLate ? "The player didn't answer in time. Try again" : await Task.Run(Players.WhyNot) is { Length: > 0 } why ? why : text;
+    private async Task<string> NothingAsync(string text = "Nothing is playing") =>
+        _problem is { } problem ? $"The players can't be asked now: {problem.Message}"
+        : _isLate ? "The player didn't answer in time. Try again" : await Task.Run(Players.WhyNot) is { Length: > 0 } why ? why : text;
 
     /// <summary>Asks for the site and the address that a text has on another thread. A browser is only asked when it has one, because that makes the browser work for screen readers.</summary>
     private async Task<Telling> LookUpAsync(Playing playing, string text)
@@ -348,6 +352,18 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     {
         _isAskedFor.Value = true;
         await RefreshAsync();
+        if (_problem is { } problem)
+        {
+            if (!_reported && !_isOver)
+            {
+                _reported = true;
+                applecat.Report(problem);
+            }
+
+            return null;
+        }
+
+        _reported = false;
         _showing.Value = _last;
         if (Pick(_last) is not { } playing)
         {
@@ -571,6 +587,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     private void Keep(Task<IReadOnlyList<Playing>> asked)
     {
         _isLate = !asked.IsCompleted;
+        _problem = asked.Exception?.GetBaseException();
         if (asked.IsCompletedSuccessfully)
         {
             (_last, _toldAt) = ([.. asked.Result.Select(WebSites.Tidy)], TimeProvider.System.GetTimestamp());

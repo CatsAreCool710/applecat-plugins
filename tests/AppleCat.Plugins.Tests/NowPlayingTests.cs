@@ -332,6 +332,42 @@ public sealed class NowPlayingTests : IDisposable
     }
 
     [Fact]
+    public void A_player_that_cannot_answer_says_why() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        Apart.Start(t, new NowPlayingPlugin { AskPlayers = () => throw new InvalidOperationException("No session bus") });
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/np -me"));
+        Assert.Equal("The players can't be asked now: No session bus", t.App.Announcer.Last);
+    });
+
+    [Fact]
+    public void The_status_bar_reports_a_player_failure_once_until_it_works() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock, folder: Path.Combine(_folder, "data"));
+        var works = false;
+        var plugin = new NowPlayingPlugin
+        {
+            AskPlayers = () => works ? Task.FromResult<IReadOnlyList<Playing>>([.. _open]) : throw new InvalidOperationException("No session bus"),
+        };
+        var it = Apart.Start(t, plugin);
+        for (var i = 0; i < 10; i++)
+        {
+            clock.Advance(TimeSpan.FromMinutes(11));
+            Assert.Null(await plugin.StatusAsync(it, () => "Song"));
+        }
+
+        Assert.Equal("Script standin: InvalidOperationException", Assert.Single(t.Failures).Message);
+        t.Failures.Clear();
+        works = true;
+        Assert.Equal("Song", await plugin.StatusAsync(it, () => "Song"));
+        works = false;
+        Assert.Null(await plugin.StatusAsync(it, () => "Song"));
+        Assert.Equal("Script standin: InvalidOperationException", Assert.Single(t.Failures).Message);
+        t.Failures.Clear();
+    });
+
+    [Fact]
     public void A_track_reaches_the_channel_inside_a_shared_buffer() => OneThread.Run(async () =>
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
