@@ -300,7 +300,12 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
             return new(false, "The volume is a number from 0 to 100, up or down, or a change such as +5");
         }
 
-        number = Math.Clamp(sign switch { '+' => now.Value + number, '-' => now.Value - number, _ => number }, 0, 100);
+        if (sign == '+' && now >= 100)
+        {
+            return new(true, $"Volume {now}%, that is the most from here") { IsAsked = true };
+        }
+
+        number = sign switch { '+' => Math.Min(now.Value + number, 100), '-' => Math.Max(now.Value - number, 0), _ => number };
         return await TellAsync(player, new(Deed.Volume) { Volume = number }, $"Volume {number}%" + (player.IsMuted && now > 0 ? ", still muted" : "")).ConfigureAwait(false);
     }
 

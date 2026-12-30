@@ -144,6 +144,21 @@ public sealed class MediaTests
         Assert.Equal("No player is open", (await media.RunAsync("next", new() { Ignored = ["brave"] })).Text);
     }
 
+    [Theory]
+    [InlineData("up", 125, "Volume 125%, that is the most from here")]
+    [InlineData("+5", 125, "Volume 125%, that is the most from here")]
+    [InlineData("down", 115, "Volume 115%")]
+    [InlineData("80", 80, "Volume 80%")]
+    public async Task A_player_can_be_louder_than_a_hundred_percent(string how, int level, string answer)
+    {
+        var its = new Pretend("VLC");
+        its.Now = its.Now with { Volume = 125 };
+        var said = await With(its).RunAsync("volume " + how, new());
+        Assert.Equal(level, its.Now.Volume);
+        Assert.Equal(answer, said.Text);
+        Assert.Equal(level == 125, its.Done.Count == 0);
+    }
+
     [Fact]
     public async Task The_right_player_is_chosen()
     {

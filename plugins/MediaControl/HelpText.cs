@@ -32,7 +32,7 @@ internal static class HelpText
         - `/media play`: plays, and pause, toggle, stop, next and prev do what they say
         - `/media forward`: goes on by some seconds, and back goes back. `/media back 1:00` goes back a minute
         - `/media seek 2:30`: goes to that time, and `/media seek 50%` to the middle
-        - `/media volume 40`: sets how loud the player is. up, down and +5 work too
+        - `/media volume 40`: sets how loud the player is. up, down and +5 work too. Up stops at 100% and leaves a higher volume alone
         - `/media mute`: turns its sound off, and on again
         - `/media unmute`: turns its sound back on
         - `/media repeat all`: repeats everything. The others are track and off
