@@ -23,7 +23,7 @@ namespace SystemInfo;
 /// Runs commands on other threads and keeps what they said for a minute. The one who asks waits a
 /// moment for the first answer and never again, since that may be the thread of the window.
 /// </summary>
-internal sealed class Remembered(Func<string, string[], string> run)
+internal sealed class Remembered(Func<string, string[], string> run, Func<Task<string>, bool>? wait = null)
 {
     private static readonly TimeSpan _patience = TimeSpan.FromMilliseconds(700);
     private static readonly TimeSpan _fresh = TimeSpan.FromMinutes(1);
@@ -77,9 +77,9 @@ internal sealed class Remembered(Func<string, string[], string> run)
                 (answer.Asking, answer.AskedAt) = (Task.Run(() => run(command, words)), TimeProvider.System.GetTimestamp());
             }
 
-            if (answer.Text is null && answer.Asking!.Wait(_patience))
+            if (answer.Text is null && answer.Asking is { } asking && (wait?.Invoke(asking) ?? asking.Wait(_patience)))
             {
-                (answer.Text, answer.Asking) = (answer.Asking.Result, null);
+                (answer.Text, answer.Asking) = (asking.Result, null);
             }
 
             return answer.Text ?? "";

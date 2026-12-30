@@ -981,6 +981,7 @@ public sealed class PluginTests : IDisposable
     {
         var count = 0;
         using var slow = new ManualResetEventSlim();
+        var waits = 0;
         var it = new SystemInfo.Remembered((command, words) =>
         {
             Interlocked.Increment(ref count);
@@ -990,13 +991,21 @@ public sealed class PluginTests : IDisposable
             }
 
             return command + string.Concat(words);
-        });
+        }, task => ++waits != 3 && task.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         Assert.Equal(("ab", "ab", "ac"), (it.Ask("a", ["b"]), it.Ask("a", ["b"]), it.Ask("a", ["c"])));
         Assert.Equal(2, count);
-        Assert.Equal("", it.Ask("slow", []));
-        slow.Set();
+        try
+        {
+            Assert.Equal("", it.Ask("slow", []));
+        }
+        finally
+        {
+            slow.Set();
+        }
+
         Assert.Equal("slow", it.Ask("slow", []));
         Assert.Equal(3, count);
+        Assert.True(waits >= 3);
     }
 
     [Theory]
