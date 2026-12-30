@@ -21,7 +21,7 @@ On Windows it knows every player that works with the media keys. VLC, foobar2000
 
 It knows Apple Music, Spotify, Apple TV, VLC and QuickTime Player, and what Chrome, Brave, Edge, Vivaldi, Opera and Chromium play.
 
-- When you first use `/np` or turn on `/np auto`, macOS asks for each player that is open whether AppleCat may control it. It has no smaller permission for asking what plays. Without your answer nothing is asked, and nothing is started.
+- When you first use `/np`, turn on announcements in a buffer or turn on the status bar, macOS asks for each player that is open whether AppleCat may control it. It has no smaller permission for asking what plays. Without your answer nothing is asked, and nothing is started. If a player needs permission later, AppleCat tells only you. Type `/np` to ask for permission.
 - If you say no, `/np` tells you so. You can change it in System Settings, Privacy & Security, Automation.
 - Apple Music and Spotify also announce each new song to every program, so new songs of theirs are known without the permission. What played before AppleCat was opened isn't.
 - In macOS 26, Apple Music doesn't answer about songs that aren't in your library. AppleCat goes by what it announces then.

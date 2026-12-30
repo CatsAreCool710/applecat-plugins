@@ -72,6 +72,10 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
 
     internal Func<Playing, string> AskSite { get; init; } = Players.SiteOf;
 
+    internal Func<Task> AllowPlayers { get; init; } = Players.AllowAsync;
+
+    internal Func<string> WhyNot { get; init; } = Players.WhyNot;
+
     public void Start(Extension applecat)
     {
         ArgumentNullException.ThrowIfNull(applecat);
@@ -102,6 +106,18 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         _fileNames = applecat.AddSetting(new ExtensionSetting("file_names", "Tell a title that is only the name of a file by itself too", "off") { Kind = ExtensionSettingKind.Switch, Tab = Announcing });
 
         _isAnnounced = applecat.AddConversationSetting(_announcing);
+        if (IsMac)
+        {
+            applecat.OnSettingChanged((name, where) =>
+            {
+                if ((name == _announcing.Name && where is not null && _isAnnounced(where) == "on")
+                    || (name == "statusbar" && applecat.Read(applecat.OwnSettings.Single(s => s.Name == name)) == "on"))
+                {
+                    _ = CheckPlayersAsync(applecat, ask: true);
+                }
+            });
+        }
+
         _after = applecat.AddSetting(new ExtensionSetting("announce_after", "Announce a track once it has played (seconds, so that skipped ones aren't)", "30") { Kind = ExtensionSettingKind.Number, Most = 600, Tab = Announcing });
         _every = applecat.AddSetting(new ExtensionSetting("announce_every", "Announce at most once every (minutes, 0 for every track)", "3") { Kind = ExtensionSettingKind.Number, Most = 120, Tab = Announcing });
 
@@ -194,6 +210,57 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         ]);
     }
 
+    private bool _checkingPlayers;
+    private bool _askAgain;
+    private bool _toldWhy;
+
+    /// <summary>Only turning a setting on can ask for permission. A setting kept from last time can still need it.</summary>
+    private async Task CheckPlayersAsync(Extension applecat, bool ask)
+    {
+        if (!IsMac || (!ask && _toldWhy))
+        {
+            return;
+        }
+
+        if (_checkingPlayers)
+        {
+            _askAgain |= ask;
+            return;
+        }
+
+        _checkingPlayers = true;
+        try
+        {
+            if (ask)
+            {
+                await AllowPlayers();
+            }
+
+            var why = await Task.Run(WhyNot);
+            if (!_isOver && !_askAgain && !_toldWhy && why.Length > 0)
+            {
+                _toldWhy = true;
+                applecat.App.Announcer.Hint($"{why}. Type /np to ask for permission");
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+        {
+            if (!_isOver)
+            {
+                applecat.Report(e);
+            }
+        }
+        finally
+        {
+            _checkingPlayers = false;
+            if (_askAgain && !_isOver)
+            {
+                _askAgain = false;
+                _ = CheckPlayersAsync(applecat, ask: true);
+            }
+        }
+    }
+
     public void Dispose() => Players.Stop();
 
     /// <summary>
@@ -251,9 +318,9 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
             return Answer(c, "-me only goes with /np, since the rest is told to nobody", false);
         }
 
-        if (words is not (["SETTINGS", ..] or ["AUTO", "OFF" or "LIST", ..]))
+        if (words is not (["SETTINGS", ..] or ["AUTO", ..]))
         {
-            await Players.AllowAsync();
+            await AllowPlayers();
         }
 
         switch (isOnlyMe ? null : words.FirstOrDefault())
@@ -302,7 +369,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     /// <summary>Why there is nothing to tell.</summary>
     private async Task<string> NothingAsync(string text = "Nothing is playing") =>
         _problem is { } problem ? $"The players can't be asked now: {problem.Message}"
-        : _isLate ? "The player didn't answer in time. Try again" : await Task.Run(Players.WhyNot) is { Length: > 0 } why ? why : text;
+        : _isLate ? "The player didn't answer in time. Try again" : await Task.Run(WhyNot) is { Length: > 0 } why ? why : text;
 
     /// <summary>Asks for the site and the address that a text has on another thread. A browser is only asked when it has one, because that makes the browser work for screen readers.</summary>
     private async Task<Telling> LookUpAsync(Playing playing, string text)
@@ -364,6 +431,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         }
 
         _reported = false;
+        _ = CheckPlayersAsync(applecat, ask: false);
         _showing.Value = _last;
         if (Pick(_last) is not { } playing)
         {
@@ -462,6 +530,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
             return;
         }
 
+        _ = CheckPlayersAsync(applecat, ask: false);
         if (_asked is { IsCompleted: false })
         {
             return;
