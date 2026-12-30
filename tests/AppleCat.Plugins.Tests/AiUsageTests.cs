@@ -67,6 +67,35 @@ public sealed class AiUsageTests : IDisposable
     private ClaudeLimits Plan() => new(Limits, Settings, Status);
 
     [Fact]
+    public void The_context_counts_tokens_until_the_size_is_known()
+    {
+        var reader = new ClaudeCode(_folder, Plan());
+        Write("projects/1.jsonl", Claude(_now.AddHours(-1), "1", 100, "claude-opus-4-6", 175_000));
+        Assert.Equal("180K tokens", Words.Context(reader.Read(_now)!));
+        Write("projects/1.jsonl", Claude(_now, "2", 100, "claude-opus-4-6", 205_000));
+        Assert.Equal("21% of 1M", Words.Context(reader.Read(_now)!));
+    }
+
+    [Fact]
+    public void Only_the_conversation_that_filled_the_larger_context_keeps_it_after_shortening()
+    {
+        var reader = new ClaudeCode(_folder, Plan());
+        var first = Claude(_now.AddMinutes(-2), "a", 1, "claude-opus-4-6", 220_000).Insert(1, "\"sessionId\":\"one\",");
+        var shorter = $$$"""{"type":"system","subtype":"compact_boundary","sessionId":"one","timestamp":"{{{Text(_now.AddMinutes(-1))}}}","compactMetadata":{"postTokens":50000}}""" + "\n";
+        Write("projects/a.jsonl", first + shorter);
+        Assert.Equal("5% of 1M", Words.Context(reader.Read(_now)!));
+        Write("projects/b.jsonl", Claude(_now, "b", 1, "claude-opus-4-6", 45_000).Insert(1, "\"sessionId\":\"two\","));
+        Assert.Equal("50K tokens", Words.Context(reader.Read(_now)!));
+    }
+
+    [Fact]
+    public void The_large_context_can_be_turned_off()
+    {
+        Assert.Equal(200_000, ClaudeCode.WindowOf("claude-opus-4-6[1m]", disabled: true));
+        Assert.Equal(200_000, ClaudeCode.WindowOf("claude-opus-5", disabled: true));
+    }
+
+    [Fact]
     public void Each_answer_of_Claude_Code_counts_once_and_only_today()
     {
         var claude = new ClaudeCode(_folder, Plan());
@@ -622,7 +651,12 @@ public sealed class AiUsageTests : IDisposable
     [Theory]
     [InlineData("claude-opus-5-6", 1_000_000)]
     [InlineData("claude-fable-5", 1_000_000)]
-    [InlineData("claude-opus-4-6", 1_000_000)]
+    [InlineData("claude-opus-4-6", 0)]
+    [InlineData("claude-sonnet-4-6", 0)]
+    [InlineData("claude-sonnet-4-6[1m]", 1_000_000)]
+    [InlineData("claude-opus-4-7", 1_000_000)]
+    [InlineData("claude-opus-4-7@20261201", 1_000_000)]
+    [InlineData("claude-3-7-sonnet", 0)]
     [InlineData("claude-haiku-4-5-20251001", 200_000)]
     [InlineData("claude-sonnet-4-20250514", 200_000)]
     [InlineData("something-else", 0)]
