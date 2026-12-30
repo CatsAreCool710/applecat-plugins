@@ -523,7 +523,7 @@ public sealed class ChannelGuardPlugin : IPlugin
         }
     }
 
-    private async Task GreetAsync(Conversation channel, Dictionary<string, bool> who)
+    internal async Task GreetAsync(Conversation channel, Dictionary<string, bool> who, Func<string[], Task>? send = null)
     {
         if (!channel.IsOperator)
         {
@@ -556,7 +556,8 @@ public sealed class ChannelGuardPlugin : IPlugin
         while (!_isOver && channel.IsIn && channel.IsOperator && Next() is { Count: > 0 } some)
         {
             done.UnionWith(some.Select(s => s.Nick));
-            await network.SendAsync("MODE", [channel.Name, "+" + string.Concat(some.Select(s => s.Mode)), .. some.Select(s => s.Nick)]);
+            send ??= words => network.SendAsync("MODE", words);
+            await send([channel.Name, "+" + string.Concat(some.Select(s => s.Mode)), .. some.Select(s => s.Nick)]);
         }
 
         if (others.Count > 0 && !_isOver)

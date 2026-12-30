@@ -554,6 +554,44 @@ public sealed class ChannelGuardTests
         Assert.False(await Type("/autovoice add"));
     });
 
+    [Fact]
+    public void Op_is_not_given_to_someone_removed_after_the_first_line() => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(folder.Path, "data")) { Server = server };
+        var plugin = new ChannelGuardPlugin();
+        Apart.Start(t, plugin, "ChannelGuard");
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept("extended-join");
+        await server.Expect("JOIN #a");
+        await server.Send(":s 005 me MODES=1 :ok", ":me!u@h JOIN #a * :Me", ":s 353 me = #a :@me", ":s 366 me #a :End",
+            ":ann!a@h JOIN #a alice :Ann", ":bob!b@h JOIN #a bob :Bob", ":cat!c@h JOIN #a cat :Cat");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("cat") is not null, "all three people");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/set ChannelGuard.ops alice bob cat"));
+        var since = server.Received.Count;
+        var first = "";
+        var removed = "";
+        async Task Send(string[] words)
+        {
+            Assert.True(await t.Network.SendAsync("MODE", words));
+            if (first.Length == 0)
+            {
+                first = await server.Expect("MODE #a +o ");
+                removed = first.EndsWith(" bob", StringComparison.Ordinal) ? "cat" : "bob";
+                Assert.True(await Commands.TypedAsync(t.App, channel, "/autoop remove " + removed));
+            }
+        }
+
+        await plugin.GreetAsync(channel, new() { [""] = false }, Send);
+        var modes = (await server.Rest(t, since)).Where(l => l.StartsWith("MODE #a +", StringComparison.Ordinal));
+        Assert.Contains(removed, new[] { "bob", "cat" });
+        Assert.Equal(new[] { "ann", "bob", "cat" }.Except([removed]).Select(n => "MODE #a +o " + n).Order(), modes.Order());
+    });
+
     /// <summary>What was found out about someone is only good for who they were then.</summary>
     [Fact]
     public void Op_is_only_for_the_account_that_someone_has_now() => OneThread.Run(async () =>
