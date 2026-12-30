@@ -298,6 +298,49 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public void A_removed_network_keeps_its_share_of_the_traffic() => OneThread.Run(async () =>
+    {
+        using var first = new ScriptedServer();
+        using var second = new ScriptedServer();
+        var other = second.Config();
+        other.Name = "Other";
+        await using var t = new TestApp(settings: new Settings { Networks = [first.Config(), other] }, folder: Path.Combine(_folder, "data")) { Server = first };
+        using var plugin = new SystemInfoPlugin { ThisComputer = new ChangingComputer() };
+        Apart.Start(t, plugin);
+        var network = t.App.Networks[1];
+        var connecting = Task.WhenAll(t.Network.ConnectAsync(), network.ConnectAsync());
+        try
+        {
+            await Task.WhenAll(first.Accept(), second.Accept());
+            await connecting;
+            await t.Until(() => t.Network.IsConnected && network.IsConnected, "both networks");
+            const string Text = "$sysinfo.applines $sysinfo.apptraffic $sysinfo.applinesall $sysinfo.apptrafficall";
+            var before = Variables.Fill(Text, t.Network);
+            Assert.Contains("received", before, StringComparison.Ordinal);
+            t.App.Networks.Move(1, 0);
+            t.App.Networks.Move(0, 1);
+            Assert.Equal(before, Variables.Fill(Text, t.Network));
+            t.App.Networks.Remove(network);
+            try
+            {
+                Assert.Equal(before, Variables.Fill(Text, t.Network));
+                var lines = t.Network.Moved.LinesReceived + network.Moved.LinesReceived;
+                await first.Send(":s NOTICE me :one more");
+                await t.Until(() => t.Network.Moved.LinesReceived + network.Moved.LinesReceived > lines, "another line");
+                Assert.StartsWith($"{lines + 1} lines received", Variables.Fill("$sysinfo.applinesall", t.Network), StringComparison.Ordinal);
+            }
+            finally
+            {
+                t.App.Networks.Add(network);
+            }
+        }
+        finally
+        {
+            second.Hang();
+        }
+    });
+
+    [Fact]
     public void Linux_tells_as_much_as_it_can()
     {
         var c = Linux(
@@ -619,6 +662,7 @@ public sealed class PluginTests : IDisposable
 
         var counting = Counting(7);
         moved = new(5, 500, 1, 100);
+        Assert.Equal(new(10, 1000, 2, 200), counting.AllTraffic);
         counting.Keep();
         open.Clear();
         now += TimeSpan.FromHours(1);

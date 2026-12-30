@@ -154,6 +154,8 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             _early = values;
         });
         ReadRecord(applecat.DataFolder);
+        _networks = [.. _app.Networks];
+        _app.Networks.CollectionChanged += NetworksChanged;
         _usage = new AppUsage(Path.Combine(applecat.DataFolder, "applecat-usage.txt"), Environment.ProcessId, AppUsage.AppStarted(), static () => DateTime.UtcNow, traffic: AppTraffic);
         applecat.AddTimer(TimeSpan.FromHours(1), () =>
         {
@@ -579,6 +581,11 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         if (_recordFile.Length > 0)
         {
             KeepRecord();
+        }
+
+        if (_app is not null)
+        {
+            _app.Networks.CollectionChanged -= NetworksChanged;
         }
 
         _usage?.Keep();

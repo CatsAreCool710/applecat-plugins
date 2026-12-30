@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Specialized;
 using AppleCat.Core;
 using AppleCat.Core.Extensions;
 using AppleCat.Irc;
@@ -118,8 +119,28 @@ public sealed partial class SystemInfoPlugin
 
     // ---- AppleCat's own.
 
-    private IrcTraffic AppTraffic() => (_app?.Networks ?? []).Select(n => n.Moved)
-        .Aggregate(default(IrcTraffic), (a, b) => new(a.LinesReceived + b.LinesReceived, a.BytesReceived + b.BytesReceived, a.LinesSent + b.LinesSent, a.BytesSent + b.BytesSent));
+    // The window changes the list. A measurement on another thread needs one view of both parts.
+    private readonly Lock _traffic = new();
+    private ChatNetwork[] _networks = [];
+    private IrcTraffic _removed;
+
+    private void NetworksChanged(object? sender, NotifyCollectionChangedEventArgs args)
+    {
+        lock (_traffic)
+        {
+            var current = _app!.Networks;
+            _removed = AppUsage.Sum([_removed, .. _networks.Except(current).Select(n => n.Moved)]);
+            _networks = [.. current];
+        }
+    }
+
+    private IrcTraffic AppTraffic()
+    {
+        lock (_traffic)
+        {
+            return AppUsage.Sum([_removed, .. _networks.Select(n => n.Moved)]);
+        }
+    }
 
     /// <summary>Of all times that AppleCat was open, with this one.</summary>
     private IrcTraffic AllTraffic() => _usage?.AllTraffic ?? default;

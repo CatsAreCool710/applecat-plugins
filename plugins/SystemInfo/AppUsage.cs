@@ -35,7 +35,9 @@ internal sealed class AppUsage
     private readonly Func<int, DateTime, bool> _isOpen;
     private long _runs = 1;
     private long _others;
+    private readonly Lock _counting = new();
     private IrcTraffic _othersMoved;
+    private IrcTraffic _ownMoved;
     private readonly Func<IrcTraffic> _traffic;
 
     /// <param name="Process">0 when it is from before this was kept.</param>
@@ -73,9 +75,19 @@ internal sealed class AppUsage
     public TimeSpan All => TimeSpan.FromSeconds(_others) + Now;
 
     /// <summary>What every run received and sent on IRC, with this one.</summary>
-    public IrcTraffic AllTraffic => Sum([_othersMoved, _traffic()]);
+    public IrcTraffic AllTraffic
+    {
+        get
+        {
+            lock (_counting)
+            {
+                _ownMoved = Most(_ownMoved, _traffic());
+                return Sum([_othersMoved, _ownMoved]);
+            }
+        }
+    }
 
-    private static IrcTraffic Sum(IEnumerable<IrcTraffic> all) =>
+    internal static IrcTraffic Sum(IEnumerable<IrcTraffic> all) =>
         all.Aggregate(default(IrcTraffic), (a, b) => new(a.LinesReceived + b.LinesReceived, a.BytesReceived + b.BytesReceived, a.LinesSent + b.LinesSent, a.BytesSent + b.BytesSent));
 
     /// <summary>The larger of two of the same run, since a network that is removed takes its own with it.</summary>
@@ -103,9 +115,13 @@ internal sealed class AppUsage
             var open = others.Except(over).ToList();
             var seconds = known.Seconds + over.Sum(r => r.Seconds);
             var moved = Sum([known.Moved, .. over.Select(r => r.Moved)]);
-            _othersMoved = Sum([moved, .. open.Select(r => r.Moved)]);
             (_runs, _others) = (Math.Max(1, mine is not null ? known.Runs : known.Runs + 1), seconds + open.Sum(r => r.Seconds));
-            open.Add(_own with { Seconds = Math.Max(mine?.Seconds ?? 0, (long)Now.TotalSeconds), Moved = Most(mine?.Moved ?? default, _traffic()) });
+            lock (_counting)
+            {
+                _othersMoved = Sum([moved, .. open.Select(r => r.Moved)]);
+                _ownMoved = Most(_ownMoved, Most(mine?.Moved ?? default, _traffic()));
+                open.Add(_own with { Seconds = Math.Max(mine?.Seconds ?? 0, (long)Now.TotalSeconds), Moved = _ownMoved });
+            }
             string Line(params long[] numbers) => string.Join(' ', numbers.Select(n => n.ToString(CultureInfo.InvariantCulture)));
 
             // In one go, so that nobody ever finds half of it.
