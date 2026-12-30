@@ -66,7 +66,7 @@ internal sealed class Codex(string folder) : IAgent
         public Count? Total { get; set; }
 
         /// <summary>Every total that it had, to know a copy by.</summary>
-        public HashSet<(Count Total, Count Last)> Totals { get; } = [];
+        public Dictionary<(Count Total, Count Last), DateTimeOffset> Totals { get; } = [];
 
         public List<Answer> Answers { get; } = [];
 
@@ -125,7 +125,9 @@ internal sealed class Codex(string folder) : IAgent
 
         _lines.Read(today, now - Day.Longest, (file, line) => See(file, line, today), file => _conversations.Remove(file),
             () => _conversations.Values.Any(c => c.IsHelper != true && (c.Counted ?? (object?)c.Recorded) is not null),
-            file => _conversations.TryGetValue(file, out var old) && _conversations.Values.Any(c => c != old && c.Before.Contains(old.Id)));
+            file => _conversations.TryGetValue(file, out var old) ? _conversations.Values.Any(c => c != old && c.Before.Contains(old.Id))
+                : _conversations.Values.Any(c => c.Before.Any(id => Path.GetFileNameWithoutExtension(file).EndsWith("-" + id, StringComparison.OrdinalIgnoreCase)
+                    || Path.GetFileNameWithoutExtension(file).Equals(id, StringComparison.OrdinalIgnoreCase))));
 
         // The first of them that has something is where it was, and the others have copies. So one that others go on from
         // comes before them, whatever their times and names say, and nothing depends on which file was read first.
@@ -144,12 +146,34 @@ internal sealed class Codex(string folder) : IAgent
         }
 
         known.ForEach(Place);
+        var parents = new Dictionary<Conversation, HashSet<Conversation>>();
+        foreach (var one in all)
+        {
+            var earlier = parents[one] = [];
+            foreach (var parent in BeforeOf(one))
+            {
+                earlier.Add(parent);
+                if (parents.TryGetValue(parent, out var previous))
+                {
+                    earlier.UnionWith(previous);
+                }
+            }
+
+            earlier.Remove(one);
+        }
+
         var helpers = all.Where(c => c.IsHelper == true).Select(c => c.Id).ToHashSet();
         var answers = new Dictionary<string, (Conversation In, Answer Answer)>();
         foreach (var one in all)
         {
             foreach (var answer in one.Answers)
             {
+                // Keep the copy only if the original file has lost its answers altogether.
+                if (!one.IsOwn(answer) && !byId[answer.Thread].Any(c => c.Counted is null && c.Recorded is null))
+                {
+                    continue;
+                }
+
                 if (!answers.TryGetValue(answer.Id, out var first))
                 {
                     answers[answer.Id] = (one, answer);
@@ -181,17 +205,17 @@ internal sealed class Codex(string folder) : IAgent
                 return isCopy;
             }
 
-            var before = BeforeOf(one);
-            var own = one.Counters.Where(c => !IsCopy(c) && !before.Exists(b => b.Totals.Contains((c.Total, c.Last))) && IsToday(c.At)).ToList();
-            var recorded = one.Answers.Where(a => IsToday(a.At) && one.IsOwn(a) && answers[a.Id].In == one).ToList();
-            var share = Unrecorded(own, recorded);
-            shares.Add((one.Id, share));
-            if (share != default)
+            var copied = one.Answers.Where(a => !one.IsOwn(a)).Select(a => a.Count).ToList();
+            var own = one.Counters.Where(c =>
             {
-                // Those that a record tells of are in the list already.
-                var told = recorded.ConvertAll(a => a.Count);
-                worked.AddRange(own.Where(c => !told.Remove(c.Last)).Select(c => (c.At, c.Model)));
-            }
+                var fromRecord = copied.Remove(c.Last);
+                return !IsCopy(c) && !fromRecord && IsToday(c.At)
+                    && !parents[one].Any(b => b.Totals.TryGetValue((c.Total, c.Last), out var at) && at <= (one.Began ?? c.At));
+            }).ToList();
+            var recorded = one.Answers.Where(a => IsToday(a.At) && one.IsOwn(a) && answers[a.Id].In == one).ToList();
+            var missing = Unrecorded(own, recorded);
+            shares.Add((one.Id, new(missing.Aggregate(default(Count), (sum, c) => sum + c.More), missing.Count, null)));
+            worked.AddRange(missing.Select(c => (c.At, c.Model)));
         }
 
         shares.AddRange(answers.Values.Where(a => IsToday(a.Answer.At)).Select(a => (a.Answer.Thread.Length > 0 ? a.Answer.Thread : a.In.Id, new Share(a.Answer.Count, 1, null))));
@@ -233,11 +257,52 @@ internal sealed class Codex(string folder) : IAgent
     }
 
     /// <summary>What the totals of a conversation have and no record of it does. The records also have what shortening the conversation took, which no total has.</summary>
-    private static Share Unrecorded(List<Counter> counters, List<Answer> recorded)
+    private static List<Counter> Unrecorded(List<Counter> counters, List<Answer> recorded)
     {
-        var more = counters.Aggregate(default(Count), (sum, c) => sum + c.More) - recorded.Aggregate(default(Count), (sum, a) => sum + a.Count);
-        var answers = Math.Max(0, counters.Count - recorded.Count);
-        return more.Tokens > 0 || (answers > 0 && more.Repeated > 0) ? new(new(Math.Max(0, more.Read), Math.Max(0, more.Written), Math.Max(0, more.Thinking), Math.Max(0, more.Repeated)), answers, null) : default;
+        // Thinking is part of the output, and isn't given separately in every total.
+        static Count Tokens(Count count) => count with { Thinking = 0 };
+        var unmatched = new List<Answer>(recorded);
+        var missing = new List<Counter>();
+        var previous = DateTimeOffset.MinValue;
+        foreach (var counter in counters)
+        {
+            var match = unmatched.FindIndex(a => Tokens(a.Count) == Tokens(counter.Last));
+            if (match >= 0)
+            {
+                unmatched.RemoveAt(match);
+            }
+
+            // A jump can include earlier answers whose counters are missing.
+            // Only unused records in this interval can explain the extra amount.
+            var extra = counter.More - counter.Last;
+            if (extra.Tokens + extra.Repeated > 0)
+            {
+                foreach (var answer in unmatched.FindAll(a => a.At >= previous && a.At <= counter.At))
+                {
+                    var left = extra - answer.Count;
+                    if (left.Read >= 0 && left.Written >= 0 && left.Repeated >= 0)
+                    {
+                        extra = left with { Thinking = Math.Max(0, left.Thinking) };
+                        unmatched.Remove(answer);
+                    }
+                }
+            }
+
+            var more = match < 0 ? counter.Last : default;
+            if (extra.Tokens + extra.Repeated > 0)
+            {
+                more += extra;
+            }
+
+            if (more.Tokens + more.Repeated > 0)
+            {
+                missing.Add(counter with { More = more });
+            }
+
+            previous = counter.At;
+        }
+
+        return missing;
     }
 
     private void See(string file, ReadOnlyMemory<byte> line, DateTimeOffset today)
@@ -288,6 +353,11 @@ internal sealed class Codex(string folder) : IAgent
                     break;
                 case "token_usage_record" when time is { } at && its.In("response_id").Text() is { Length: > 0 } response:
                     var answer = new Answer(response, at, its.In("model").Text(), its.In("thread_id").Text(), Of(its.In("usage")));
+                    if (!conversation.IsOwn(answer))
+                    {
+                        conversation.Before.Add(answer.Thread);
+                    }
+
                     if (at >= today)
                     {
                         conversation.Answers.Add(answer);
@@ -345,7 +415,7 @@ internal sealed class Codex(string folder) : IAgent
             conversation.Total = total;
             if (isMore)
             {
-                conversation.Totals.Add((total, last));
+                conversation.Totals.TryAdd((total, last), time);
                 if (time >= today)
                 {
                     conversation.Counters.Add(new(time, conversation.Model, total, last, more));

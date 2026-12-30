@@ -65,6 +65,7 @@ internal sealed class NewLines(string folder, string? archive = null)
             Collect(archive);
         }
 
+        var older = isNeeded is null ? [] : files.FindAll(f => f.LastWriteTimeUtc < since.UtcDateTime);
         files = [.. files.Where(f => f.LastWriteTimeUtc >= oldest.UtcDateTime).OrderBy(f => f.LastWriteTimeUtc).ThenBy(f => f.FullName, StringComparer.Ordinal)];
 
         var isNew = files.ToLookup(f => f.LastWriteTimeUtc >= since.UtcDateTime || f == files[^1]);
@@ -76,6 +77,22 @@ internal sealed class NewLines(string folder, string? archive = null)
         foreach (var file in isNew[false].Reverse().Take(MostOlder).TakeWhile(_ => isEnough?.Invoke() == false))
         {
             Read(file, reader, restarted);
+        }
+
+        // The beginning of a fork can refer to a conversation from before this week.
+        while (older.Count > 0)
+        {
+            var needed = older.FindAll(f => isNeeded?.Invoke(archive is null ? f.FullName : f.Name) == true);
+            if (needed.Count == 0)
+            {
+                break;
+            }
+
+            foreach (var file in needed)
+            {
+                older.Remove(file);
+                Read(file, reader, restarted);
+            }
         }
 
         // They would only add up while AppleCat is open. One that is written to again after all is read anew.

@@ -202,6 +202,104 @@ public sealed class AiUsageTests : IDisposable
 
     private const string Helper = """{"subagent":{"other":"review"}}""";
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_counter_and_a_different_record_both_count(bool recordFirst)
+    {
+        var answer = Record(_now, "a", 100, "one");
+        var counter = Codex(_now, 150, 50);
+        Write("sessions/1.jsonl", Begin("one") + (recordFirst ? answer + counter : counter + answer));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((150, 2), (usage.Today.Count.Tokens, usage.Today.Answers));
+    }
+
+    [Fact]
+    public void A_repeated_total_after_midnight_adds_nothing()
+    {
+        var early = new DateTimeOffset(DateTime.Today.AddDays(1).AddSeconds(2));
+        var late = early.AddSeconds(-4);
+        var codex = new Codex(_folder);
+        Write("sessions/1.jsonl", Begin("one") + Codex(late, 100, 100), late);
+        Assert.Equal(100, codex.Read(late)!.Today.Count.Tokens);
+        Write("sessions/1.jsonl", Codex(early, 100, 100), early);
+        Assert.Equal(default, codex.Read(early)!.Today);
+        Assert.Equal(default, new Codex(_folder).Read(early)!.Today);
+    }
+
+    [Theory]
+    [InlineData(true, -10)]
+    [InlineData(false, -10)]
+    [InlineData(false, -2)]
+    public void A_fork_leaves_earlier_answers_on_their_own_day(bool records, int days)
+    {
+        var old = _now.AddDays(days);
+        string First(DateTimeOffset at) => (records ? Record(at, "a", 100, "one") : "") + Codex(at, 100, 100);
+        Write("sessions/rollout-one.jsonl", Begin("one") + First(old), old);
+        Write("sessions/rollout-two.jsonl", Begin("two") + Begin("one") + First(_now.AddMinutes(-5)) + Record(_now, "b", 30, "two") + Codex(_now, 130, 30));
+        var codex = new Codex(_folder);
+        for (var i = 0; i < 2; i++)
+        {
+            var usage = codex.Read(_now)!;
+            Assert.Equal((30, 1, 1), (usage.Today.Count.Tokens, usage.Today.Answers, usage.Conversations));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_later_total_in_the_parent_does_not_hide_the_forks_answer(bool parentLast)
+    {
+        var first = Codex(_now.AddMinutes(-10), 100, 100);
+        var fork = Begin("two").Replace("\"type\":", $"\"timestamp\":\"{Text(_now.AddMinutes(-5))}\",\"type\":", StringComparison.Ordinal);
+        Write("sessions/one.jsonl", Begin("one") + first + Codex(_now, 150, 50), parentLast ? _now : _now.AddHours(-1));
+        Write("sessions/two.jsonl", fork + Begin("one") + first + Codex(_now.AddMinutes(-1), 150, 50), _now.AddMinutes(-1));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((200, 3, 2), (usage.Today.Count.Tokens, usage.Today.Answers, usage.Conversations));
+    }
+
+    [Fact]
+    public void The_next_answer_can_be_the_same_size_as_the_copy()
+    {
+        var start = _now.AddMinutes(-1);
+        var first = Record(start, "a", 100, "one") + Codex(start, 100, 100);
+        Write("sessions/one.jsonl", Begin("one") + first);
+        Write("sessions/two.jsonl", Begin("two") + Begin("one") + first + Codex(_now, 200, 100));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((200, 2), (usage.Today.Count.Tokens, usage.Today.Answers));
+    }
+
+    [Fact]
+    public void A_record_can_fall_between_two_totals()
+    {
+        Write("sessions/one.jsonl", Begin("one") + Codex(_now.AddMinutes(-3), 20, 20)
+            + Record(_now.AddMinutes(-1), "a", 100, "one") + Codex(_now, 170, 50));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((170, 3), (usage.Today.Count.Tokens, usage.Today.Answers));
+    }
+
+    [Fact]
+    public void A_fork_can_have_an_older_parent_than_its_parent()
+    {
+        var early = _now.AddDays(-15);
+        Write("sessions/rollout-one.jsonl", Begin("one") + Codex(early, 100, 100), early);
+        Write("sessions/rollout-two.jsonl", Begin("two") + Begin("one") + Codex(early.AddDays(3), 120, 20), early.AddDays(3));
+        Write("sessions/rollout-three.jsonl", Begin("three") + Begin("two") + Codex(_now, 100, 100) + Codex(_now, 120, 20) + Codex(_now, 130, 10));
+        Assert.Equal(10, new Codex(_folder).Read(_now)!.Today.Count.Tokens);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_matched_record_does_not_hide_a_later_gap(bool recorded)
+    {
+        var before = _now.AddMinutes(-3);
+        Write("sessions/one.jsonl", Begin("one") + (recorded ? Record(before, "a", 20, "one") : "")
+            + Codex(before, 20, 20) + Codex(_now, 170, 50));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal(170, usage.Today.Count.Tokens);
+    }
+
     /// <summary>One that goes on from another begins with a copy of what that one had, whether there are records in it or only totals. The names of the files say nothing of which was first.</summary>
     [Theory]
     [InlineData(true, false, "1")]
@@ -329,16 +427,19 @@ public sealed class AiUsageTests : IDisposable
     }
 
     /// <summary>A read that takes until after midnight already sees what is of the next day.</summary>
-    [Fact]
-    public void The_first_answer_of_a_day_is_never_lost()
+    [Theory]
+    [InlineData(false, 30, 1)]
+    [InlineData(true, 37, 2)]
+    public void The_first_answer_of_a_day_is_never_lost(bool alsoRecorded, int tokens, int answers)
     {
         var (late, early) = (new DateTimeOffset(DateTime.Today.AddDays(1).AddSeconds(-1)), new DateTimeOffset(DateTime.Today.AddDays(1).AddSeconds(5)));
-        Write("sessions/1.jsonl", Begin("one") + Codex(late, 100, 100) + Codex(early, 130, 30) + Record(early, "a", 7), early);
+        Write("sessions/1.jsonl", Begin("one") + Codex(late, 100, 100) + Codex(early, 130, 30) + (alsoRecorded ? Record(early, "a", 7) : ""), early);
         Write("projects/a/1.jsonl", Claude(late, "one", 100) + Claude(early, "two", 30), early);
         var codex = new Codex(_folder);
         var claude = new ClaudeCode(_folder, Plan());
         Assert.Equal((100, 200), (codex.Read(late)!.Today.Count.Tokens, claude.Read(late)!.Today.Count.Tokens));
-        Assert.Equal((30, 130), (codex.Read(early)!.Today.Count.Tokens, claude.Read(early)!.Today.Count.Tokens));
+        var today = codex.Read(early)!.Today;
+        Assert.Equal((tokens, answers, 130), (today.Count.Tokens, today.Answers, claude.Read(early)!.Today.Count.Tokens));
     }
 
     /// <summary>What another file still has of it stays, and it is the same as if all were read anew.</summary>
