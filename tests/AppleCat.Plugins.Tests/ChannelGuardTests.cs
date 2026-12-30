@@ -55,6 +55,75 @@ public sealed class ChannelGuardTests
     }
 
     [Theory]
+    [InlineData(4, false)]
+    [InlineData(1, true)]
+    public void A_server_one_second_ahead_still_leaves_time_between_messages(int apart, bool flood)
+    {
+        var (watch, clock) = Watching();
+        var limits = Usual with { FloodLines = 8 };
+        for (var i = 0; i < 8; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(apart));
+            var reason = watch.See(new("ann"), $"message {i}", limits, clock.GetUtcNow().AddSeconds(1));
+            Assert.Equal(i == 7 && flood ? "Too many messages at once" : null, reason);
+        }
+    }
+
+    [Fact]
+    public void A_late_group_stays_together_when_only_the_last_time_is_ahead()
+    {
+        var (watch, clock) = Watching();
+        var now = clock.GetUtcNow();
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Null(watch.See(new("ann"), $"message {i}", Usual, now.AddSeconds(i - 30)));
+        }
+
+        Assert.Equal("Too many messages at once", watch.See(new("ann"), "one more", Usual, now.AddSeconds(1)));
+    }
+
+    [Fact]
+    public void A_server_one_second_ahead_still_leaves_time_between_repeated_words()
+    {
+        var (watch, clock) = Watching();
+        for (var i = 0; i < 3; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(31));
+            Assert.Null(watch.See(new("ann"), "hello", Usual, clock.GetUtcNow().AddSeconds(1)));
+        }
+    }
+
+    private sealed class ChangingClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public void An_early_message_can_be_followed_by_a_change_of_clock()
+    {
+        var clock = new ChangingClock();
+        var watch = new Watch(clock);
+        Assert.Null(watch.See(new("ann"), "first", Usual, DateTimeOffset.MinValue.AddSeconds(1)));
+        clock.Now = clock.Now.AddSeconds(-10);
+        Assert.Null(watch.See(new("ann"), "second", Usual, clock.Now.AddSeconds(1)));
+    }
+
+    [Fact]
+    public void Putting_the_clock_back_and_forward_leaves_no_line_in_the_future()
+    {
+        var clock = new ChangingClock();
+        var watch = new Watch(clock);
+        var limits = Usual with { FloodLines = 3 };
+        foreach (var seconds in new[] { 0, -10, 10, 11, 19 })
+        {
+            clock.Now = DateTimeOffset.UnixEpoch.AddSeconds(seconds);
+            Assert.Null(watch.See(new("ann"), $"message {seconds}", limits, seconds <= 10 ? clock.Now.AddSeconds(1) : clock.Now));
+        }
+    }
+
+    [Theory]
     [InlineData("WHY DOES NOBODY EVER ANSWER ME", "Writing in capitals")]
     [InlineData("LOL OK", null)]
     [InlineData("NASA and ESA are launching a new telescope", null)]

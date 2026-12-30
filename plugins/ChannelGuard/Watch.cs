@@ -64,13 +64,23 @@ internal sealed class Watch(TimeProvider clock)
     public string? See(Who who, string text, Limits limits, DateTimeOffset sent = default)
     {
         var now = clock.GetUtcNow();
-        var record = Of(who, now);
+        var record = Of(who, now, out var previous);
 
         // A slow connection can deliver several messages together. Keep the local clock for the grace period.
         var at = sent == default || sent > now ? now : sent;
-        if (record.Lines.Count > 0 && (sent > now || at < record.Lines[^1].At))
+        if (record.Lines.Count > 0)
         {
-            at = record.Lines[^1].At;
+            var last = record.Lines[^1].At;
+            if (sent > now && last < previous)
+            {
+                // The server clock may be ahead on every line. Count only the time between arrivals.
+                at = now <= previous ? last : last.ToUniversalTime() + (now - previous);
+            }
+
+            if (at < last)
+            {
+                at = last;
+            }
         }
 
         // Only what a rule needs is kept, and only for as long.
@@ -117,7 +127,7 @@ internal sealed class Watch(TimeProvider clock)
     public int Offend(Who who, TimeSpan forget)
     {
         var now = clock.GetUtcNow();
-        var record = Of(who, now);
+        var record = Of(who, now, out _);
         record.Offences = now - record.Offended <= forget ? record.Offences + 1 : 1;
         record.Offended = now;
         return record.Offences;
@@ -153,7 +163,7 @@ internal sealed class Watch(TimeProvider clock)
     /// <summary>How many people and lines it remembers.</summary>
     internal (int People, int Lines) Size => (_people.Count, _people.Sum(p => p.Lines.Count));
 
-    private Record Of(Who who, DateTimeOffset now)
+    private Record Of(Who who, DateTimeOffset now, out DateTimeOffset previous)
     {
         if (_people.Find(p => Is(p, who)) is not { } record)
         {
@@ -166,6 +176,7 @@ internal sealed class Watch(TimeProvider clock)
             _people.Add(record = new Record());
         }
 
+        previous = record.Last;
         (record.Nick, record.Address, record.Last) = (who.Nick, who.Address ?? record.Address, now);
         record.Account = string.IsNullOrEmpty(who.Account) ? record.Account : who.Account;
         record.HasLeft = false;
