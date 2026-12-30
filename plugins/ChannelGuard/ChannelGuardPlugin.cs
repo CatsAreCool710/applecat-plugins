@@ -864,7 +864,7 @@ public sealed class ChannelGuardPlugin : IPlugin
         // Another plugin or script can have a command /clones too, and then only the one that was loaded first gets it.
         foreach (var name in new[] { "clones", "find_clones" })
         {
-            _applecat.AddCommand(name, "", "Lists people in the open channel who have the same address", FindClones);
+            _applecat.AddCommand(name, "", "Lists people in the open channel who have the same address. /find_clones does the same. For all channels use /user_clones -all of the finduser script", FindClones);
         }
 
         _applecat.AddAction(new ExtensionAction("protect", "Protect this channel", t => _ = Toggle(t.Conversation, _protect)) { Place = ActionPlace.Conversation, Group = "Channel guard", IsFor = IsForChannel, IsOn = t => IsOn(t, _protect) });
@@ -887,6 +887,12 @@ public sealed class ChannelGuardPlugin : IPlugin
         if (!IsChannel(c.Conversation))
         {
             return NotHere(c);
+        }
+
+        if (c.Rest.Length > 0)
+        {
+            c.App.Announcer.Answer($"ChannelGuard doesn't know {c.Rest}. /find_clones looks in this channel. For all channels use /user_clones -all of the finduser script");
+            return Task.FromResult(false);
         }
 
         var groups = Clones(c.Conversation);

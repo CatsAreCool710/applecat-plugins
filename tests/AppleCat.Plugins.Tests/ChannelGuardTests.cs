@@ -240,6 +240,14 @@ public sealed class ChannelGuardTests
         }, "the clones", 15);
         Assert.True(await Type("/clones"));
         Assert.Contains("have the same address", t.Listener.Said[^1], StringComparison.Ordinal);
+        var count = channel.Lines.Count;
+        Assert.False(await Type("/clones -all"));
+        Assert.Contains("-all", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.Contains("/find_clones", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.Contains("/user_clones -all", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain(channel.Lines.Skip(count), l => l.Text.Contains("host3", StringComparison.Ordinal));
+        Assert.False(await Type("/find_clones ann"));
+        Assert.Contains("ann", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/clones"));
 
         // Another one with the same command, which was loaded first, changes nothing in the menu, and there is a name that only this one has.
