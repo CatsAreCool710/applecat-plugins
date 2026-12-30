@@ -14,4 +14,4 @@ AppleCat takes the files that you asked for without asking you again, when they 
 
 - **Take the files that I asked a bot for without asking me**: on at first. A file that you ask for by a number, and whose name isn't known, is always asked about.
 - **Files at once from each bot** and **Files at once in all**: the rest wait for their turn.
-- **Give up on a bot that sends nothing for**: how many minutes a request stays open.
+- **Give up on a bot that sends nothing for**: how many minutes a request stays open. If the network, channel or bot goes away, a file waits that long for it to come back.

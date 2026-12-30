@@ -18,6 +18,7 @@
 using System.Globalization;
 using AppleCat.Core;
 using AppleCat.Core.Extensions;
+using AppleCat.Irc.Net;
 using AppleCat.Irc.Session;
 
 namespace FileServers;
@@ -133,6 +134,11 @@ public sealed class FileServersPlugin : IPlugin
             }
         }, isRepeated: true);
 
+        applecat.OnEvent<DisconnectedEvent>((network, e) =>
+        {
+            _queue.Disconnected(network);
+            return e;
+        });
         applecat.OnEvent<MessageEvent>((network, e) =>
         {
             if (!e.IsOwn && e.RelayedBy is null)
@@ -233,34 +239,16 @@ public sealed class FileServersPlugin : IPlugin
         _queue.Go();
     }
 
-    private string? Ask(Wanted wanted)
+    private static void Ask(Wanted wanted, Conversation? channel)
     {
-        var offer = wanted.Offer;
-        if (!offer.IsToChannel)
+        if (channel is null)
         {
-            _ = wanted.Network.SendAsync("PRIVMSG", offer.Bot, offer.Request);
-            return null;
+            _ = wanted.Network.SendAsync("PRIVMSG", wanted.Offer.Bot, wanted.Offer.Request);
         }
-
-        if (ChannelWith(wanted.Network, offer.Bot, offer.Channel, isOnlyThere: offer.Channel is not null, out var problem) is not { } channel)
+        else
         {
-            return problem;
+            _ = wanted.Network.SayAsync(channel, wanted.Offer.Request);
         }
-
-        _ = wanted.Network.SayAsync(channel, offer.Request);
-        return null;
-    }
-
-    /// <summary>The channel to ask a bot in: where it offered the file, or the only one that it is in. Everyone there reads the request.</summary>
-    /// <param name="isOnlyThere">The file was offered there, so nobody in another channel learns of it.</param>
-    private static Conversation? ChannelWith(ChatNetwork network, string bot, string? wanted, bool isOnlyThere, out string problem)
-    {
-        var all = network.Conversations.Where(c => c is { Kind: ConversationKind.Channel, IsIn: true } && c.FindPerson(bot) is not null).ToList();
-        var found = all.Find(c => network.Names.Equals(c.Name, wanted)) ?? (all.Count == 1 && !isOnlyThere ? all[0] : null);
-        problem = found is not null ? "" : isOnlyThere ? $"{bot} offered it in {wanted}, and you or the bot aren't there now"
-            : all.Count == 0 ? $"{bot} isn't in any of your channels"
-            : $"{bot} is in several of your channels. Open the one to ask in, and use /packs list {bot}";
-        return found;
     }
 
     private void Stop(IEnumerable<Wanted> which, int lists = 0)
@@ -341,7 +329,7 @@ public sealed class FileServersPlugin : IPlugin
         {
             _ = network.SendAsync("PRIVMSG", bot, "xdcc list");
         }
-        else if (ChannelWith(network, bot, _applecat.App.Current is { } open && open.Network == network ? open.Name : null, isOnlyThere: false, out var problem) is { } channel)
+        else if (FileQueue.ChannelWith(network, bot, _applecat.App.Current is { } open && open.Network == network ? open.Name : null, isOnlyThere: false, out var problem, out _) is { } channel)
         {
             where = channel.Name;
             _ = network.SayAsync(channel, "@" + bot);
