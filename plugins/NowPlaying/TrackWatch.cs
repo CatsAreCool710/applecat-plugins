@@ -23,9 +23,12 @@ namespace NowPlaying;
 /// </summary>
 internal sealed class TrackWatch
 {
-    private readonly Dictionary<string, (string Track, DateTimeOffset At)> _told = new(StringComparer.OrdinalIgnoreCase);
+    public static readonly TimeSpan Step = TimeSpan.FromSeconds(5);
+
+    private readonly Dictionary<string, (string Track, TimeSpan At)> _told = new(StringComparer.OrdinalIgnoreCase);
     private string? _track;
     private TimeSpan _played;
+    private TimeSpan _elapsed;
     private DateTimeOffset? _seenAt;
 
     /// <summary>What was playing as this began is no news.</summary>
@@ -68,6 +71,7 @@ internal sealed class TrackWatch
     public void Forget()
     {
         _told.Clear();
+        _elapsed = TimeSpan.Zero;
         (_track, _first, _seenAt, _played) = (null, null, null, TimeSpan.Zero);
     }
 
@@ -75,7 +79,9 @@ internal sealed class TrackWatch
     public IReadOnlyList<string> See(string? track, DateTimeOffset now, IReadOnlyList<string> places, TimeSpan after, TimeSpan every)
     {
         var isStart = _seenAt is null;
-        var passed = now - (_seenAt ?? now);
+        // Moving the clock back must not put the last announcement in the future.
+        var passed = now > _seenAt ? now - _seenAt.Value : TimeSpan.Zero;
+        _elapsed += passed;
         _seenAt = now;
         if (isStart)
         {
@@ -94,7 +100,8 @@ internal sealed class TrackWatch
         }
         else
         {
-            _played += passed;
+            // After sleep only the last two checks can count as time played.
+            _played += passed > Step + Step ? Step + Step : passed;
         }
 
         var isFirst = track == _first;
@@ -108,8 +115,8 @@ internal sealed class TrackWatch
             return [];
         }
 
-        var due = places.Where(p => (!isFirst || _wanted.Contains(p)) && (!_told.TryGetValue(p, out var told) || (told.Track != track && now - told.At >= every))).ToList();
-        due.ForEach(p => _told[p] = (track, now));
+        var due = places.Where(p => (!isFirst || _wanted.Contains(p)) && (!_told.TryGetValue(p, out var told) || (told.Track != track && _elapsed - told.At >= every))).ToList();
+        due.ForEach(p => _told[p] = (track, _elapsed));
         _wanted.ExceptWith(due);
         return due;
     }

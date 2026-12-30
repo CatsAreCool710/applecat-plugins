@@ -301,7 +301,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     ];
 
     private const string Announcing = "Announcing";
-    private static readonly TimeSpan _step = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _step = TrackWatch.Step;
     private readonly ExtensionSetting _announcing = new("announce", "Announce new tracks here", "off") { Kind = ExtensionSettingKind.Switch };
     private Func<Conversation, string> _isAnnounced = static _ => "off";
     private Func<string> _ignoredTitles = static () => "";

@@ -625,6 +625,33 @@ public sealed class PluginTests : IDisposable
         }
     });
 
+    [Theory]
+    [InlineData(3600)]
+    [InlineData(-3600)]
+    public void A_jump_of_the_clock_is_not_playing_time(int jump)
+    {
+        var watch = new TrackWatch();
+        var now = DateTimeOffset.UnixEpoch;
+        IReadOnlyList<string> See(string track, int seconds)
+        {
+            now = now.AddSeconds(seconds);
+            return watch.See(track, now, ["Net/#a"], TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(20));
+        }
+
+        Assert.Empty(See("One", 0));
+        Assert.Empty(See("Two", 5));
+        Assert.Empty(See("Two", 10));
+        Assert.Equal(["Net/#a"], See("Two", 5));
+        Assert.Empty(See("Three", 5));
+        Assert.Empty(See("Three", jump));
+        if (jump < 0)
+        {
+            Assert.Empty(See("Three", 10));
+        }
+
+        Assert.Equal(["Net/#a"], See("Three", 5));
+    }
+
     [Fact]
     public void A_track_is_announced_once_it_has_played_for_a_while()
     {
@@ -632,8 +659,17 @@ public sealed class PluginTests : IDisposable
         var now = new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
         IReadOnlyList<string> See(string? track, int seconds)
         {
-            now = now.AddSeconds(seconds);
-            return watch.See(track, now, ["Net/#a"], TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(3));
+            // Keep checking while it plays, and count every announcement.
+            var told = new List<string>();
+            do
+            {
+                var tick = Math.Min(5, seconds);
+                now = now.AddSeconds(tick);
+                told.AddRange(watch.See(track, now, ["Net/#a"], TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(3)));
+                seconds -= tick;
+            }
+            while (seconds > 0);
+            return told;
         }
 
         // What played already is no news, and one that is skipped isn't told.
