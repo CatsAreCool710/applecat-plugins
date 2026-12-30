@@ -317,7 +317,7 @@ public sealed class FileServersPlugin : IPlugin
             _lists.Remove(bot);
             if (transfer.State == TransferState.Done)
             {
-                _ = ReadAsync(transfer.Network, transfer.Path, transfer.Nick, list.Channel);
+                _ = ReadAsync(transfer.Network, transfer.Path, transfer.Nick, list.Channel, isFromBot: true);
             }
         }
     }
@@ -351,11 +351,20 @@ public sealed class FileServersPlugin : IPlugin
         return true;
     }
 
-    private async Task<bool> ReadAsync(ChatNetwork network, string path, string bot, string? channel)
+    /// <param name="isFromBot">The bot sent it just now, so it can only offer files of its own, as in a channel. The user knows where any other list is from.</param>
+    private async Task<bool> ReadAsync(ChatNetwork network, string path, string bot, string? channel, bool isFromBot = false)
     {
         try
         {
-            var (offers, isCut) = await Task.Run(() => FileOffers.ReadListAsync(path, bot));
+            var others = 0;
+            bool IsItsOwn(FileOffer offer)
+            {
+                var isIts = offer.Bot.Equals(bot, StringComparison.OrdinalIgnoreCase);
+                others += isIts ? 0 : 1;
+                return isIts;
+            }
+
+            var (offers, isCut) = await Task.Run(() => FileOffers.ReadListAsync(path, bot, takes: isFromBot ? IsItsOwn : null));
             if (bot.Length == 0 && offers.Any(o => o.Bot.Length == 0))
             {
                 // Packs have only numbers, and don't say whose they are.
@@ -364,8 +373,9 @@ public sealed class FileServersPlugin : IPlugin
             }
 
             Keep(network, offers.Select(o => o with { Channel = channel }));
-            Say(offers.Count == 0 ? $"No files that can be asked for are in {Path.GetFileName(path)}" : isCut ? $"{Path.GetFileName(path)} is very long, so only its first {offers.Count} files were read. /packs searches them"
-                : $"{offers.Count} files are in {Path.GetFileName(path)}. /packs searches them");
+            var leftOut = others == 0 ? "" : $". {(others == 1 ? "1 file in it is" : $"{others} files in it are")} from others than {bot}, and left out";
+            Say(offers.Count == 0 ? $"No files that can be asked for are in {Path.GetFileName(path)}{leftOut}" : (isCut ? $"{Path.GetFileName(path)} is very long, so only its first {offers.Count} files were read. /packs searches them"
+                : $"{offers.Count} files are in {Path.GetFileName(path)}. /packs searches them") + leftOut);
             return offers.Count > 0;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException)

@@ -87,7 +87,8 @@ internal static partial class FileOffers
     }
 
     /// <summary>Every offer in a list that a bot sent: a text, or a zip file with texts. It is cut when there is more than anyone needs.</summary>
-    public static async Task<(IReadOnlyList<FileOffer> Offers, bool IsCut)> ReadListAsync(string path, string sender, int most = MostFiles, CancellationToken cancellation = default)
+    /// <param name="takes">Whether an offer counts, or null for all of them.</param>
+    public static async Task<(IReadOnlyList<FileOffer> Offers, bool IsCut)> ReadListAsync(string path, string sender, int most = MostFiles, Func<FileOffer, bool>? takes = null, CancellationToken cancellation = default)
     {
         var all = new OrderedDictionary<string, FileOffer>(StringComparer.OrdinalIgnoreCase);
         var isCut = false;
@@ -111,7 +112,7 @@ internal static partial class FileOffers
             using var reader = new StreamReader(text, isUtf8 ? Encoding.UTF8 : CodePagesEncodingProvider.Instance.GetEncoding(1252)!);
             while (await reader.ReadLineAsync(cancellation) is { } line)
             {
-                if (Read(line, sender, isFromList: true) is not { } offer)
+                if (Read(line, sender, isFromList: true) is not { } offer || takes?.Invoke(offer) == false)
                 {
                     continue;
                 }

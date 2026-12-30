@@ -105,8 +105,8 @@ public sealed class FileServersTests : IDisposable
         var (offers, isCut) = await FileOffers.ReadListAsync(plain, "Bot", cancellation: cancel);
         Assert.Equal([(1, "cat.txt"), (3, "bird.txt")], offers.Select(o => (o.Number, o.Name)));
         Assert.False(isCut);
-        Assert.False((await FileOffers.ReadListAsync(plain, "Bot", most: 2, cancel)).IsCut);
-        (offers, isCut) = await FileOffers.ReadListAsync(plain, "Bot", most: 1, cancel);
+        Assert.False((await FileOffers.ReadListAsync(plain, "Bot", most: 2, cancellation: cancel)).IsCut);
+        (offers, isCut) = await FileOffers.ReadListAsync(plain, "Bot", most: 1, cancellation: cancel);
         Assert.Equal((1, true), (offers.Count, isCut));
 
         await using (var zip = await ZipFile.OpenAsync(zipped, ZipArchiveMode.Create, cancel))
@@ -118,7 +118,7 @@ public sealed class FileServersTests : IDisposable
             }
         }
 
-        (offers, isCut) = await FileOffers.ReadListAsync(zipped, "Bot", most: 3, cancel);
+        (offers, isCut) = await FileOffers.ReadListAsync(zipped, "Bot", most: 3, cancellation: cancel);
         Assert.Equal([1, 11, 2], offers.Select(o => o.Number));
         Assert.True(isCut);
     }
@@ -201,6 +201,52 @@ public sealed class FileServersTests : IDisposable
         await t.Until(() => t.App.Files.All.Any(f => f.Name == "list.txt"), "the list");
         Assert.Equal(TransferState.Offered, t.App.Files.All.Single(f => f.Name == "list.txt").State);
         Assert.DoesNotContain(server.Received, l => l.StartsWith("PRIVMSG #b", StringComparison.Ordinal) && l.Contains("Song", StringComparison.Ordinal));
+    });
+
+    /// <summary>In a channel nobody can offer files of others, and neither can a list that a bot sends. One that the user has is taken as it is.</summary>
+    [Fact]
+    public void A_list_from_a_bot_has_only_its_own_files() => OneThread.Run(async () =>
+    {
+        const string List = "!Bot Cat Song.mp3\r\n!other Bird Song.mp3  ::INFO:: 9.9MB\r\n!ann Cow Song.mp3\r\n#7  2x [1M] dog.mp3\r\n";
+        var bytes = Encoding.UTF8.GetBytes(List);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(_folder, "data")) { Server = server };
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        t.App.Files.AllowsThisComputer = true;
+        t.App.Preferences.FileFolder = Path.Combine(_folder, "files");
+        var client = new Shown();
+        t.App.Client = client;
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me Bot other", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("Bot") is not null, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, channel, text);
+        t.Network.Handle(Said("other", "!other Bird Song.mp3  ::INFO:: 5.2MB"));
+
+        Assert.True(await Type("/packs list Bot"));
+        Assert.Equal("PRIVMSG #a @Bot", await server.Expect("PRIVMSG #a"));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        await server.Send($":Bot!u@h PRIVMSG me :\u0001DCC SEND list.txt 2130706433 {((IPEndPoint)listener.LocalEndpoint).Port} {bytes.Length}\u0001");
+        using (var connection = await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken))
+        {
+            await connection.GetStream().WriteAsync(bytes, TestContext.Current.CancellationToken);
+            await t.Until(() => t.App.Announcer.Last?.Contains("/packs searches them", StringComparison.Ordinal) == true, "the list");
+        }
+
+        Assert.Equal("2 files are in list.txt. /packs searches them. 2 files in it are from others than Bot, and left out", t.App.Announcer.Last);
+        Assert.True(await Type("/packs"));
+        Assert.Equal(["Bird Song.mp3, 5.2MB, other", "Cat Song.mp3, Bot", "dog.mp3, 1M, Bot #7"], client.List!.Rows.Select(r => r.Text));
+
+        var mine = Path.Combine(_folder, "mine.txt");
+        await File.WriteAllTextAsync(mine, List, TestContext.Current.CancellationToken);
+        Assert.True(await Type($"/packs read {mine} from Bot"));
+        Assert.True(await Type("/packs song"));
+        Assert.Equal(["Bird Song.mp3, 9.9MB, other", "Cat Song.mp3, Bot", "Cow Song.mp3, ann"], client.List!.Rows.Select(r => r.Text));
     });
 
     /// <summary>AppleCat tells plugins nothing of it, and the next file of that bot still has its turn.</summary>
