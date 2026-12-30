@@ -208,7 +208,6 @@ internal abstract class Computer
     /// <summary>On, off, or empty when no screen can.</summary>
     public virtual string Hdr() => "";
 
-    /// <summary>Of the screen of a laptop, in percent.</summary>
     /// <summary>What AppleCat uses of the memory, in bytes.</summary>
     public virtual long OwnMemory() => Environment.WorkingSet;
 
@@ -219,6 +218,7 @@ internal abstract class Computer
         return own.PeakWorkingSet64;
     }
 
+    /// <summary>Of the screen of a laptop, in percent.</summary>
     public virtual int? Brightness() => null;
 
     public virtual IReadOnlyList<string> Cameras() => [];

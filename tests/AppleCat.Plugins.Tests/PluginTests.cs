@@ -254,6 +254,49 @@ public sealed class PluginTests : IDisposable
         }
     });
 
+    [Theory]
+    [InlineData("base_frequency", 3600000, 3.6)]
+    [InlineData("bios_limit", 3200000, 0)]
+    [InlineData("cpuinfo_max_freq", 4900000, 0)]
+    public void The_top_speed_is_not_the_usual_speed(string name, int speed, double expected)
+    {
+        using var computer = Linux(("sys/devices/system/cpu/cpu0/cpufreq/" + name, speed.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            ("proc/cpuinfo", "cpu MHz : 4800"));
+        Assert.Equal(expected, computer.Speed);
+    }
+
+    [Fact]
+    public void The_usual_speed_can_come_from_the_processor()
+    {
+        using var computer = Linux(("sys/devices/system/cpu/cpu0/acpi_cppc/nominal_freq", "3200"),
+            ("sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", "4900000"));
+        Assert.Equal(3.2, computer.Speed);
+    }
+
+    [Fact]
+    public void A_processor_can_have_its_name_and_cores_outside_cpuinfo()
+    {
+        using var computer = Linux(("proc/cpuinfo", "processor : 0\nCPU architecture : 8\n"),
+            ("proc/device-tree/model", "Small board\0"),
+            ("sys/devices/system/cpu/cpu0/topology/core_id", "1"), ("sys/devices/system/cpu/cpu0/topology/physical_package_id", "0"),
+            ("sys/devices/system/cpu/cpu1/topology/core_id", "1"), ("sys/devices/system/cpu/cpu1/topology/physical_package_id", "0"),
+            ("sys/devices/system/cpu/cpu2/topology/core_id", "1"), ("sys/devices/system/cpu/cpu2/topology/physical_package_id", "1"));
+        Assert.Equal(("Small board", 2), (computer.Processor, computer.Cores));
+    }
+
+    [Theory]
+    [InlineData("Server", "Windows Server 2022 Standard", 20348, "Server 2022")]
+    [InlineData("Server Core", "Windows Server 2025 Datacenter", 26100, "Server 2025")]
+    [InlineData("Client", "Windows 10 Pro", 22621, "11")]
+    [InlineData("Client", "Windows 10 Pro", 19045, "10")]
+    public void Windows_server_is_named_as_a_server(string type, string product, int build, string release)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal(release, WindowsComputer.ReleaseOf(new Version(10, 0, build), type, product));
+        }
+    }
+
     [Fact]
     public void Linux_tells_as_much_as_it_can()
     {

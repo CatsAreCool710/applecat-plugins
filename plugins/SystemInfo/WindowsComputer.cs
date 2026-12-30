@@ -34,8 +34,19 @@ internal sealed partial class WindowsComputer : Computer, IDisposable
 
     public override string System => "Windows";
 
-    // Windows still counts 11 as 10, with a higher last number.
-    public override string Release => _version.Build >= 22000 ? "11" : _version.Major.ToString(CultureInfo.InvariantCulture);
+    public override string Release => ReleaseOf(_version, OfWindows("InstallationType"), OfWindows("ProductName"));
+
+    internal static string ReleaseOf(Version version, string type, string product)
+    {
+        if (type.StartsWith("Server", StringComparison.OrdinalIgnoreCase) || product.StartsWith("Windows Server", StringComparison.OrdinalIgnoreCase))
+        {
+            var year = product.Split(' ').FirstOrDefault(word => word.Length == 4 && word.All(char.IsAsciiDigit));
+            return year is null ? "Server" : "Server " + year;
+        }
+
+        // Windows still counts 11 as 10, with a higher last number.
+        return version.Build >= 22000 ? "11" : version.Major.ToString(CultureInfo.InvariantCulture);
+    }
 
     public override string Edition => OfWindows("EditionID") switch { "Core" => "Home", "Professional" => "Pro", var other => other };
 

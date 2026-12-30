@@ -68,7 +68,7 @@ internal sealed partial class LinuxComputer(string root, Func<string, string[], 
 
     // ---- The processor.
 
-    public override string Processor => Of(Pairs(Lines("proc/cpuinfo"), ':'), "model name");
+    public override string Processor => Of(Pairs(Lines("proc/cpuinfo"), ':'), "model name") is { Length: > 0 } name ? name : Text("proc/device-tree/model");
 
     public override int Cores
     {
@@ -88,12 +88,23 @@ internal sealed partial class LinuxComputer(string root, Func<string, string[], 
                 }
             }
 
+            if (cores.Count == 0)
+            {
+                foreach (var cpu in Folders("sys/devices/system/cpu"))
+                {
+                    if (Text(cpu + "/topology/core_id") is { Length: > 0 } id)
+                    {
+                        cores.Add((Text(cpu + "/topology/physical_package_id"), id));
+                    }
+                }
+            }
+
             return cores.Count;
         }
     }
 
     public override double Speed => Number("sys/devices/system/cpu/cpu0/cpufreq/base_frequency") is > 0 and var usual ? usual / 1e6
-        : Number("sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq") is > 0 and var most ? most / 1e6 : SpeedNow();
+        : Number("sys/devices/system/cpu/cpu0/acpi_cppc/nominal_freq") / 1000.0;
 
     public override string Socket => Table.Socket;
 
