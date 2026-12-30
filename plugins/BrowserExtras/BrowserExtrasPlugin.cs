@@ -76,7 +76,8 @@ public sealed class BrowserExtrasPlugin : IPlugin
     };
 
     private readonly Lock _asking = new();
-    private readonly ListContent _list;
+    private ListContent? _list;
+    private long _request;
     private Extension _applecat = null!;
     private Func<string> _format = static () => "";
     private Func<string> _browsersFormat = static () => "";
@@ -110,19 +111,23 @@ public sealed class BrowserExtrasPlugin : IPlugin
     public BrowserExtrasPlugin()
     {
         Ask = () => Browsers.All(TakesSafari, Ignored);
+    }
+
+    private ListContent ListFor(Conversation? where)
+    {
         static Page PageOf(ListEntry row) => (Page)row.Tag!;
         static bool HasLink(ListEntry row) => PageOf(row).Address.Length > 0;
-        _list = new ListContent("Open pages")
+        return new ListContent(where is { IsTalk: true } ? $"Open pages for {where.Title} on {where.Network.Title}" : "Open pages")
         {
             About = Browsers.About,
             Empty = "No browser has a page open",
             HasFilter = true,
             Buttons =
             [
-                new("_Tell this channel or chat", rows => Tell(PageOf(rows[0]))) { IsFor = r => !PageOf(r).IsPrivate, Closes = true },
+                new("_Tell this channel or chat", rows => Tell(where, PageOf(rows[0]))) { IsFor = r => !PageOf(r).IsPrivate, Closes = true },
                 new("_Copy link", rows => _applecat.Copy(SafeLinks.Clean(PageOf(rows[0]).Address).Address ?? PageOf(rows[0]).Address)) { IsFor = HasLink },
                 new("Copy t_itle", rows => _applecat.Copy(PageOf(rows[0]).Title)),
-                new("_Refresh", rows => { _ = FillAsync(_words); }) { NeedsRow = false },
+                new("_Refresh", rows => { _ = ShowAsync(where, _words, refresh: true); }) { NeedsRow = false },
             ],
         };
     }
@@ -262,12 +267,14 @@ public sealed class BrowserExtrasPlugin : IPlugin
     /// </summary>
     private IEnumerable<Page> Told() => Tellable().Where(p => p.Address.Length > 0 || _isOnlyForUser.Value || _knownOnly() != "on");
 
-    /// <summary>The same with those whose address isn't known. Now playing has a command of its own for what plays.</summary>
-    private IEnumerable<Page> Tellable()
-    {
-        var skips = _skipsMedia() == "on" && _applecat.App.Extensions.Find("NowPlaying") is not null;
-        return Pages().Where(p => p.Title.Length > 0 && WhyNotAt(p) is null && !(skips && (WebSites.OfAddress(p.Address).Length > 0 || WebSites.OfTitle(p.Title).Length > 0)));
-    }
+    private static bool IsMedia(Page page) => WebSites.OfAddress(page.Address).Length > 0 || WebSites.OfTitle(page.Title).Length > 0;
+
+    private bool SkipsMedia => _skipsMedia() == "on" && _applecat.App.Extensions.Find("NowPlaying") is not null;
+
+    private IEnumerable<Page> Named() => Pages().Where(p => p.Title.Length > 0 && WhyNotAt(p) is null);
+
+    /// <summary>Now playing has a command of its own for what plays.</summary>
+    private IEnumerable<Page> Tellable() => SkipsMedia ? Named().Where(p => !IsMedia(p)) : Named();
 
     private string Some(Func<Page, string> read)
     {
@@ -291,7 +298,8 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
     /// <summary>Why a page can't be told to others, or null.</summary>
     internal string? WhyNot(Page? page, string? format = null) => page is null ? "No browser has a page open"
-        : WhyNotAt(page) ?? (page.Address.Length == 0 && Regex.Matches(format ?? _format(), @"\$\{?(?:www\.)?(\w+)").All(n => n.Groups[1].ValueSpan is "link" or "site") ? "The page isn't told. " + SafeLinks.Clean("").WhyNot : null);
+        : WhyNotAt(page) ?? (page.Address.Length == 0 && Regex.Matches(format ?? _format(), @"\$\{?(?:www\.)?(\w+)").All(n =>
+            n.Groups[1].ValueSpan is "link" || (n.Groups[1].ValueSpan is "site" && SiteOf(page).Length == 0)) ? "The page isn't told. " + SafeLinks.Clean("").WhyNot : null);
 
     private async Task<bool> TellAsync(Page page, Func<Task<bool>> tell)
     {
@@ -306,9 +314,9 @@ public sealed class BrowserExtrasPlugin : IPlugin
         }
     }
 
-    private void Tell(Page page)
+    private void Tell(Conversation? to, Page page)
     {
-        if (_where is not { IsTalk: true } where)
+        if (to is not { IsTalk: true } where)
         {
             _applecat.App.Announcer.Answer("Open a channel or private chat first");
         }
@@ -347,19 +355,26 @@ public sealed class BrowserExtrasPlugin : IPlugin
     {
         var hidden = _knownOnly() == "on" ? Tellable().Count(p => p.Address.Length == 0) : 0;
         const string Why = "Browsers only tell the address of the tab that each window shows, and the others could be on your own network";
+        var media = SkipsMedia ? Named().Count(IsMedia) : 0;
+        var leftOut = media == 1 ? "1 page of a media site left out" : $"{media} pages of media sites left out";
+        var text = hidden > 0 ? $"{(isOnlyForUser ? $"Others wouldn't get {Tabs(hidden)} of these" : $"{Tabs(hidden)} left out")}. {Why}" : "";
+        if (media > 0)
+        {
+            text = hidden > 0 ? $"{text}. {leftOut}" : leftOut;
+        }
+
         _isOnlyForUser.Value = isOnlyForUser;
         try
         {
             if (!Told().Any())
             {
-                return Answer(c, _isLate ? Late : hidden > 0 ? $"Nothing is told. {Tabs(hidden)} left out. {Why}. /pages lists them, to tell about one" : await NothingAsync("No page is open that can be told"));
+                return Answer(c, _isLate ? Late : text.Length > 0 ? $"Nothing is told. {text}. /pages lists them, to tell about one" : await NothingAsync("No page is open that can be told"));
             }
 
             var isDone = await SayAsync(c, _pagesFormat(), isOnlyForUser);
-            if (isDone && hidden > 0)
+            if (isDone && text.Length > 0)
             {
                 // After what is told, and without cutting it off.
-                var text = $"{(isOnlyForUser ? $"Others wouldn't get {Tabs(hidden)} of these" : $"{Tabs(hidden)} left out")}. {Why}";
                 c.Show(text);
                 c.App.Announcer.Hint(text);
             }
@@ -372,29 +387,62 @@ public sealed class BrowserExtrasPlugin : IPlugin
         }
     }
 
-    private async Task ShowAsync(Conversation? where, string words)
+    private async Task ShowAsync(Conversation? where, string words, bool refresh = false)
     {
-        (_where, _words) = (where, words);
-        await FillAsync(words);
-        if (_isLate)
+        if (_isOver || (refresh && where != _where))
         {
-            _applecat.App.Announcer.Answer(Late);
-        }
-        else if (_last.Count == 0 && await NothingAsync("") is { Length: > 0 } why)
-        {
-            _applecat.App.Announcer.Answer(why);
+            return;
         }
 
-        _applecat.Show(_list);
+        var request = ++_request;
+        var pages = await RefreshAsync(request);
+        if (_isOver || request != _request)
+        {
+            return;
+        }
+
+        var why = refresh ? "" : _isLate ? Late : pages.Count == 0 ? await NothingAsync("") : "";
+        if (_isOver || request != _request)
+        {
+            return;
+        }
+
+        if (_list is null || _where != where)
+        {
+            _list?.Close();
+            _list = ListFor(where);
+        }
+
+        (_where, _words) = (where, words);
+        _list.Set(Rows(pages, words));
+        if (!refresh)
+        {
+            if (why.Length > 0)
+            {
+                _applecat.App.Announcer.Answer(why);
+            }
+
+            _applecat.Show(_list);
+        }
     }
 
-    private async Task FillAsync(string words)
+    private static IEnumerable<ListEntry> Rows(IReadOnlyList<Page> pages, string words)
     {
         var all = words.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var pages = await RefreshAsync();
         var hasWindows = pages.Select(p => p.Window).Distinct().Count() > 1;
-        _list.Set(pages.Select((p, i) => new ListEntry($"{p.Window}/{p.Title}/{i}", Row(p, hasWindows)) { Tag = p })
-            .Where(r => Array.TrueForAll(all, w => r.Text.Contains(w, StringComparison.CurrentCultureIgnoreCase))));
+        var seen = new Dictionary<string, int>();
+        foreach (var p in pages)
+        {
+            var text = Row(p, hasWindows);
+            if (Array.TrueForAll(all, w => text.Contains(w, StringComparison.CurrentCultureIgnoreCase)))
+            {
+                var window = p.Handle != 0 ? p.Handle : p.Window;
+                var key = $"{window}/{p.Title.Length}/{p.Title}/{p.Address.Length}/{p.Address}";
+                var previous = seen.GetValueOrDefault(key);
+                seen[key] = previous + 1;
+                yield return new ListEntry(previous == 0 ? key : $"{key}/{previous}", text) { Tag = p };
+            }
+        }
     }
 
     /// <summary>A tab as it is read: its title first, since that is what tells them apart.</summary>
@@ -406,22 +454,30 @@ public sealed class BrowserExtrasPlugin : IPlugin
     private Page? Shown(IReadOnlyList<Page> pages, string browser) => browser.Length == 0 && _whyNotLast.Length > 0 ? null : pages.FirstOrDefault(p => p.IsShown && IsIn(p, browser));
 
     /// <summary>Asks the browsers anew, and lets everything else go on meanwhile.</summary>
-    private async Task<IReadOnlyList<Page>> RefreshAsync()
+    private async Task<IReadOnlyList<Page>> RefreshAsync(long? request = null)
     {
         await Browsers.AllowAsync(TakesSafari, Ignored);
         var asking = Task.Run(Ask);
+        (IReadOnlyList<Page> Pages, string WhyNotLast) open;
+        var late = false;
         try
         {
-            Keep(await asking.WaitAsync(_longPatience), isLate: false);
+            open = await asking.WaitAsync(_longPatience);
         }
         catch (TimeoutException)
         {
-            Keep(([], ""), isLate: true);
+            open = ([], "");
+            late = true;
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             // The browser was closed just now.
-            Keep(([], ""), isLate: false);
+            open = ([], "");
+        }
+
+        if (!_isOver && (request is null || request == _request))
+        {
+            Keep(open, late);
         }
 
         return _last;

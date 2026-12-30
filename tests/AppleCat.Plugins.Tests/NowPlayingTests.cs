@@ -306,18 +306,34 @@ public sealed class NowPlayingTests : IDisposable
     public void Streaming_apps_have_their_own_names(string id, string name) => Assert.Equal(name, WindowsNames.Of(id));
 
     [Fact]
+    public void A_matching_title_without_a_tab_identity_cannot_give_an_old_address()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var song = new Playing("Song", "Brave") { Length = TimeSpan.FromMinutes(3) };
+        var seen = WindowsBrowsers.Decide([(1, "https://example.org/one")], null, song, [1], () => [], now);
+        Assert.NotNull(seen);
+        var other = new Page("Song - Cats", "", "Brave", 0, false, true, false) { Handle = 1 };
+        Assert.Null(WindowsBrowsers.Decide([], seen, song, [1], () => [other], now.AddMinutes(1)));
+    }
+
+    [Fact]
     public void The_page_that_plays_is_told_only_when_it_is_sure()
     {
         var now = DateTimeOffset.UtcNow;
         var song = new Playing("Song", "Brave") { Length = TimeSpan.FromMinutes(3) };
-        Page Tab(string title, bool isPrivate = false, nint window = 1) => new(title, "", "Brave", 0, false, false, isPrivate) { Handle = window };
+        Page Tab(string title, bool isPrivate = false, nint window = 1) => new(title, "", "Brave", 0, false, false, isPrivate) { Handle = window, TabId = "first" };
         WindowsBrowsers.Seen? Decide((nint, string?)[] shown, WindowsBrowsers.Seen? before, Page[] tabs, int minutes = 0) =>
             WindowsBrowsers.Decide(shown, before, song, [1, 2], () => tabs, now.AddMinutes(minutes));
-        var seen = Decide([(1, "https://example.org/one")], null, [])!;
+        var shown = Tab("Song - Cats") with { IsShown = true, Address = "https://example.org/one" };
+        var seen = Decide([(1, shown.Address)], null, [shown])!;
         Assert.Equal("https://example.org/one", seen.Address);
 
         // It plays on behind another tab.
         Assert.Equal(seen, Decide([], seen, [Tab("Mail"), Tab("Song - Cats")], 12));
+        Assert.Null(Decide([], seen, [Tab("Song - Cats") with { TabId = "second" }]));
+        Assert.Null(Decide([], seen, [Tab("Song - Cats") with { TabId = "" }]));
+        Assert.Null(Decide([], seen, [shown with { Address = "https://example.org/two" }]));
+        Assert.Null(Decide([], seen, [Tab("Song - Cats") with { Address = "https://example.org/two" }]));
 
         // Another page with the same title, a private one, or nothing like it any more.
         Assert.Equal("https://example.org/two", Decide([(1, "https://example.org/two")], seen, [])!.Address);

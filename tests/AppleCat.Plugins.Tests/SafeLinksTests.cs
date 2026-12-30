@@ -136,6 +136,34 @@ public sealed class SafeLinksTests
     [InlineData("https://example.org/watch?v=abc&t=5", "https://example.org/watch?v=abc&t=5")]
     public void Nothing_follows_a_video(string address, string clean) => Assert.Equal(clean, SafeLinks.Clean(address).Address);
 
+    [Theory]
+    [InlineData("si", "youtube.com")]
+    [InlineData("si", "open.spotify.com")]
+    [InlineData("feature", "www.youtube.com")]
+    [InlineData("pp", "music.youtube.com")]
+    [InlineData("form", "www.bing.com")]
+    [InlineData("cvid", "bing.com")]
+    [InlineData("ei", "www.google.com")]
+    [InlineData("qid", "www.amazon.com")]
+    [InlineData("qid", "www.amazon.co.jp")]
+    [InlineData("ei", "www.google.ca")]
+    public void A_short_word_can_be_part_of_the_address(string word, string site)
+    {
+        var here = $"https://{site}/song";
+        var other = $"https://example.org/song?{word}=part";
+        Assert.Equal(here, SafeLinks.Clean($"{here}?{word}=part").Address);
+        Assert.Equal(other, SafeLinks.Clean(other).Address);
+        var elsewhere = $"https://{site}.example.org/song?{word}=part";
+        Assert.Equal(elsewhere, SafeLinks.Clean(elsewhere).Address);
+        Assert.Equal("", WebAddresses.Clean(other));
+    }
+
+    [Theory]
+    [InlineData("https://www.facebook.com/watch/?v=123", "https://www.facebook.com/watch/?v=123")]
+    [InlineData("https://example.org/song?album=one", "")]
+    [InlineData("https://example.org/song?utm_source=one", "https://example.org/song")]
+    public void A_track_needs_the_right_page(string address, string expected) => Assert.Equal(expected, WebAddresses.Clean(address));
+
     /// <summary>Someone's own list isn't told with the video.</summary>
     [Fact]
     public void Only_the_video_is_told() => Assert.Equal("https://www.youtube.com/watch?v=abc", SafeLinks.Clean("https://www.youtube.com/watch?v=abc&list=PL0123456789abcdef0123456789abcdef&index=3&t=5").Address);

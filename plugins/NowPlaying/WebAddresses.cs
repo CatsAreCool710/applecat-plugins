@@ -34,13 +34,20 @@ internal static class WebAddresses
         }
 
         var path = uri.AbsolutePath;
-        var video = path == "/watch" ? Video(uri.Query) : "";
+        var video = path is "/watch" or "/watch/" ? Video(uri.Query) : "";
         var host = uri.Host.StartsWith("www.", StringComparison.Ordinal) ? uri.Host[4..] : uri.Host;
         if (host is "youtube.com" or "m.youtube.com" or "music.youtube.com" or "youtu.be" or "youtube-nocookie.com")
         {
             // Always in the same way, whichever way it was opened, and with nothing after the video.
             var its = video.Length > 0 ? video : InPath(host, path);
             return its.Length > 0 ? $"https://{(host.StartsWith("music", StringComparison.Ordinal) ? host : "www.youtube.com")}/watch?v={its}" : "";
+        }
+
+        // Another site may need the rest of the address to find the right page.
+        if (uri.Query.Length > 0 && (SafeLinks.Clean(address).Address is not { } clean
+            || new Uri(clean).Query != (video.Length > 0 ? "?v=" + video : "")))
+        {
+            return "";
         }
 
         if (host == "open.spotify.com")

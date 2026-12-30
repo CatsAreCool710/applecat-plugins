@@ -31,4 +31,7 @@ internal sealed record Page(string Title, string Address, string Browser, int Wi
 
     /// <summary>The window that it is in, as Windows knows it, or 0.</summary>
     public nint Handle { get; init; }
+
+    /// <summary>Which tab it is, when the browser gives it an identity of its own.</summary>
+    public string TabId { get; init; } = "";
 }

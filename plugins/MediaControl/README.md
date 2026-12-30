@@ -5,7 +5,7 @@
 - `/media` tells what plays, how far it is, and how loud.
 - `/media play`, `pause`, `toggle`, `stop`, `next` and `prev`.
 - `/media forward` and `back` go 10 seconds, or as far as you type: `/media back 1:00`. `/media seek 2:30` goes to a place, and `/media seek 50%` to the middle.
-- `/media volume 40`, `up`, `down` or `+5` changes the player's own volume, not that of the computer. `/media mute` turns its sound off and back on.
+- `/media volume 40`, `up`, `down` or `+5` changes the player's own volume, not that of the computer. `/media mute` turns its sound off and back on. `/media unmute` turns it back on.
 - `/media shuffle`, `/media repeat off`, `track` or `all`, and `/media speed 1.5`.
 - `/media list` has every player that is open. `/media use VLC` always controls that one, and `/media use auto` goes back to whichever plays. `/media next -player VLC` is for once.
 - `/media settings` opens its settings: the player, those to leave alone, how far forward and back go, how much the volume changes, and what you hear after a command.
@@ -16,7 +16,8 @@ A player decides what other programs can do with it, and you are told when it do
 
 On the Mac it controls Apple Music, Spotify, Apple TV, VLC and QuickTime Player. When you first use `/media`, macOS asks for each of them that is open whether AppleCat may control it. If you say no, `/media` tells you so, and you can change it in System Settings, Privacy & Security, Automation. What they can't do from outside:
 
-- Spotify: stop, and repeat of one track. `/media repeat` goes between off and all there.
+- Apple Music: speed.
+- Spotify: speed, stop and repeat of one track. `/media repeat` goes between off and all there.
 - Apple TV and VLC: shuffle, repeat and speed.
 - QuickTime Player: next, previous and shuffle. It has one video at a time, so repeat is off or track.
 - Browsers can't be controlled at all. They don't let other programs play, pause or seek there.

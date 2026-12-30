@@ -27,7 +27,7 @@ namespace NowPlaying;
 internal static class WindowsBrowsers
 {
     /// <summary>What a page told while it was shown, for when another tab is shown and it plays on.</summary>
-    internal sealed record Seen(nint Window, string Address, DateTimeOffset At);
+    internal sealed record Seen(nint Window, string Address, DateTimeOffset At, string TabId);
 
     /// <summary>How long that is likely to be the same page, besides the length of what plays.</summary>
     private static readonly TimeSpan _likely = TimeSpan.FromMinutes(10);
@@ -45,7 +45,7 @@ internal static class WindowsBrowsers
         var windows = WindowsOf(playing);
         var shown = windows.Where(w => Has(w.Title, playing)).Select(w => WindowsPages.IsPrivate(w.Window, w.Title) ? (w.Window, (string?)null) : (w.Window, WindowsPages.AddressOf(w.Window, w.Program))).ToList();
         var key = (playing.Player, playing.Track);
-        var its = Decide(shown, _seen.GetValueOrDefault(key), playing, [.. windows.Select(w => w.Window)], () => WindowsPages.All(Players.Name, program => IsPlayer(playing, program)), DateTimeOffset.UtcNow);
+        var its = Decide(shown, _seen.GetValueOrDefault(key), playing, [.. windows.Select(w => w.Window)], () => WindowsPages.All(Players.Name, program => IsPlayer(playing, program), withIdentity: true), DateTimeOffset.UtcNow);
         if (its is null)
         {
             _seen.TryRemove(key, out _);
@@ -63,8 +63,7 @@ internal static class WindowsBrowsers
 
     /// <summary>
     /// The page that plays, or null when it can't be told for sure: of several with the same title it can
-    /// be any. One that isn't shown now is taken for the one that was seen, while there is just one like it
-    /// and that is in the same window.
+    /// be any. Only the same tab in the same window can keep its address in the background.
     /// </summary>
     /// <param name="shown">The windows that show a page with its title, and the address of that page, or null for a private one.</param>
     /// <param name="open">Every window of the browser.</param>
@@ -79,10 +78,24 @@ internal static class WindowsBrowsers
         if (shown.Count > 0)
         {
             var addresses = shown.Select(w => WebAddresses.Clean(w.Address!)).Distinct().ToList();
-            return addresses is [{ Length: > 0 } one] ? new(shown[0].Window, one, now) : null;
+            if (addresses is not [{ Length: > 0 } one])
+            {
+                return null;
+            }
+
+            var window = shown[0].Window;
+            var id = shown.Count == 1 && tabs().Where(t => Has(t.Title, playing)).ToList() is [{ IsShown: true, IsPrivate: false } tab]
+                && tab.Handle == window && WebAddresses.Clean(tab.Address) == one ? tab.TabId : "";
+            return new(window, one, now, id);
         }
 
-        return before is not null && open.Contains(before.Window) && now - before.At < playing.Length + _likely && tabs().Where(t => Has(t.Title, playing)).ToList() is [{ IsPrivate: false } its] && its.Handle == before.Window ? before : null;
+        if (before is not { TabId.Length: > 0 } || !open.Contains(before.Window) || now - before.At >= playing.Length + _likely)
+        {
+            return null;
+        }
+
+        return tabs().Where(t => Has(t.Title, playing)).ToList() is [{ IsShown: false, IsPrivate: false, IsUnsure: false, Address.Length: 0 } its]
+            && its.Handle == before.Window && its.TabId == before.TabId ? before : null;
     }
 
     /// <summary>The name of the site, when it is one that is known for what it plays.</summary>

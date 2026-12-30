@@ -94,7 +94,7 @@ internal static partial class WindowsPages
     }
 
     /// <summary>Every tab of every browser, as far as they tell. A tab in the background often has no address.</summary>
-    public static IReadOnlyList<Page> All(Func<string, string> nameOf, Func<string, bool>? isWanted = null)
+    public static IReadOnlyList<Page> All(Func<string, string> nameOf, Func<string, bool>? isWanted = null, bool withIdentity = false)
     {
         var all = new List<Page>();
         var number = 0;
@@ -104,11 +104,11 @@ internal static partial class WindowsPages
             var address = AddressOf(window, program);
             var bare = WithoutBrowser(title);
             var isPrivate = IsPrivate(window, title);
-            var tabs = new List<(string Name, bool IsSelected)>();
+            var tabs = new List<(string Name, bool IsSelected, string Id)>();
             if (Ask(window) is { } root)
             {
                 var left = 4000;
-                FindTabs(root, tabs, 0, ref left);
+                FindTabs(root, tabs, 0, ref left, withIdentity);
                 if (address.Length == 0)
                 {
                     // It only tells about its pages while a screen reader runs, and about itself always.
@@ -124,12 +124,12 @@ internal static partial class WindowsPages
             }
 
             var isFound = false;
-            foreach (var (name, isSelected) in tabs)
+            foreach (var (name, isSelected, id) in tabs)
             {
                 var (its, isHeard) = Tidy(name);
                 var isShown = isSelected && !isFound;
                 isFound |= isShown;
-                all.Add(new(its, isShown ? address : "", browser, number, isShown, isHeard, isPrivate) { Handle = window });
+                all.Add(new(its, isShown ? address : "", browser, number, isShown, isHeard, isPrivate) { Handle = window, TabId = id });
             }
 
             if (!isFound && (address.Length > 0 || tabs.Count == 0))
@@ -177,7 +177,7 @@ internal static partial class WindowsPages
 
     // ---- Asking.
 
-    private static void FindTabs(IAccessible from, List<(string, bool)> tabs, int depth, ref int left)
+    private static void FindTabs(IAccessible from, List<(string, bool, string)> tabs, int depth, ref int left, bool withIdentity)
     {
         if (depth > 16 || left <= 0)
         {
@@ -194,12 +194,12 @@ internal static partial class WindowsPages
                 {
                     if (child.get_accName(0) is { Length: > 0 } name)
                     {
-                        tabs.Add((name, ((child.get_accState(0) as int? ?? 0) & Selected) != 0));
+                        tabs.Add((name, ((child.get_accState(0) as int? ?? 0) & Selected) != 0, withIdentity ? TabId(child) : ""));
                     }
                 }
                 else if (role != Document)
                 {
-                    FindTabs(child, tabs, depth + 1, ref left);
+                    FindTabs(child, tabs, depth + 1, ref left, withIdentity);
                     if (role == TabList && tabs.Count > 0)
                     {
                         // Others are in panels, such as the settings of the browser.
@@ -354,6 +354,39 @@ internal static partial class WindowsPages
 
     [GeneratedRegex(@"[-\u2014]\s(?:Mozilla Firefox|Firefox|Google Chrome|Chromium|Brave|Vivaldi|Opera(?: GX)?|LibreWolf|Waterfox|Floorp|Zen Browser)\s(?!-\s|Beta\b|Dev\b|Canary\b|Nightly\b|Developer Edition\b|Browser\b)\S[^-\u2014]*$", RegexOptions.CultureInvariant)]
     private static partial Regex AfterBrowser();
+
+    private static string TabId(IAccessible child)
+    {
+        nint bytes = 0;
+        try
+        {
+            if (child is IAccIdentity tab && tab.GetIdentityString(0, out bytes, out var size) == 0 && bytes != 0 && size is > 0 and <= 4096)
+            {
+                var id = new byte[size];
+                Marshal.Copy(bytes, id, 0, size);
+                return Convert.ToHexString(id);
+            }
+        }
+        catch (Exception e) when (IsUsual(e))
+        {
+            // The browser doesn't give its tabs an identity.
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(bytes);
+        }
+
+        return "";
+    }
+
+    [ComImport]
+    [Guid("7852B78D-1CFD-41C1-A615-9C0C85960B5F")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAccIdentity
+    {
+        [PreserveSig]
+        int GetIdentityString(int child, out nint bytes, out int size);
+    }
 
     /// <summary>The first members of it, in the order in which they are.</summary>
     [ComImport]
