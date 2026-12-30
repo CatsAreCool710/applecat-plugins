@@ -18,6 +18,6 @@ They are in Settings, under Scripts and plugins, Channel guard, and they hold fo
 - **Messages** and **Within**: how many messages in how many seconds are a flood. **Repeats** and **Repeated within** are the same for one message over and over.
 - **Capital letters** and **Only in messages with at least this many letters**: how much of a message may be in capitals.
 - **Words that aren't wanted in any protected channel, one per line**. The settings of a channel can have more.
-- **The first time**, **The second time** and **After that**: a warning, a kick, or a kick and a ban. **Lift a ban after** says how long a ban stays, and **Start over after this long without trouble** when someone's count begins anew.
+- **The first time**, **The second time** and **After that**: a warning, a kick, or a kick and a ban. If others in the channel share the address, AppleCat bans only the account. If the person isn't logged in or the server can't ban an account, AppleCat just kicks them and tells you why. **Lift a ban after** says how long a ban stays, and **Start over after this long without trouble** when someone's count begins anew.
 - **Leave people with voice alone**: operators always are.
 - **The same address counts as clones from this many people**.

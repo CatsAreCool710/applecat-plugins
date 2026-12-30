@@ -263,6 +263,78 @@ public sealed class ChannelGuardTests
         }
     });
 
+    [Theory]
+    [InlineData(false, "kick", false, false, null)]
+    [InlineData(true, "kick", false, false, null)]
+    [InlineData(false, "ban", false, false, "*!*@web")]
+    [InlineData(true, "ban", false, false, "*!*@web")]
+    [InlineData(null, "third", false, false, "*!*@web")]
+    [InlineData(null, "third", true, true, "$a:alice")]
+    [InlineData(null, "third", true, false, null)]
+    [InlineData(null, "unsupported", true, true, null)]
+    public void Protection_stops_only_the_person_who_flooded(bool? script, string step, bool shared, bool account, string? mask) => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        if (script is { } other)
+        {
+            await PluginTests.OtherCommand(t, other, step == "kick" ? "kick" : "kickban");
+        }
+
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept("extended-join");
+        await server.Expect("JOIN #a");
+        if (step != "unsupported")
+        {
+            await server.Send(":s 005 me EXTBAN=$,ajrxz :ok");
+        }
+
+        await server.Send(":me!u@h JOIN #a * :Me", ":s 353 me = #a :@me", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/protect on"));
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/set ChannelGuard.words spam"));
+        if (shared)
+        {
+            await server.Send(":bob!other@web JOIN #a * :Bob");
+        }
+
+        var join = $":ann!u@web JOIN #a {(account ? "alice" : "*")} :Ann";
+        await server.Send(join);
+        if (script is null)
+        {
+            await server.Send(":ann!u@web PRIVMSG #a :spam");
+            Assert.StartsWith("NOTICE ann ", await server.Expect("NOTICE"), StringComparison.Ordinal);
+            clock.Advance(Watch.Grace);
+            await server.Send(":ann!u@web PRIVMSG #a :spam");
+            Assert.Equal("KICK #a ann :Words that aren't wanted here", await server.Expect("KICK"));
+            await server.Send(":me!u@h KICK #a ann :Bye", join);
+            clock.Advance(Watch.Grace);
+        }
+        else
+        {
+            Assert.True(await Commands.TypedAsync(t.App, channel, "/set ChannelGuard.first " + step));
+        }
+
+        var since = server.Received.Count;
+        await server.Send(":ann!u@web PRIVMSG #a :spam", ":me!u@h PRIVMSG #a :end");
+        await t.Until(() => channel.Lines.Any(l => l.Text == "end"), "the message after the warning");
+        Assert.Equal("KICK #a ann :Words that aren't wanted here", await server.Expect("KICK #a ann"));
+        var sent = await server.Rest(t, since);
+        Assert.Single(sent, l => l.StartsWith("KICK ", StringComparison.Ordinal));
+        Assert.DoesNotContain(sent, l => l.StartsWith("PRIVMSG ", StringComparison.Ordinal));
+        Assert.Equal(mask is null ? [] : new[] { $"MODE #a +b {mask}" }, sent.Where(l => l.StartsWith("MODE #a +b ", StringComparison.Ordinal)));
+        if (shared && mask is null)
+        {
+            Assert.Contains(channel.Lines, l => l.Text.Contains("share", StringComparison.Ordinal));
+        }
+    });
+
     /// <summary>All of them are here with one address and without an account, as guests of a web page are.</summary>
     [Fact]
     public void A_flood_is_only_blamed_on_who_made_it() => OneThread.Run(async () =>

@@ -430,10 +430,17 @@ public sealed class ChannelGuardPlugin : IPlugin
                 Tell(channel, $"Warned {nick}: {reason}");
                 break;
             case "kick":
-                _ = Commands.DoAsync(_applecat.App, channel, $"/kick {channel.Name} {nick} {reason}");
+                _ = Commands.RunOwnAsync(_applecat.App, channel, "kick", $"{channel.Name} {nick} {reason}");
                 break;
             case "ban":
-                _ = Commands.DoAsync(_applecat.App, channel, $"/kickban {time}{channel.Name} {nick} {reason}");
+                if (!who.IsAlone && (member is null || channel.Network.Rules.BanMask(member.User, BanKind.Account) is null))
+                {
+                    Tell(channel, who.Address is null ? $"No ban for {nick}. The address isn't known" : $"No ban for {nick}. Others share the address and the account can't be banned here");
+                    goto case "kick";
+                }
+
+                var kind = who.IsAlone ? "" : "-account ";
+                _ = Commands.RunOwnAsync(_applecat.App, channel, "kickban", $"{kind}{time}{channel.Name} {nick} {reason}");
                 break;
         }
     }
@@ -715,7 +722,7 @@ public sealed class ChannelGuardPlugin : IPlugin
 
     private void AddCommands()
     {
-        _applecat.AddCommand("protect", "[on, off or settings]", "Protects the open channel from floods, repeats, capitals and unwanted words, or tells whether it does", c =>
+        _applecat.AddCommand("protect", "[on, off or settings]", "Protects the open channel from floods, repeats, capitals and unwanted words, or tells whether it does. At a shared address it bans only the account, or just kicks if it can't", c =>
         {
             if (c.Rest.Equals("settings", StringComparison.OrdinalIgnoreCase))
             {
