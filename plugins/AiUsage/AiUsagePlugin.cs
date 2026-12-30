@@ -208,7 +208,7 @@ public sealed class AiUsagePlugin : IPlugin
             new("context", "Context", "how full its context is in your last conversation, such as 46% of 1M", Words.Context),
             new("contexttokens", "Tokens in the context", "how many tokens your last conversation has in it now", u => Write(u.Context)),
             new("tokens", "Tokens today", "how many tokens it read and wrote today, such as 1.2M", u => Write(TokensOf(u))),
-            new("chattokens", "Tokens of this conversation", "how many of them your last conversation took", u => Write(TokensOf(u.Conversation))),
+            new("chattokens", "Tokens of this conversation", "how many of them your last conversation took", u => Write(TokensOf(_helpers() == "on" ? u.Conversation + u.ConversationHelpers : u.Conversation))),
             new("read", "Tokens read", "how many tokens it read today for the first time", u => Write(TodayOf(u).Count.Read)),
             new("written", "Tokens written", "how many tokens it wrote today", u => Write(TodayOf(u).Count.Written)),
             new("thinking", "Tokens of thinking", "how many of those were thinking", u => Write(TodayOf(u).Count.Thinking)),

@@ -238,6 +238,7 @@ internal sealed class Codex(string folder) : IAgent
         // The limit of a single model isn't the one of the plan.
         var plan = _limits.GetValueOrDefault("codex");
         var isKnown = plan.Limits is not null && plan.At >= usedAt - _old;
+        var assisting = all.Where(c => c.IsHelper == true && last.c is not null && parents[c].Contains(last.c)).Select(c => c.Id).ToHashSet();
         Share Of(bool isHelper) => shares.Where(s => helpers.Contains(s.Thread) == isHelper).Aggregate(default(Share), (sum, s) => sum + s.Share);
         return new Usage(Name, last.Model ?? "", Of(isHelper: false), Of(isHelper: true), isKnown ? plan.Limits!.FindAll(l => l.Resets > now) : [], usedAt)
         {
@@ -247,6 +248,7 @@ internal sealed class Codex(string folder) : IAgent
             Window = last.c?.Window ?? 0,
             Conversations = shares.Where(s => s.Share.Answers > 0 && !helpers.Contains(s.Thread)).Select(s => s.Thread).Distinct().Count(),
             Conversation = shares.Where(s => s.Thread == last.c?.Id).Aggregate(default(Count), (sum, s) => sum + s.Share.Count),
+            ConversationHelpers = shares.Where(s => assisting.Contains(s.Thread)).Aggregate(default(Count), (sum, s) => sum + s.Share.Count),
             Models = [.. worked.Where(a => a.Model.Length > 0).GroupBy(a => a.Model).OrderByDescending(g => g.Count()).Select(g => g.Key)],
             Worked = Words.Worked(worked.Select(a => a.At)),
             Tools = done.Count(d => !d.IsSearch),
@@ -337,6 +339,11 @@ internal sealed class Codex(string folder) : IAgent
                     {
                         conversation.IsHelper = its.In("source").In("subagent") is not null;
                         conversation.Id = id.Length > 0 ? id : file;
+                        if (its.In("source").In("subagent").In("thread_spawn").In("parent_thread_id").Text() is { Length: > 0 } parent)
+                        {
+                            conversation.Before.Add(parent);
+                        }
+
                         id = its.In("forked_from_id").Text();
                     }
 

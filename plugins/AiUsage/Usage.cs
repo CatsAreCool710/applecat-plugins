@@ -79,8 +79,11 @@ public sealed record Usage(string Agent, string Model, Share Own, Share Helpers,
     /// <summary>In how many conversations it was used today.</summary>
     public int Conversations { get; init; }
 
-    /// <summary>What the last conversation took today, with its helpers.</summary>
+    /// <summary>What the last conversation took today without its helpers.</summary>
     public Count Conversation { get; init; }
+
+    /// <summary>What its helpers took in that conversation today.</summary>
+    public Count ConversationHelpers { get; init; }
 
     /// <summary>Every model that answered today, the one with the most answers first.</summary>
     public IReadOnlyList<string> Models { get; init; } = [];

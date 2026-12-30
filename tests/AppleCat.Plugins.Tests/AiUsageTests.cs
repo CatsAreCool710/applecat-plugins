@@ -554,6 +554,52 @@ public sealed class AiUsageTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("claude")]
+    [InlineData("codex")]
+    public void The_conversation_counts_helpers_only_when_the_day_does(string agent) => OneThread.Run(async () =>
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string[] folders = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AIUSAGE_HOME"];
+        var before = folders.Select(Environment.GetEnvironmentVariable).ToList();
+        var running = AiUsagePlugin.IsRunning;
+        try
+        {
+            foreach (var folder in folders)
+            {
+                Environment.SetEnvironmentVariable(folder, _folder);
+            }
+
+            AiUsagePlugin.IsRunning = _ => true;
+            Write("sessions/a.jsonl", Begin("one") + Record(_now, "a", 100, "one"));
+            Write("sessions/b.jsonl", Begin("two", Helper) + Begin("one") + Record(_now, "b", 25, "two"));
+            Write("sessions/c.jsonl", Begin("three", Helper) + Begin("two") + Record(_now, "c", 5, "three"));
+            string From(string line, bool helper) => line.Replace("\"message\":", $"\"sessionId\":\"s1\",\"isSidechain\":{(helper ? "true" : "false")},\"message\":", StringComparison.Ordinal);
+            Write("projects/a/one.jsonl", From(Claude(_now, "a", 10, input: 90), false) + From(Claude(_now, "b", 10, input: 20), true));
+            await using var t = new TestApp(folder: Path.Combine(_folder, "data"), clock: new FakeTimeProvider(_now));
+            Apart.Start(t, new AiUsagePlugin());
+            Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+            foreach (var (choice, amount) in new[] { ("on", 130), ("off", 100) })
+            {
+                Assert.True(await Type("/set standin.count_helpers " + choice));
+                Assert.True(await Type($"/aiusage {agent} tokens chattokens -me"));
+                Assert.EndsWith($"Tokens today: {amount}, Tokens of this conversation: {amount}", t.App.Announcer.Last, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            AiUsagePlugin.IsRunning = running;
+            for (var i = 0; i < folders.Length; i++)
+            {
+                Environment.SetEnvironmentVariable(folders[i], before[i]);
+            }
+        }
+    });
+
     [Fact]
     public void Tools_searches_and_the_time_worked_are_counted_once()
     {
