@@ -33,6 +33,26 @@ public sealed class PluginTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
+    /// <summary>An alias or script took the name before the plugin was loaded.</summary>
+    internal static async Task OtherCommand(TestApp t, bool script, string name)
+    {
+        if (script)
+        {
+            var source = $"applecat.command('{name}', () => 'Other command');";
+            Assert.Null(t.App.Extensions.Save("other", source) ?? t.App.Extensions.Load("other", isPlugin: false));
+        }
+        else
+        {
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, $"/alias {name} /say Other command"));
+        }
+    }
+
+    internal static void Choose(TestApp t, Conversation where, string name)
+    {
+        var target = new ActionTarget(where);
+        t.App.Extensions.ActionsFor(ActionPlace.Extras, target).Single(a => a.Name == name).RunOn!(target);
+    }
+
     /// <summary>Packs a plugin, installs it and loads it. Those that are given out can be tried by naming their folder.</summary>
     private Extension Install(TestApp t, Type plugin) => Install(t, plugin, _folder);
 

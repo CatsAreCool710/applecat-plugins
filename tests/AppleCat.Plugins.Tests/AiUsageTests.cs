@@ -553,6 +553,52 @@ public sealed class AiUsageTests : IDisposable
         new[] { 0.5, 1, 59.9, 60, 1439, 7300 }.Select(m => Words.Of(TimeSpan.FromMinutes(m))));
 
     /// <summary>All of it against a server that is part of the test.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_usage_menu_uses_its_own_command(bool script) => OneThread.Run(async () =>
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var home = Environment.GetEnvironmentVariable("CODEX_HOME");
+        var running = AiUsagePlugin.IsRunning;
+        Environment.SetEnvironmentVariable("CODEX_HOME", Path.Combine(_folder, "codex"));
+        AiUsagePlugin.IsRunning = p => p == "codex";
+        try
+        {
+            var clock = new FakeTimeProvider(_now);
+            Write("codex/sessions/one.jsonl", Model("gpt-6-luna") + Codex(_now, 2500, 2500));
+            using var server = new ScriptedServer();
+            await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(_folder, "data"), clock: clock) { Server = server };
+            await PluginTests.OtherCommand(t, script, "aiusage");
+            Apart.Start(t, new AiUsagePlugin());
+            var connecting = t.Network.ConnectAsync();
+            await server.Accept();
+            await server.Expect("JOIN");
+            await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me", ":s 366 me #a :End");
+            await connecting;
+            await t.Until(() => t.Network.Find("#a") is { IsIn: true }, "the channel");
+            var a = t.Conversation("#a");
+            t.App.Current = a;
+            var since = server.Received.Count;
+            var before = t.Listener.Said.Count;
+            PluginTests.Choose(t, a, "hear_aiusage");
+            await t.Until(() => t.Listener.Said.Count > before || a.Lines.Any(l => l.Text.Contains("Other command", StringComparison.Ordinal)), "the private answer");
+            Assert.Contains("using Codex", t.App.Announcer.Last, StringComparison.Ordinal);
+            Assert.DoesNotContain(await server.Rest(t, since), l => l.StartsWith("PRIVMSG ", StringComparison.Ordinal));
+            PluginTests.Choose(t, a, "tell_aiusage");
+            Assert.Contains("using Codex", await server.Expect("PRIVMSG #a"), StringComparison.Ordinal);
+        }
+        finally
+        {
+            AiUsagePlugin.IsRunning = running;
+            Environment.SetEnvironmentVariable("CODEX_HOME", home);
+        }
+    });
+
     [Fact]
     public void It_is_told_when_asked_and_announced_only_where_wanted_and_while_working() => OneThread.Run(async () =>
     {

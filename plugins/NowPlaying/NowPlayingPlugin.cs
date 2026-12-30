@@ -162,10 +162,10 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
                 (_, words) => words.Count == 1 ? ["all", "auto", "list", "settings", "-me"] : words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? ["on", "off", "list"] : null);
         }
 
-        void Offer(string name, string title, string command) => applecat.AddAction(
-            new ExtensionAction(name, title, t => _ = Commands.DoAsync(applecat.App, t.Conversation!, command)) { Place = ActionPlace.Extras, Group = "Media", IsFor = t => t.Conversation is not null });
-        Offer("hear_playing", "Hear what is playing", "/np -me");
-        Offer("tell_playing", "Tell what is playing", "/np");
+        void Offer(string name, string title, string rest) => applecat.AddAction(
+            new ExtensionAction(name, title, t => _ = RunAsync(new CommandCall(applecat.App, t.Conversation!, rest), applecat, Format)) { Place = ActionPlace.Extras, Group = "Media", IsFor = t => t.Conversation is not null });
+        Offer("hear_playing", "Hear what is playing", "-me");
+        Offer("tell_playing", "Tell what is playing", "");
         // Keys, aliases and messages with some of them don't keep everything else waiting.
         applecat.OnVariablesWanted(async names =>
         {

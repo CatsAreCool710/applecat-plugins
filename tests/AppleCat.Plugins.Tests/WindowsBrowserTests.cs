@@ -194,6 +194,32 @@ public sealed class WindowsBrowserTests : IDisposable
         Assert.False(await Commands.TypedAsync(t.App, here, "/www link -me"));
     });
 
+    [Theory]
+    [InlineData(false, "www", "tell_page", "Cats")]
+    [InlineData(true, "www", "tell_page", "Cats")]
+    [InlineData(false, "browsers", "tell_browsers", "Firefox")]
+    [InlineData(true, "browsers", "tell_browsers", "Firefox")]
+    [InlineData(false, "pages", "tell_pages", "Cats")]
+    [InlineData(true, "pages", "tell_pages", "Cats")]
+    public void The_browser_menu_uses_its_own_command(bool script, string command, string action, string answer) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(_folder, "data")) { Server = server };
+        await PluginTests.OtherCommand(t, script, command);
+        WithPages(t, Tab("Cats"));
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsIn: true }, "the channel");
+        var a = t.Conversation("#a");
+        t.App.Current = a;
+        PluginTests.Choose(t, a, action);
+        Assert.DoesNotContain("Other command", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Contains(answer, await server.Expect("PRIVMSG #a"), StringComparison.Ordinal);
+    });
+
     [Fact]
     public void Tells_the_page_and_lists_the_tabs() => OneThread.Run(async () =>
     {

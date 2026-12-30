@@ -192,9 +192,9 @@ public sealed class BrowserExtrasPlugin : IPlugin
         applecat.AddCommand("browsers", "[-me]", "Tells this channel or chat which browsers are open, with how many tabs. With -me, only you get it", BrowsersAsync, static (_, words) => words.Count == 1 ? ["-me"] : null);
         applecat.AddCommand("pages", "[WORDS] or all [-me]", "Lists the tabs that are open in your browsers, or only those with some words in their title, to tell others about one or copy its link. Only you see the list. all tells this channel or chat what is open, and with -me only you", List,
             static (_, words) => words.Count == 1 ? ["all"] : words[1].Equals("all", StringComparison.OrdinalIgnoreCase) ? ["-me"] : null);
-        applecat.AddAction(new ExtensionAction("tell_page", "Tell the open page", t => _ = Commands.DoAsync(applecat.App, t.Conversation!, "/www")) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
-        applecat.AddAction(new ExtensionAction("tell_browsers", "Tell the open browsers", t => _ = Commands.DoAsync(applecat.App, t.Conversation!, "/browsers")) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
-        applecat.AddAction(new ExtensionAction("tell_pages", "Tell all open pages", t => _ = Commands.DoAsync(applecat.App, t.Conversation!, "/pages all")) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
+        applecat.AddAction(new ExtensionAction("tell_page", "Tell the open page", t => _ = WwwAsync(new CommandCall(applecat.App, t.Conversation!, ""))) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
+        applecat.AddAction(new ExtensionAction("tell_browsers", "Tell the open browsers", t => _ = BrowsersAsync(new CommandCall(applecat.App, t.Conversation!, ""))) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
+        applecat.AddAction(new ExtensionAction("tell_pages", "Tell all open pages", t => _ = List(new CommandCall(applecat.App, t.Conversation!, "all"))) { Place = ActionPlace.Extras, Group = "Browser", IsFor = t => t.Conversation?.IsTalk == true });
         applecat.AddAction(new ExtensionAction("open_pages", "Open pages\u2026", t => _ = ShowAsync(t.Conversation, "")) { Place = ActionPlace.Extras, Group = "Browser" });
     }
 

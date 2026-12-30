@@ -162,10 +162,10 @@ public sealed class AiUsagePlugin : IPlugin
             c => RunAsync(c, applecat, format),
             (_, words) => words.Count > 1 && words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? words.Count == 2 ? ["on", "off", "list"] : null
                 : [.. words.Count == 1 ? [.. _agents.Select(a => a.Id), "list", "auto", "settings"] : Array.Empty<string>(), "parts", .. _parts.Select(p => p.Name), "-me"]);
-        void Offer(string name, string title, string command, Func<ActionTarget, bool> isFor) => applecat.AddAction(
-            new ExtensionAction(name, title, t => _ = Commands.DoAsync(applecat.App, t.Conversation!, command)) { Place = ActionPlace.Extras, Group = "AI usage", IsFor = isFor });
-        Offer("hear_aiusage", "Hear your AI usage", "/aiusage -me", static t => t.Conversation is not null);
-        Offer("tell_aiusage", "Tell your AI usage", "/aiusage", static t => t.Conversation?.IsTalk == true);
+        void Offer(string name, string title, string rest, Func<ActionTarget, bool> isFor) => applecat.AddAction(
+            new ExtensionAction(name, title, t => _ = RunAsync(new CommandCall(applecat.App, t.Conversation!, rest), applecat, format)) { Place = ActionPlace.Extras, Group = "AI usage", IsFor = isFor });
+        Offer("hear_aiusage", "Hear your AI usage", "-me", static t => t.Conversation is not null);
+        Offer("tell_aiusage", "Tell your AI usage", "", static t => t.Conversation?.IsTalk == true);
         applecat.AddTimer(_step, () => _ = WatchAsync(applecat, format), isRepeated: true);
 
         // The first time takes longest, so it is done before anyone asks.

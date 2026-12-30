@@ -47,6 +47,28 @@ public sealed class NowPlayingTests : IDisposable
         await t.Until(() => channels.All(c => t.Network.Find(c) is { IsIn: true }), "the channels");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_menu_asks_the_player_even_with_another_command(bool script) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(_folder, "data")) { Server = server };
+        await PluginTests.OtherCommand(t, script, "np");
+        Apart.Start(t, Plugin());
+        await JoinAsync(t, server, "#a");
+        var a = t.Conversation("#a");
+        t.App.Current = a;
+        var since = server.Received.Count;
+        var before = t.Listener.Said.Count;
+        PluginTests.Choose(t, a, "hear_playing");
+        await t.Until(() => t.Listener.Said.Count > before || a.Lines.Any(l => l.Text.Contains("Other command", StringComparison.Ordinal)), "the private answer");
+        Assert.EndsWith("me is listening to Ann - Song on YouTube", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.DoesNotContain(await server.Rest(t, since), l => l.StartsWith("PRIVMSG ", StringComparison.Ordinal));
+        PluginTests.Choose(t, a, "tell_playing");
+        Assert.Contains("listening to Ann - Song", await server.Expect("PRIVMSG #a"), StringComparison.Ordinal);
+    });
+
     [Fact]
     public void It_answers_whatever_plays() => OneThread.Run(async () =>
     {
