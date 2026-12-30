@@ -24,5 +24,18 @@ internal static class Day
     public static readonly TimeSpan Longest = TimeSpan.FromDays(7);
 
     /// <summary>When today began where the user is.</summary>
-    public static DateTimeOffset Start(DateTimeOffset now) => new(now.ToLocalTime().Date);
+    public static DateTimeOffset Start(DateTimeOffset now) => Start(now, TimeZoneInfo.Local);
+
+    internal static DateTimeOffset Start(DateTimeOffset now, TimeZoneInfo zone)
+    {
+        var local = TimeZoneInfo.ConvertTime(now, zone).Date;
+        // A clock change can skip midnight or give the day two of them.
+        while (zone.IsInvalidTime(local))
+        {
+            local = local.AddMinutes(1);
+        }
+
+        var offset = zone.IsAmbiguousTime(local) ? zone.GetAmbiguousTimeOffsets(local).Max() : zone.GetUtcOffset(local);
+        return new DateTimeOffset(local, offset);
+    }
 }

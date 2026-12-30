@@ -184,7 +184,7 @@ internal static class Words
     public static string Of(TimeSpan time)
     {
         return time.TotalMinutes < 1 ? "a moment" : time.TotalHours < 1 ? Count((int)time.TotalMinutes, "minute")
-            : time.TotalDays < 1 ? Count((int)time.TotalHours, "hour") : Count((int)time.TotalDays, "day");
+            : time.TotalHours < 48 ? Count((int)time.TotalHours, "hour") : Count((int)time.TotalDays, "day");
     }
 
     /// <summary>claude-opus-5-6 as Opus 5.6. The names of others are left as they are.</summary>

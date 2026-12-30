@@ -96,6 +96,22 @@ public sealed class AiUsageTests : IDisposable
     }
 
     [Fact]
+    public void A_day_begins_at_the_first_local_time_it_has()
+    {
+        var add = TimeZoneInfo.TransitionTime.CreateFixedDateRule(DateTime.MinValue, 3, 1);
+        var take = TimeZoneInfo.TransitionTime.CreateFixedDateRule(DateTime.MinValue.AddHours(1), 10, 1);
+        var change = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(new DateTime(2025, 1, 1), new DateTime(2027, 12, 31), TimeSpan.FromHours(1), add, take);
+        var zone = TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromHours(2), "test", "early", "late", [change]);
+        var skipped = new DateTimeOffset(2026, 3, 1, 1, 0, 0, TimeSpan.FromHours(3));
+        var twice = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.FromHours(3));
+        Assert.True(skipped.EqualsExact(Day.Start(skipped.AddHours(5), zone)));
+        Assert.True(twice.EqualsExact(Day.Start(twice.AddHours(5), zone)));
+    }
+
+    [Fact]
+    public void A_wait_of_nearly_two_days_is_given_in_hours() => Assert.Equal("47 hours", Words.Of(TimeSpan.FromHours(47)));
+
+    [Fact]
     public void Each_answer_of_Claude_Code_counts_once_and_only_today()
     {
         var claude = new ClaudeCode(_folder, Plan());
