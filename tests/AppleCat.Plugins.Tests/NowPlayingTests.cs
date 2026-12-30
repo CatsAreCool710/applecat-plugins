@@ -107,6 +107,23 @@ public sealed class NowPlayingTests : IDisposable
         Assert.Equal(1, calls);
     });
 
+    [Theory]
+    [InlineData("Firefox is playing media")]
+    [InlineData("Wiedergabe von Medien in Firefox")]
+    public void A_browser_notice_is_not_a_track(string title) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        _open[0] = new(title, "Firefox");
+        Apart.Start(t, Plugin());
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/np -me"));
+        Assert.Equal("Firefox doesn't tell what is playing", t.App.Announcer.Last);
+        Assert.Empty(Variables.Fill("$np.track", t.Network));
+        Assert.Null(NowPlayingPlugin.Choose(_open, "", takesPaused: false));
+        _open[0] = _open[0] with { Artist = "Ann" };
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/np -me"));
+        Assert.Contains("Ann - " + title, t.App.Announcer.Last, StringComparison.Ordinal);
+    });
+
     [Fact]
     public void It_answers_whatever_plays() => OneThread.Run(async () =>
     {

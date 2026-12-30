@@ -347,7 +347,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
                 foreach (var one in all)
                 {
                     var note = ignored.Contains(one.Player, StringComparer.OrdinalIgnoreCase) ? " (ignored)" : "";
-                    c.Show($"{one.Player}{note}, {(one.IsPlaying ? "playing" : "paused")}: {one.Track}");
+                    c.Show($"{one.Player}{note}, {(one.IsPlaying ? "playing" : "paused")}: {(IsBrowserNotice(one) ? "unknown track" : one.Track)}");
                 }
 
                 return Answer(c, all.Count switch { 0 => await NothingAsync("No player is open"), 1 => "1 player listed", var count => $"{count} players listed" }, all.Count > 0);
@@ -369,7 +369,9 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     /// <summary>Why there is nothing to tell.</summary>
     private async Task<string> NothingAsync(string text = "Nothing is playing") =>
         _problem is { } problem ? $"The players can't be asked now: {problem.Message}"
-        : _isLate ? "The player didn't answer in time. Try again" : await Task.Run(WhyNot) is { Length: > 0 } why ? why : text;
+        : _isLate ? "The player didn't answer in time. Try again" : await Task.Run(WhyNot) is { Length: > 0 } why ? why
+        : _last.Any(p => IsBrowserNotice(p) && p.IsPlaying && !Names(_ignored()).Contains(p.Player, StringComparer.OrdinalIgnoreCase))
+            ? "Firefox doesn't tell what is playing" : text;
 
     /// <summary>Asks for the site and the address that a text has on another thread. A browser is only asked when it has one, because that makes the browser work for screen readers.</summary>
     private async Task<Telling> LookUpAsync(Playing playing, string text)
@@ -601,11 +603,16 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         var names = Names(ignored);
         var first = Names(preferred);
         var titles = Lines(ignoredTitles);
-        var known = all.Where(p => p.Title.Length > 0 && !names.Contains(p.Player, StringComparer.OrdinalIgnoreCase)
+        var known = all.Where(p => p.Title.Length > 0 && !IsBrowserNotice(p) && !names.Contains(p.Player, StringComparer.OrdinalIgnoreCase)
             && !titles.Exists(t => FileSystemName.MatchesSimpleExpression(t, p.Title) || FileSystemName.MatchesSimpleExpression(t, p.Track)))
             .OrderBy(p => Array.FindIndex(first, n => n.Equals(p.Player, StringComparison.OrdinalIgnoreCase)) is >= 0 and var place ? place : first.Length).ToList();
         return known.Find(p => p.IsPlaying) ?? (takesPaused ? known.FirstOrDefault() : null);
     }
+
+    // The words of this notice depend on the language of the browser.
+    private static bool IsBrowserNotice(Playing p) => p.Player.Equals("Firefox", StringComparison.OrdinalIgnoreCase)
+        && p.Artist.Length == 0 && p.Album.Length == 0
+        && (p.Title.StartsWith(p.Player, StringComparison.OrdinalIgnoreCase) || p.Title.EndsWith(p.Player, StringComparison.OrdinalIgnoreCase));
 
     internal static string Length(TimeSpan time) => time <= TimeSpan.Zero ? "" : Phrases.Duration(time, DurationStyle.Clock);
 
