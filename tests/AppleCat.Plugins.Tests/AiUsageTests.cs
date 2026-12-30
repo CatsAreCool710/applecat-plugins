@@ -435,6 +435,25 @@ public sealed class AiUsageTests : IDisposable
     }
 
     [Fact]
+    public void A_search_is_counted_by_its_tool_use_or_its_place()
+    {
+        const string Search = """{"type":"tool_use","id":"s1","name":"WebSearch"}""";
+        var answer = Claude(_now, "one", 5).Replace("\"usage\":", $"\"content\":[{Search}],\"usage\":", StringComparison.Ordinal);
+        Write("projects/a/one.jsonl", answer + answer);
+        var claude = new ClaudeCode(_folder, Plan());
+        string Call(string kind) => $$$"""{"type":"response_item","timestamp":"{{{Text(_now)}}}","payload":{"type":"{{{kind}}}"}}""" + "\n";
+        Write("sessions/one.jsonl", Begin("one") + Codex(_now, 100, 100)
+            + Call("web_search_call") + Call("web_search_call") + Call("tool_search_call") + Call("image_generation_call"));
+        var codex = new Codex(_folder);
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Equal(1, claude.Read(_now)!.Searches);
+            var usage = codex.Read(_now)!;
+            Assert.Equal((2, 2), (usage.Tools, usage.Searches));
+        }
+    }
+
+    [Fact]
     public void Tools_searches_and_the_time_worked_are_counted_once()
     {
         string Answer(int minute, string id, string content) => $$$$$$"""{"type":"assistant","version":"3.1","sessionId":"s1","timestamp":"{{{{{{Text(_now.AddMinutes(minute))}}}}}}","message":{"id":"{{{{{{id}}}}}}","model":"claude-opus-5-6","content":[{{{{{{content}}}}}}],"usage":{"input_tokens":1,"output_tokens":1,"server_tool_use":{"web_search_requests":1}}}}""" + "\n";

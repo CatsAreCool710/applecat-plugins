@@ -76,6 +76,8 @@ internal sealed class Codex(string folder) : IAgent
         /// <summary>What it did besides, by its id: each tool that it used, and each search.</summary>
         public List<(string Id, DateTimeOffset At, bool IsSearch)> Done { get; } = [];
 
+        public long Calls { get; set; }
+
         /// <summary>Each time that it was made shorter. A copy of it has the same time.</summary>
         public List<DateTimeOffset> Shortened { get; } = [];
 
@@ -301,11 +303,10 @@ internal sealed class Codex(string folder) : IAgent
                 case "event_msg" when its.In("type").Text() == "token_count" && time is { } at:
                     See(conversation, its, at, today);
                     break;
-                case "response_item" when time is { } at && at >= today && its.In("type").Text() is ("function_call" or "custom_tool_call" or "local_shell_call" or "web_search_call") and var kind:
-                    if ((its.In("call_id").Text() is { Length: > 0 } call ? call : its.In("id").Text()) is { Length: > 0 } one)
-                    {
-                        conversation.Done.Add((one, at, kind == "web_search_call"));
-                    }
+                case "response_item" when time is { } at && at >= today && its.In("type").Text() is ("function_call" or "custom_tool_call" or "local_shell_call" or "web_search_call" or "tool_search_call" or "image_generation_call") and var kind:
+                    var one = its.In("call_id").Text() is { Length: > 0 } call ? call : its.In("id").Text();
+                    conversation.Calls++;
+                    conversation.Done.Add((one.Length > 0 ? one : $"{file}:{at.UtcTicks}:{conversation.Calls}", at, kind == "web_search_call"));
 
                     break;
                 case "compacted" when time is { } at && at >= today:

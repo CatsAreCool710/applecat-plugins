@@ -28,7 +28,7 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
     private readonly Dictionary<string, Answer> _answers = [];
 
     /// <summary>What it did today besides, by its id: each tool that it used, and each time that a conversation was made shorter.</summary>
-    private readonly Dictionary<string, (DateTimeOffset Time, bool IsTool)> _done = [];
+    private readonly Dictionary<string, (DateTimeOffset Time, bool IsTool, string? SearchOf)> _done = [];
     private IReadOnlyDictionary<string, ClaudePrice> _prices = new Dictionary<string, ClaudePrice>();
     private DateTimeOffset _usedAt;
     private string _version = "";
@@ -87,7 +87,7 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
             Models = [.. all.GroupBy(a => Words.Model(a.Model)).OrderByDescending(g => g.Count()).Select(g => g.Key)],
             Worked = Words.Worked(all.Select(a => a.Time)),
             Tools = done.Count(d => d.IsTool),
-            Searches = all.Sum(a => a.Searches),
+            Searches = all.Sum(a => a.Searches) + done.Count(d => d.SearchOf is { } id && _answers.GetValueOrDefault(id)?.Searches is not > 0),
             Shortened = done.Count(d => !d.IsTool),
             Version = _version,
         };
@@ -128,7 +128,7 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
 
                 if (time >= today && all.In("uuid").Text() is { Length: > 0 } own)
                 {
-                    _done[own] = (time, false);
+                    _done[own] = (time, false, null);
                 }
 
                 return;
@@ -156,7 +156,7 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
                 // Only which kind each part is.
                 foreach (var part in parts.EnumerateArray().Select(p => (JsonElement?)p).Where(p => p.In("type").Text() == "tool_use" && p.In("id").Text().Length > 0))
                 {
-                    _done[part.In("id").Text()] = (time, true);
+                    _done[part.In("id").Text()] = (time, true, part.In("name").Text() == "WebSearch" ? message.In("id").Text() : null);
                 }
             }
 
