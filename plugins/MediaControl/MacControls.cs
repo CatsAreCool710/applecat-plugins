@@ -61,6 +61,8 @@ internal sealed class MacControls : IDisposable
 
         private string Name => player.Program.Name;
 
+        public object Id => player.Program.Id;
+
         public Playing Now => player.Its;
 
         public bool IsMuted => player.IsMuted;

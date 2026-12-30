@@ -56,6 +56,9 @@ internal sealed record Order(Deed Deed)
 /// <summary>A player that is open, as it was when it was asked. Its volume is its own, not that of the computer.</summary>
 internal interface IPlayer
 {
+    /// <summary>Stays the same while this player is open, even if another has its name.</summary>
+    object Id { get; }
+
     Playing Now { get; }
 
     bool IsMuted { get; }
