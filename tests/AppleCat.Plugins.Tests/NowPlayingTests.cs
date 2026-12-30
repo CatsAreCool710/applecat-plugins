@@ -22,7 +22,12 @@ using NowPlaying;
 
 namespace AppleCat.Plugins.Tests;
 
+// The players have a real deadline, even while other tests are keeping the worker threads busy.
+[CollectionDefinition(DisableParallelization = true)]
+public sealed class PlayersAlone;
+
 /// <summary>With pretend players only. What is really open on this computer is neither asked nor told.</summary>
+[Collection<PlayersAlone>]
 public sealed class NowPlayingTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("applecat-test-").FullName;
@@ -75,6 +80,35 @@ public sealed class NowPlayingTests : IDisposable
         Assert.DoesNotContain(await server.Rest(t, since), l => l.StartsWith("PRIVMSG ", StringComparison.Ordinal));
         PluginTests.Choose(t, a, "tell_playing");
         Assert.Contains("listening to Ann - Song", await server.Expect("PRIVMSG #a"), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_late_player_can_answer_the_next_time_the_status_is_asked_for() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var first = new TaskCompletionSource<IReadOnlyList<Playing>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var plugin = new NowPlayingPlugin
+        {
+            AskPlayers = () =>
+            {
+                entered.TrySetResult();
+                return first.Task;
+            },
+        };
+        var it = Apart.Start(t, plugin);
+        var reading = plugin.StatusAsync(it, () => "Song");
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            Assert.Null(await reading.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            first.TrySetResult([.. _open]);
+        }
+
+        Assert.Equal("Song", await plugin.StatusAsync(it, () => "Song"));
     });
 
     [Theory]
