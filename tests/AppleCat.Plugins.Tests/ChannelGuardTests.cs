@@ -856,8 +856,7 @@ public sealed class ChannelGuardTests
         t.App.Extensions.Unload(it);
         await server.Send(":s 311 me ann u h * :Ann", ":s 330 me ann ann :is logged in as", ":s 318 me ann :End", ":ann!u@h PRIVMSG #a :hi");
         await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text == "hi"), "what came after it");
-        await Task.Delay(100, TestContext.Current.CancellationToken);
-        Assert.DoesNotContain(server.Received, l => l.StartsWith("MODE #a +", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), l => l.StartsWith("MODE #a +", StringComparison.Ordinal));
     });
 
     /// <summary>An old version took a key too, and it was in every copy of the settings from then on.</summary>

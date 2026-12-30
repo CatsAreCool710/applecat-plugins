@@ -244,7 +244,7 @@ public sealed class FileServersTests : IDisposable
         }
 
         await Pass(6);
-        Assert.DoesNotContain(server.Received, l => l.EndsWith("xdcc send #2", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), l => l.EndsWith("xdcc send #2", StringComparison.Ordinal));
         t.App.Files.Decline(t.App.Files.All[0]);
         await Pass(6);
         Assert.Equal("PRIVMSG Bot :xdcc send #2", await server.Expect("PRIVMSG Bot"));

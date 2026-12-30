@@ -326,14 +326,14 @@ public sealed class NowPlayingTests : IDisposable
             Assert.True(await Type(text), text);
         }
 
-        Assert.DoesNotContain(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), l => l.Contains("PRIVMSG", StringComparison.Ordinal));
         Assert.True(await Type("/np all"));
         Assert.EndsWith("Told in 1 place. It couldn't be told in Net/#b", t.App.Announcer.Last, StringComparison.Ordinal);
         refused.Add(a);
         Assert.False(await Type("/np all"));
         Assert.EndsWith("It couldn't be told in Net/#a, Net/#b", t.App.Announcer.Last, StringComparison.Ordinal);
         await server.Expect("PRIVMSG #a");
-        Assert.Single(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+        Assert.Single(await server.Rest(t), l => l.Contains("PRIVMSG", StringComparison.Ordinal));
     });
 
     /// <summary>The name of a file can say something that was never meant for others.</summary>
@@ -357,7 +357,7 @@ public sealed class NowPlayingTests : IDisposable
         var before = server.Received.Count(l => l.Contains("PRIVMSG", StringComparison.Ordinal));
         Assert.True(await Type("/np -me"));
         Assert.EndsWith("my holiday with eve on YouTube", t.App.Announcer.Last, StringComparison.Ordinal);
-        Assert.Equal(before, server.Received.Count(l => l.Contains("PRIVMSG", StringComparison.Ordinal)));
+        Assert.Equal(before, (await server.Rest(t)).Count(l => l.Contains("PRIVMSG", StringComparison.Ordinal)));
 
         // Another that plays too is told by itself instead.
         _open.Add(new("Song", "Spotify"));

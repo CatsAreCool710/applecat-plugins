@@ -659,7 +659,7 @@ public sealed class PluginTests : IDisposable
         Assert.True(await Type(t, "/netstats applecat -me"));
         Assert.Matches(@"IRC traffic since AppleCat was opened .+ ago: \d+ \w+ received, \d+ \w+ sent, \d+ lines received, \d+ lines sent\. In all: \d+ \w+ received, \d+ \w+ sent, \d+ lines received, \d+ lines sent$", t.Listener.Said[^1]);
         Assert.Contains(t.Network.Server.Lines, l => l.Text.StartsWith(t.Network.Title + ": ", StringComparison.Ordinal) && l.Text.EndsWith("sent", StringComparison.Ordinal));
-        Assert.DoesNotContain(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), l => l.Contains("PRIVMSG", StringComparison.Ordinal));
     });
 
     /// <summary>These commands take commas too, so nothing may go out where -me is beside one.</summary>
@@ -689,7 +689,7 @@ public sealed class PluginTests : IDisposable
         // This one is for everyone, and the only one that is.
         Assert.True(await Commands.TypedAsync(t.App, channel, "/sysinfo cores"));
         Assert.EndsWith($":Threads: {Environment.ProcessorCount}", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
-        Assert.Single(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+        Assert.Single(await server.Rest(t), l => l.Contains("PRIVMSG", StringComparison.Ordinal));
     });
 
     [Fact]
