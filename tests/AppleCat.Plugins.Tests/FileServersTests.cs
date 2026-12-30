@@ -399,6 +399,43 @@ public sealed class FileServersTests : IDisposable
             (await server.Rest(t, since)).Where(l => l.StartsWith("PRIVMSG ", StringComparison.Ordinal)));
     });
 
+    [Theory]
+    [InlineData(1999)]
+    [InlineData(2000)]
+    [InlineData(2001)]
+    public void The_list_says_how_many_files_are_missing_and_search_looks_through_all(int count) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock, folder: Path.Combine(_folder, "data"));
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        var client = new Shown();
+        t.App.Client = client;
+        for (var i = 1; i <= count; i++)
+        {
+            var name = i == count ? "zebra" : "cat";
+            t.Network.Handle(Said("Bot", $"#{i}  2x [6B] {name}.txt"));
+        }
+
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/packs txt"));
+        var list = client.List!;
+        Assert.Equal(Math.Min(count, 2000), list.Rows.Count(r => r.Tag is not null && r.Key.StartsWith("Bot#", StringComparison.Ordinal)));
+        if (count == 2001)
+        {
+            var last = list.Rows[^1];
+            Assert.Equal("The first 2000 of 2001. /packs WORDS looks through all", last.Text);
+            Assert.False(ListContent.CanUse(list.Buttons[0], last));
+            Assert.False(ListContent.CanUse(list.Buttons[1], last));
+        }
+        else
+        {
+            Assert.Equal(count, list.Rows.Count);
+            Assert.EndsWith($"{count} files", t.App.Announcer.Last, StringComparison.Ordinal);
+        }
+
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/packs zebra"));
+        Assert.StartsWith("zebra.txt", Assert.Single(list.Rows).Text, StringComparison.Ordinal);
+    });
+
     private static MessageEvent Said(string nick, string text) => new() { Sender = new IrcSource(nick, "u", "h"), Conversation = "#a", Text = text, Kind = MessageKind.Message };
 
     [Fact]

@@ -28,8 +28,8 @@ internal static class HelpText
         See: upload, file
 
         ## /packs
-        - `/packs`: lists every file that was offered
-        - `/packs cat song`: lists those with both words in their name
+        - `/packs`: lists up to 2000 offers. Find looks through those shown
+        - `/packs cat song`: looks for both words in all offers
         - `/packs get Bot 3, 5-8`: asks for packs by their number
         - `/packs list Bot`: asks Bot for the list of all its files
         - `/packs read {windows:C:\Users\ann\list.txt}{linux:/home/ann/list.txt}{mac:/Users/ann/list.txt} from Bot`: adds a list that you have

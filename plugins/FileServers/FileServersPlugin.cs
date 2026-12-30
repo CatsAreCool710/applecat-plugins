@@ -57,8 +57,8 @@ public sealed class FileServersPlugin : IPlugin
             TakesSeveral = true,
             Buttons =
             [
-                new("_Get", rows => Want(_network!, rows.Select(r => (FileOffer)r.Tag!))),
-                new("Get this bot's _list", rows => AskList(_network!, ((FileOffer)rows[0].Tag!).Bot)),
+                new("_Get", rows => Want(_network!, rows.Select(r => (FileOffer)r.Tag!))) { IsFor = r => r.Tag is FileOffer },
+                new("Get this bot's _list", rows => AskList(_network!, ((FileOffer)rows[0].Tag!).Bot)) { IsFor = r => r.Tag is FileOffer },
                 new("_Wanted files", _ => ShowWanted()) { NeedsRow = false },
             ],
         };
@@ -203,23 +203,33 @@ public sealed class FileServersPlugin : IPlugin
         _isStale = true;
     }
 
-    private void Fill()
+    private int Fill()
     {
         _isStale = false;
         var words = _words.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var all = _network is not null && _offers.TryGetValue(_network, out var known) ? known.Values : (IEnumerable<FileOffer>)[];
-        _found.Set(all.Where(o => words.All(w => o.Text.Contains(w, StringComparison.OrdinalIgnoreCase))).OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Take(MostShown).Select(o => new ListEntry(o.Key, o.Text) { Tag = o }));
+        var matches = all.Where(o => words.All(w => o.Text.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+        var rows = matches.OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Take(MostShown).Select(o => new ListEntry(o.Key, o.Text) { Tag = o }).ToList();
+        if (matches.Count > MostShown)
+        {
+            rows.Add(new ListEntry("more", Listed(matches.Count)));
+        }
+
+        _found.Set(rows);
+        return matches.Count;
     }
+
+    private static string Listed(int count) => $"The first {MostShown} of {count}. /packs WORDS looks through all";
 
     private bool Search(ChatNetwork? network, string words)
     {
         (_network, _words) = (network, words);
-        Fill();
+        var count = Fill();
         if (words.Length > 0)
         {
-            Say(_found.Rows.Count switch { 0 => $"No file with {words}", MostShown => $"More than {MostShown} files, so not all are listed", 1 => "1 file", var count => $"{count} files" });
-            if (_found.Rows.Count == 0)
+            Say(count switch { 0 => $"No file with {words}", 1 => "1 file", > MostShown => Listed(count), _ => $"{count} files" });
+            if (count == 0)
             {
                 return false;
             }
