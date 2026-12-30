@@ -96,6 +96,33 @@ public sealed class WindowsBrowserTests : IDisposable
         return plugin;
     }
 
+    [Fact]
+    public void An_ignored_browser_is_not_asked_to_read_its_tabs() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var plugin = WithPages(t);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set standin.ignored_browsers edge"));
+        var asked = new List<string>();
+        IReadOnlyList<Page> Read(Func<string, bool> wanted)
+        {
+            foreach (var program in new[] { "msedge", "firefox" }.Where(wanted))
+            {
+                asked.Add(program);
+                if (program == "msedge")
+                {
+                    throw new InvalidOperationException("The browser isn't answering");
+                }
+            }
+
+            return [Tab("Cats")];
+        }
+
+        plugin.Ask = () => (browser::BrowserExtras.Browsers.Read(plugin.Ignored, Read), "");
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/www title -me"));
+        Assert.Contains("Cats", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Equal(["firefox"], asked);
+    });
+
     private static Page Tab(string title) => new(title, $"https://example.org/{title}", "Firefox", 0, true, false, false);
 
     [Theory]

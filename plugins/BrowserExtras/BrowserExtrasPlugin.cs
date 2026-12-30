@@ -108,7 +108,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
     private bool TakesSafari => _safari() == "on";
 
-    private string[] Ignored => _ignored().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    internal string[] Ignored => _ignored().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
     public BrowserExtrasPlugin()
     {
