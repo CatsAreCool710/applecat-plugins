@@ -335,6 +335,25 @@ public sealed class NowPlayingTests : IDisposable
     public void Names_of_files_are_known(string program, string title, bool isFile) => Assert.Equal(isFile, WindowTitles.Read(program, title)!.IsFileName);
 
     [Fact]
+    public async Task Two_open_files_are_each_read_once()
+    {
+        var count = 0;
+        Playing? Read(string file)
+        {
+            Interlocked.Increment(ref count);
+            return new("Music", "") { Album = Path.GetFileName(file) };
+        }
+
+        foreach (var name in new[] { "a", "b", "a", "b" })
+        {
+            var completed = await AudioFiles.CompleteAsync(new("Song", "VLC") { File = Path.Combine(_folder, name) }, Read);
+            Assert.Equal(name, completed.Album);
+        }
+
+        Assert.Equal(2, count);
+    }
+
+    [Fact]
     public async Task A_file_with_a_title_isnt_known_by_its_name()
     {
         Assert.Equal((true, false, false), (FileNames.IsOne("clip.webm"), FileNames.IsOne("Learn main.ts"), FileNames.IsOne("Song")));
