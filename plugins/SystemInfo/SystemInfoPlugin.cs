@@ -395,7 +395,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("batterysize", "Battery size", "how much the battery holds when it is full, such as 54 Wh", () => Rounded(c.Battery()?.Holds, "Wh")),
             new("powerplan", "Power plan", "how it saves power, such as Balanced", c.PowerPlan),
             new("uptime", "Up", "how long the computer has been on", () => Length(_computer.Up(), _times())),
-            new("started", "On since", "when the computer was started", () => (DateTime.Now - _computer.Up()).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
+            new("started", "On since", "when the computer was started", () => Started(DateTimeOffset.UtcNow, _computer.Up(), TimeZoneInfo.Local).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
             new("uptimerecord", "Longest up", "the longest that the computer was on, since System info was installed", () => Length(Record(), _times())),
             new("processes", "Processes", "how many programs and services are running", () => Number(System.Diagnostics.Process.GetProcesses().Length)),
             new("threads", "Threads of all programs", "how many threads they have together", () => Number(c.Running().Threads)),
@@ -459,6 +459,8 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         return size.ToString("F" + (unit == 'T' ? Math.Max(1, decimals) : unit == 'M' ? 0 : decimals), CultureInfo.InvariantCulture)
             + $" {unit}{(sizes == "GiB" ? "iB" : "B")}";
     }
+
+    internal static DateTime Started(DateTimeOffset now, TimeSpan up, TimeZoneInfo zone) => TimeZoneInfo.ConvertTime(now - up, zone).DateTime;
 
     internal static string LengthOrSeconds(TimeSpan time, string style) => time >= TimeSpan.FromMinutes(1) ? Length(time, style)
         : style == "words" ? Phrases.Count((int)time.TotalSeconds, "second") : Length(time, "long");

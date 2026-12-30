@@ -159,7 +159,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         Add("state", "playing or paused", p => p.IsPlaying ? "playing" : "paused");
         Add("percent", "how much of it has played, such as 40%", p => p.Length > TimeSpan.Zero ? (int)(100 * p.Position / p.Length) + "%" : "");
         Add("endsat", "when it will be over by your clock, such as 14:30", p => p.IsPlaying && p.Length > p.Position && p.Speed > 0
-            ? (DateTime.Now + ((p.Length - p.Position) / p.Speed)).ToString("t", CultureInfo.CurrentCulture) : "");
+            ? Ends(DateTimeOffset.UtcNow, (p.Length - p.Position) / p.Speed, TimeZoneInfo.Local).ToString("t", CultureInfo.CurrentCulture) : "");
         Add("shuffle", "shuffle, when the player plays in any order", p => p.IsShuffled ? "shuffle" : "");
         Add("repeat", "repeat track or repeat all, when the player does that", p => p.Repeat);
         Add("link", "its address on the web, when a browser plays it in the tab that it shows, or when the player tells it on Linux", Address, "its address on the web, when a browser or Spotify plays it");
@@ -613,6 +613,8 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     private static bool IsBrowserNotice(Playing p) => p.Player.Equals("Firefox", StringComparison.OrdinalIgnoreCase)
         && p.Artist.Length == 0 && p.Album.Length == 0
         && (p.Title.StartsWith(p.Player, StringComparison.OrdinalIgnoreCase) || p.Title.EndsWith(p.Player, StringComparison.OrdinalIgnoreCase));
+
+    internal static DateTime Ends(DateTimeOffset now, TimeSpan left, TimeZoneInfo zone) => TimeZoneInfo.ConvertTime(now + left, zone).DateTime;
 
     internal static string Length(TimeSpan time) => time <= TimeSpan.Zero ? "" : Phrases.Duration(time, DurationStyle.Clock);
 

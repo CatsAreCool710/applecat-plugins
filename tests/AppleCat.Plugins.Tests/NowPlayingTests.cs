@@ -30,6 +30,14 @@ public sealed class NowPlayingTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
+    [Fact]
+    public void A_song_can_finish_after_the_clocks_change()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var start = new DateTimeOffset(2026, 3, 8, 6, 58, 0, TimeSpan.Zero);
+        Assert.Equal(new DateTime(2026, 3, 8, 3, 2, 0), NowPlayingPlugin.Ends(start, TimeSpan.FromMinutes(4), zone));
+    }
+
     private NowPlayingPlugin Plugin(Func<Playing, string>? address = null) => new()
     {
         AskPlayers = () => Task.FromResult<IReadOnlyList<Playing>>([.. _open]),

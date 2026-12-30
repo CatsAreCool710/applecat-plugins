@@ -34,6 +34,14 @@ public sealed class PluginTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
+    [Fact]
+    public void The_computer_can_have_started_before_the_clocks_changed()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var now = new DateTimeOffset(2026, 11, 1, 7, 30, 0, TimeSpan.Zero);
+        Assert.Equal(new DateTime(2026, 11, 1, 1, 30, 0), SystemInfoPlugin.Started(now, TimeSpan.FromHours(2), zone));
+    }
+
     /// <summary>An alias or script took the name before the plugin was loaded.</summary>
     internal static async Task OtherCommand(TestApp t, bool script, string name)
     {
