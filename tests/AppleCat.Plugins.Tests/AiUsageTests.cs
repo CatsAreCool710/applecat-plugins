@@ -112,6 +112,18 @@ public sealed class AiUsageTests : IDisposable
     public void A_wait_of_nearly_two_days_is_given_in_hours() => Assert.Equal("47 hours", Words.Of(TimeSpan.FromHours(47)));
 
     [Fact]
+    public void A_higher_warning_comes_when_the_limit_is_reached_again()
+    {
+        var warned = new Dictionary<(string, string), (DateTimeOffset? Resets, double Percent)>();
+        bool Told(int percent, int threshold) => AiUsagePlugin.IsNews(warned, "claude", new("week", percent, _now), threshold);
+        Assert.True(Told(52, 50));
+        Assert.False(Told(71, 80));
+        Assert.True(Told(81, 80));
+        Assert.False(Told(82, 80));
+        Assert.False(Told(82, 50));
+    }
+
+    [Fact]
     public void Each_answer_of_Claude_Code_counts_once_and_only_today()
     {
         var claude = new ClaudeCode(_folder, Plan());
@@ -780,6 +792,8 @@ public sealed class AiUsageTests : IDisposable
     [InlineData("claude-opus-5-6", "Opus 5.6")]
     [InlineData("claude-haiku-5-5-20260101", "Haiku 5.5")]
     [InlineData("claude-fable-5", "Fable 5")]
+    [InlineData("claude-opus-4-6[1m]", "Opus 4.6")]
+    [InlineData("claude-sonnet-4-6@20261001", "Sonnet 4.6")]
     [InlineData("claude-", "claude-")]
     [InlineData("gpt-6-luna", "gpt-6-luna")]
     [InlineData("", "")]
@@ -788,7 +802,7 @@ public sealed class AiUsageTests : IDisposable
     [Fact]
     public void A_full_limit_is_told_of_once_until_it_starts_again()
     {
-        var warned = new Dictionary<(string, string), DateTimeOffset?>();
+        var warned = new Dictionary<(string, string), (DateTimeOffset? Resets, double Percent)>();
         bool Told(double percent, DateTimeOffset? resets) => AiUsagePlugin.IsNews(warned, "codex", new("limit", percent, resets), 80);
         Assert.False(Told(79, _now));
         Assert.Equal([true, false, false, false], new[] { 0, 2, -3, 60 }.Select(s => Told(81, _now.AddSeconds(s))));

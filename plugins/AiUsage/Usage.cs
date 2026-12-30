@@ -190,7 +190,8 @@ internal static class Words
     /// <summary>claude-opus-5-6 as Opus 5.6. The names of others are left as they are.</summary>
     public static string Model(string id)
     {
-        var parts = id.Split('-');
+        var model = id.Split('@', 2)[0];
+        var parts = (model.EndsWith("[1m]", StringComparison.OrdinalIgnoreCase) ? model[..^4] : model).Split('-');
         if (parts is not ["claude", var name, ..] || name.Length == 0 || !char.IsAsciiLetter(name[0]))
         {
             return id;

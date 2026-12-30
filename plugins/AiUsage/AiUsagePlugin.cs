@@ -71,7 +71,7 @@ public sealed class AiUsagePlugin : IPlugin
     private Func<string> _warnAt = static () => "0";
 
     /// <summary>The limits that the user was told of, until they start again, and when that is.</summary>
-    private readonly Dictionary<(string Tool, string Limit), DateTimeOffset?> _warned = [];
+    private readonly Dictionary<(string Tool, string Limit), (DateTimeOffset? Resets, double Percent)> _warned = [];
 
     /// <summary>When a limit starts again is told a little differently each time. Only what is further apart is another time.</summary>
     private static readonly TimeSpan _sameReset = TimeSpan.FromHours(1);
@@ -373,22 +373,29 @@ public sealed class AiUsagePlugin : IPlugin
     }
 
     /// <summary>Whether a limit is that full for the first time since it started.</summary>
-    internal static bool IsNews(Dictionary<(string Tool, string Limit), DateTimeOffset?> warned, string tool, Limit limit, int most)
+    internal static bool IsNews(Dictionary<(string Tool, string Limit), (DateTimeOffset? Resets, double Percent)> warned, string tool, Limit limit, int most)
     {
-        var isKnown = warned.TryGetValue((tool, limit.Name), out var before);
-        if (isKnown && ((before is null && limit.Percent < most) || limit.Resets - before > _sameReset))
+        var key = (tool, limit.Name);
+        if (warned.TryGetValue(key, out var before))
         {
-            // It started again.
-            warned.Remove((tool, limit.Name));
-            isKnown = false;
+            if (most > before.Percent || (before.Resets is null && limit.Percent < most) || limit.Resets - before.Resets > _sameReset)
+            {
+                warned.Remove(key);
+            }
+            else
+            {
+                warned[key] = (limit.Resets ?? before.Resets, before.Percent);
+                return false;
+            }
         }
 
-        if (isKnown || limit.Percent >= most)
+        if (limit.Percent < most)
         {
-            warned[(tool, limit.Name)] = limit.Resets ?? before;
+            return false;
         }
 
-        return !isKnown && limit.Percent >= most;
+        warned[key] = (limit.Resets, limit.Percent);
+        return true;
     }
 
     private bool List(CommandCall c)
