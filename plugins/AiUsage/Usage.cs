@@ -79,8 +79,11 @@ public sealed record Usage(string Agent, string Model, Share Own, Share Helpers,
     /// <summary>In how many conversations it was used today.</summary>
     public int Conversations { get; init; }
 
-    /// <summary>What the last conversation took today, with its helpers.</summary>
+    /// <summary>What the last conversation took today without its helpers.</summary>
     public Count Conversation { get; init; }
+
+    /// <summary>What its helpers took in that conversation today.</summary>
+    public Count ConversationHelpers { get; init; }
 
     /// <summary>Every model that answered today, the one with the most answers first.</summary>
     public IReadOnlyList<string> Models { get; init; } = [];
@@ -181,13 +184,14 @@ internal static class Words
     public static string Of(TimeSpan time)
     {
         return time.TotalMinutes < 1 ? "a moment" : time.TotalHours < 1 ? Count((int)time.TotalMinutes, "minute")
-            : time.TotalDays < 1 ? Count((int)time.TotalHours, "hour") : Count((int)time.TotalDays, "day");
+            : time.TotalHours < 48 ? Count((int)time.TotalHours, "hour") : Count((int)time.TotalDays, "day");
     }
 
     /// <summary>claude-opus-5-6 as Opus 5.6. The names of others are left as they are.</summary>
     public static string Model(string id)
     {
-        var parts = id.Split('-');
+        var model = id.Split('@', 2)[0];
+        var parts = (model.EndsWith("[1m]", StringComparison.OrdinalIgnoreCase) ? model[..^4] : model).Split('-');
         if (parts is not ["claude", var name, ..] || name.Length == 0 || !char.IsAsciiLetter(name[0]))
         {
             return id;

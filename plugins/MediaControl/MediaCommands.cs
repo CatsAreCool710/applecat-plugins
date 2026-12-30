@@ -67,7 +67,8 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
     private readonly SemaphoreSlim _one = new(1);
 
     /// <summary>The player that was controlled last. It goes on being the one, such as to play again after a pause.</summary>
-    private string _last = "";
+    private object? _last;
+    private Dictionary<object, (string Player, string Name)> _names = [];
 
     public async Task<MediaAnswer> RunAsync(string text, MediaChoices choices)
     {
@@ -86,12 +87,14 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var (what, rest) = (words.FirstOrDefault("").ToLowerInvariant(), string.Join(' ', words.Skip(1)));
         Playing before;
+        object id;
         string where;
         MediaAnswer done;
         await _one.WaitAsync().ConfigureAwait(false);
         try
         {
             var all = await FindAsync(choices).ConfigureAwait(false);
+            NamePlayers(all);
             if (what == "list")
             {
                 return all.Count == 0 ? new(false, Reason("") ?? "No player is open")
@@ -109,8 +112,8 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
             }
 
             before = player.Now;
-            _last = before.Player;
-            where = all.Count > 1 ? $", {before.Player}" : "";
+            id = _last = player.Id;
+            where = all.Count > 1 ? $", {NameOf(player)}" : "";
             if (what.Length == 0)
             {
                 return new(true, Describe(player)) { IsAsked = true };
@@ -131,7 +134,7 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
         // Outside the lock, so that another command doesn't wait for this one's track.
         if (choices.TellsTrack && what is "next" or "prev" or "previous" or "play" or "toggle" or "pause" && done.Text is "Next track" or "Previous track" or "Playing")
         {
-            var after = await ChangedAsync(before, choices, isOther: done.Text != "Playing").ConfigureAwait(false);
+            var after = await ChangedAsync(id, before, choices, isOther: done.Text != "Playing").ConfigureAwait(false);
             if (after is { Title.Length: > 0 })
             {
                 return done with { Text = (done.Text == "Playing" ? "Playing: " : "") + after.Track + where };
@@ -158,26 +161,63 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
             return Named(all, name);
         }
 
-        var last = all.Find(p => p.Now.Player == _last);
+        var last = all.Find(p => p.Id.Equals(_last));
         return last?.Now.IsPlaying == true ? last : all.Find(p => p.Now.IsPlaying) ?? last ?? all.FirstOrDefault();
     }
 
-    private static IPlayer? Named(List<IPlayer> all, string name) => all.Find(p => p.Now.Player.Equals(name, StringComparison.OrdinalIgnoreCase))
-        ?? all.Find(p => p.Now.Player.StartsWith(name, StringComparison.OrdinalIgnoreCase))
-        ?? all.Find(p => p.Now.Player.Contains(name, StringComparison.OrdinalIgnoreCase));
+    // Keep the number when the system puts the player that is playing first.
+    private void NamePlayers(List<IPlayer> all)
+    {
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = new Dictionary<object, (string Player, string Name)>();
+        foreach (var p in all)
+        {
+            if (_names.TryGetValue(p.Id, out var old) && old.Player == p.Now.Player && used.Add(old.Name))
+            {
+                names[p.Id] = old;
+            }
+        }
 
-    private static MediaAnswer Use(string name, List<IPlayer> all) => name.ToUpperInvariant() switch
+        foreach (var p in all.Where(p => !names.ContainsKey(p.Id)))
+        {
+            var name = p.Now.Player;
+            for (var i = 2; !used.Add(name); i++)
+            {
+                name = $"{p.Now.Player} {i}";
+            }
+
+            names[p.Id] = (p.Now.Player, name);
+        }
+
+        _names = names;
+    }
+
+    private string NameOf(IPlayer player) => _names[player.Id].Name;
+
+    private IPlayer? Named(List<IPlayer> all, string name)
+    {
+        if (name is ['"', .., '"'])
+        {
+            name = name[1..^1];
+        }
+
+        return name.Length == 0 ? null : all.Find(p => NameOf(p).Equals(name, StringComparison.OrdinalIgnoreCase))
+            ?? all.Find(p => NameOf(p).StartsWith(name, StringComparison.OrdinalIgnoreCase))
+            ?? all.Find(p => NameOf(p).Contains(name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private MediaAnswer Use(string name, List<IPlayer> all) => name.ToUpperInvariant() switch
     {
         "" => new(false, "Type the name of a player, or auto for whichever plays. /media list has them"),
         "AUTO" => new(true, "Whichever player plays is controlled") { Player = "" },
-        _ when Named(all, name) is { } known => new(true, $"{known.Now.Player} is controlled from now on") { Player = known.Now.Player },
+        _ when Named(all, name) is { } known => new(true, $"{NameOf(known)} is controlled from now on") { Player = NameOf(known) },
         _ => new(false, all.Count > 0 ? $"{name} isn't open. /media list has what is" : $"{name} isn't open"),
     };
 
-    private static string Describe(IPlayer player)
+    private string Describe(IPlayer player)
     {
         var its = player.Now;
-        var text = $"{its.Player}, {(its.IsPlaying ? "playing" : its.Title.Length > 0 ? "paused" : "nothing open")}";
+        var text = $"{NameOf(player)}, {(its.IsPlaying ? "playing" : its.Title.Length > 0 ? "paused" : "nothing open")}";
         if (its.Title.Length > 0)
         {
             text += ": " + its.Track;
@@ -300,7 +340,12 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
             return new(false, "The volume is a number from 0 to 100, up or down, or a change such as +5");
         }
 
-        number = Math.Clamp(sign switch { '+' => now.Value + number, '-' => now.Value - number, _ => number }, 0, 100);
+        if (sign == '+' && now >= 100)
+        {
+            return new(true, $"Volume {now}%, that is the most from here") { IsAsked = true };
+        }
+
+        number = sign switch { '+' => Math.Min(now.Value + number, 100), '-' => Math.Max(now.Value - number, 0), _ => number };
         return await TellAsync(player, new(Deed.Volume) { Volume = number }, $"Volume {number}%" + (player.IsMuted && now > 0 ? ", still muted" : "")).ConfigureAwait(false);
     }
 
@@ -324,12 +369,12 @@ internal sealed class MediaCommands(Func<Task<IReadOnlyList<IPlayer>>> find, Tim
     };
 
     /// <summary>What plays once the player has moved on, or null when it doesn't in time.</summary>
-    private async Task<Playing?> ChangedAsync(Playing before, MediaChoices choices, bool isOther)
+    private async Task<Playing?> ChangedAsync(object id, Playing before, MediaChoices choices, bool isOther)
     {
         for (var waited = TimeSpan.Zero; waited < patience; waited += step)
         {
             await Task.Delay(step).ConfigureAwait(false);
-            var now = (await FindAsync(choices).ConfigureAwait(false)).Find(p => p.Now.Player == before.Player)?.Now;
+            var now = (await FindAsync(choices).ConfigureAwait(false)).Find(p => p.Id.Equals(id))?.Now;
 
             // The track before can be the same one from its start, when it had played for a while.
             if (now is { Title.Length: > 0 } && (!isOther || now.Track != before.Track || now.Position < before.Position))

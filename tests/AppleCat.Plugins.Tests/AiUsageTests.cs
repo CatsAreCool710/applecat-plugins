@@ -67,6 +67,73 @@ public sealed class AiUsageTests : IDisposable
     private ClaudeLimits Plan() => new(Limits, Settings, Status);
 
     [Fact]
+    public void The_context_counts_tokens_until_the_size_is_known()
+    {
+        var reader = new ClaudeCode(_folder, Plan());
+        Write("projects/1.jsonl", Claude(_now.AddHours(-1), "1", 100, "claude-opus-4-6", 175_000));
+        Assert.Equal("180K tokens", Words.Context(reader.Read(_now)!));
+        Write("projects/1.jsonl", Claude(_now, "2", 100, "claude-opus-4-6", 205_000));
+        Assert.Equal("21% of 1M", Words.Context(reader.Read(_now)!));
+    }
+
+    [Fact]
+    public void Only_the_conversation_that_filled_the_larger_context_keeps_it_after_shortening()
+    {
+        var reader = new ClaudeCode(_folder, Plan());
+        var first = Claude(_now.AddMinutes(-2), "a", 1, "claude-opus-4-6", 220_000).Insert(1, "\"sessionId\":\"one\",");
+        var shorter = $$$"""{"type":"system","subtype":"compact_boundary","sessionId":"one","timestamp":"{{{Text(_now.AddMinutes(-1))}}}","compactMetadata":{"postTokens":50000}}""" + "\n";
+        Write("projects/a.jsonl", first + shorter);
+        Assert.Equal("5% of 1M", Words.Context(reader.Read(_now)!));
+        Write("projects/b.jsonl", Claude(_now, "b", 1, "claude-opus-4-6", 45_000).Insert(1, "\"sessionId\":\"two\","));
+        Assert.Equal("50K tokens", Words.Context(reader.Read(_now)!));
+    }
+
+    [Fact]
+    public void The_large_context_can_be_turned_off()
+    {
+        Assert.Equal(200_000, ClaudeCode.WindowOf("claude-opus-4-6[1m]", disabled: true));
+        Assert.Equal(200_000, ClaudeCode.WindowOf("claude-opus-5", disabled: true));
+    }
+
+    [Fact]
+    public void A_day_begins_at_the_first_local_time_it_has()
+    {
+        var add = TimeZoneInfo.TransitionTime.CreateFixedDateRule(DateTime.MinValue, 3, 1);
+        var take = TimeZoneInfo.TransitionTime.CreateFixedDateRule(DateTime.MinValue.AddHours(1), 10, 1);
+        var change = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(new DateTime(2025, 1, 1), new DateTime(2027, 12, 31), TimeSpan.FromHours(1), add, take);
+        var zone = TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromHours(2), "test", "early", "late", [change]);
+        var skipped = new DateTimeOffset(2026, 3, 1, 1, 0, 0, TimeSpan.FromHours(3));
+        var twice = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.FromHours(3));
+        Assert.True(skipped.EqualsExact(Day.Start(skipped.AddHours(5), zone)));
+        Assert.True(twice.EqualsExact(Day.Start(twice.AddHours(5), zone)));
+    }
+
+    [Fact]
+    public void A_wait_of_nearly_two_days_is_given_in_hours() => Assert.Equal("47 hours", Words.Of(TimeSpan.FromHours(47)));
+
+    [Fact]
+    public void A_higher_warning_comes_when_the_limit_is_reached_again()
+    {
+        var warned = new Dictionary<(string, string), (DateTimeOffset? Resets, double Percent)>();
+        bool Told(int percent, int threshold) => AiUsagePlugin.IsNews(warned, "claude", new("week", percent, _now), threshold);
+        Assert.True(Told(52, 50));
+        Assert.False(Told(71, 80));
+        Assert.True(Told(81, 80));
+        Assert.False(Told(82, 80));
+        Assert.False(Told(82, 50));
+    }
+
+    [Fact]
+    public void Reading_an_older_file_last_keeps_the_latest_version()
+    {
+        var reader = new ClaudeCode(_folder, Plan());
+        Write("projects/1.jsonl", Claude(_now, "a", 1).Insert(1, "\"version\":\"3.2\","));
+        Assert.Equal("3.2", reader.Read(_now)!.Version);
+        Write("projects/2.jsonl", Claude(_now.AddHours(-1), "b", 1).Insert(1, "\"version\":\"3.1\","));
+        Assert.Equal("3.2", reader.Read(_now)!.Version);
+    }
+
+    [Fact]
     public void Each_answer_of_Claude_Code_counts_once_and_only_today()
     {
         var claude = new ClaudeCode(_folder, Plan());
@@ -202,6 +269,104 @@ public sealed class AiUsageTests : IDisposable
 
     private const string Helper = """{"subagent":{"other":"review"}}""";
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_counter_and_a_different_record_both_count(bool recordFirst)
+    {
+        var answer = Record(_now, "a", 100, "one");
+        var counter = Codex(_now, 150, 50);
+        Write("sessions/1.jsonl", Begin("one") + (recordFirst ? answer + counter : counter + answer));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((150, 2), (usage.Today.Count.Tokens, usage.Today.Answers));
+    }
+
+    [Fact]
+    public void A_repeated_total_after_midnight_adds_nothing()
+    {
+        var early = new DateTimeOffset(DateTime.Today.AddDays(1).AddSeconds(2));
+        var late = early.AddSeconds(-4);
+        var codex = new Codex(_folder);
+        Write("sessions/1.jsonl", Begin("one") + Codex(late, 100, 100), late);
+        Assert.Equal(100, codex.Read(late)!.Today.Count.Tokens);
+        Write("sessions/1.jsonl", Codex(early, 100, 100), early);
+        Assert.Equal(default, codex.Read(early)!.Today);
+        Assert.Equal(default, new Codex(_folder).Read(early)!.Today);
+    }
+
+    [Theory]
+    [InlineData(true, -10)]
+    [InlineData(false, -10)]
+    [InlineData(false, -2)]
+    public void A_fork_leaves_earlier_answers_on_their_own_day(bool records, int days)
+    {
+        var old = _now.AddDays(days);
+        string First(DateTimeOffset at) => (records ? Record(at, "a", 100, "one") : "") + Codex(at, 100, 100);
+        Write("sessions/rollout-one.jsonl", Begin("one") + First(old), old);
+        Write("sessions/rollout-two.jsonl", Begin("two") + Begin("one") + First(_now.AddMinutes(-5)) + Record(_now, "b", 30, "two") + Codex(_now, 130, 30));
+        var codex = new Codex(_folder);
+        for (var i = 0; i < 2; i++)
+        {
+            var usage = codex.Read(_now)!;
+            Assert.Equal((30, 1, 1), (usage.Today.Count.Tokens, usage.Today.Answers, usage.Conversations));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_later_total_in_the_parent_does_not_hide_the_forks_answer(bool parentLast)
+    {
+        var first = Codex(_now.AddMinutes(-10), 100, 100);
+        var fork = Begin("two").Replace("\"type\":", $"\"timestamp\":\"{Text(_now.AddMinutes(-5))}\",\"type\":", StringComparison.Ordinal);
+        Write("sessions/one.jsonl", Begin("one") + first + Codex(_now, 150, 50), parentLast ? _now : _now.AddHours(-1));
+        Write("sessions/two.jsonl", fork + Begin("one") + first + Codex(_now.AddMinutes(-1), 150, 50), _now.AddMinutes(-1));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((200, 3, 2), (usage.Today.Count.Tokens, usage.Today.Answers, usage.Conversations));
+    }
+
+    [Fact]
+    public void The_next_answer_can_be_the_same_size_as_the_copy()
+    {
+        var start = _now.AddMinutes(-1);
+        var first = Record(start, "a", 100, "one") + Codex(start, 100, 100);
+        Write("sessions/one.jsonl", Begin("one") + first);
+        Write("sessions/two.jsonl", Begin("two") + Begin("one") + first + Codex(_now, 200, 100));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((200, 2), (usage.Today.Count.Tokens, usage.Today.Answers));
+    }
+
+    [Fact]
+    public void A_record_can_fall_between_two_totals()
+    {
+        Write("sessions/one.jsonl", Begin("one") + Codex(_now.AddMinutes(-3), 20, 20)
+            + Record(_now.AddMinutes(-1), "a", 100, "one") + Codex(_now, 170, 50));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal((170, 3), (usage.Today.Count.Tokens, usage.Today.Answers));
+    }
+
+    [Fact]
+    public void A_fork_can_have_an_older_parent_than_its_parent()
+    {
+        var early = _now.AddDays(-15);
+        Write("sessions/rollout-one.jsonl", Begin("one") + Codex(early, 100, 100), early);
+        Write("sessions/rollout-two.jsonl", Begin("two") + Begin("one") + Codex(early.AddDays(3), 120, 20), early.AddDays(3));
+        Write("sessions/rollout-three.jsonl", Begin("three") + Begin("two") + Codex(_now, 100, 100) + Codex(_now, 120, 20) + Codex(_now, 130, 10));
+        Assert.Equal(10, new Codex(_folder).Read(_now)!.Today.Count.Tokens);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_matched_record_does_not_hide_a_later_gap(bool recorded)
+    {
+        var before = _now.AddMinutes(-3);
+        Write("sessions/one.jsonl", Begin("one") + (recorded ? Record(before, "a", 20, "one") : "")
+            + Codex(before, 20, 20) + Codex(_now, 170, 50));
+        var usage = new Codex(_folder).Read(_now)!;
+        Assert.Equal(170, usage.Today.Count.Tokens);
+    }
+
     /// <summary>One that goes on from another begins with a copy of what that one had, whether there are records in it or only totals. The names of the files say nothing of which was first.</summary>
     [Theory]
     [InlineData(true, false, "1")]
@@ -329,16 +494,19 @@ public sealed class AiUsageTests : IDisposable
     }
 
     /// <summary>A read that takes until after midnight already sees what is of the next day.</summary>
-    [Fact]
-    public void The_first_answer_of_a_day_is_never_lost()
+    [Theory]
+    [InlineData(false, 30, 1)]
+    [InlineData(true, 37, 2)]
+    public void The_first_answer_of_a_day_is_never_lost(bool alsoRecorded, int tokens, int answers)
     {
         var (late, early) = (new DateTimeOffset(DateTime.Today.AddDays(1).AddSeconds(-1)), new DateTimeOffset(DateTime.Today.AddDays(1).AddSeconds(5)));
-        Write("sessions/1.jsonl", Begin("one") + Codex(late, 100, 100) + Codex(early, 130, 30) + Record(early, "a", 7), early);
+        Write("sessions/1.jsonl", Begin("one") + Codex(late, 100, 100) + Codex(early, 130, 30) + (alsoRecorded ? Record(early, "a", 7) : ""), early);
         Write("projects/a/1.jsonl", Claude(late, "one", 100) + Claude(early, "two", 30), early);
         var codex = new Codex(_folder);
         var claude = new ClaudeCode(_folder, Plan());
         Assert.Equal((100, 200), (codex.Read(late)!.Today.Count.Tokens, claude.Read(late)!.Today.Count.Tokens));
-        Assert.Equal((30, 130), (codex.Read(early)!.Today.Count.Tokens, claude.Read(early)!.Today.Count.Tokens));
+        var today = codex.Read(early)!.Today;
+        Assert.Equal((tokens, answers, 130), (today.Count.Tokens, today.Answers, claude.Read(early)!.Today.Count.Tokens));
     }
 
     /// <summary>What another file still has of it stays, and it is the same as if all were read anew.</summary>
@@ -399,6 +567,107 @@ public sealed class AiUsageTests : IDisposable
     }
 
     [Fact]
+    public void Moving_a_conversation_to_the_archive_keeps_its_use()
+    {
+        var path = Write("sessions/day/one.jsonl", Begin("one") + Codex(_now.AddMinutes(-1), 100, 100));
+        var codex = new Codex(_folder);
+        Assert.Equal(100, codex.Read(_now)!.Today.Count.Tokens);
+        Directory.CreateDirectory(Path.Combine(_folder, "archived_sessions"));
+        File.Move(path, Path.Combine(_folder, "archived_sessions", "one.jsonl"));
+        Write("archived_sessions/one.jsonl", Codex(_now, 120, 20));
+        foreach (var reader in new[] { codex, new Codex(_folder) })
+        {
+            var usage = reader.Read(_now)!;
+            Assert.Equal((120, 2, 1), (usage.Today.Count.Tokens, usage.Today.Answers, usage.Conversations));
+        }
+    }
+
+    [Fact]
+    public void A_damaged_line_leaves_the_good_ones_before_and_after_it()
+    {
+        var path = Write("sessions/one.jsonl", Begin("one") + Record(_now, "a", 100));
+        var broken = Encoding.UTF8.GetBytes(Record(_now, "x", 90));
+        broken[Array.IndexOf(broken, (byte)'x')] = 0xff;
+        using (var file = File.Open(path, FileMode.Append))
+        {
+            file.Write(broken);
+        }
+
+        Write("sessions/one.jsonl", Record(_now, "b", 30));
+        Write("projects/here/one.jsonl", Claude(_now, "one", 1));
+        var codex = new Codex(_folder);
+        Assert.Equal(130, codex.Read(_now)!.Today.Count.Tokens);
+        Assert.Equal(101, new ClaudeCode(_folder, Plan()).Read(_now)!.Today.Count.Tokens);
+        Write("sessions/one.jsonl", Record(_now, "c", 5));
+        Assert.Equal(135, codex.Read(_now)!.Today.Count.Tokens);
+    }
+
+    [Fact]
+    public void A_search_is_counted_by_its_tool_use_or_its_place()
+    {
+        const string Search = """{"type":"tool_use","id":"s1","name":"WebSearch"}""";
+        var answer = Claude(_now, "one", 5).Replace("\"usage\":", $"\"content\":[{Search}],\"usage\":", StringComparison.Ordinal);
+        Write("projects/a/one.jsonl", answer + answer);
+        var claude = new ClaudeCode(_folder, Plan());
+        string Call(string kind) => $$$"""{"type":"response_item","timestamp":"{{{Text(_now)}}}","payload":{"type":"{{{kind}}}"}}""" + "\n";
+        Write("sessions/one.jsonl", Begin("one") + Codex(_now, 100, 100)
+            + Call("web_search_call") + Call("web_search_call") + Call("tool_search_call") + Call("image_generation_call"));
+        var codex = new Codex(_folder);
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Equal(1, claude.Read(_now)!.Searches);
+            var usage = codex.Read(_now)!;
+            Assert.Equal((2, 2), (usage.Tools, usage.Searches));
+        }
+    }
+
+    [Theory]
+    [InlineData("claude")]
+    [InlineData("codex")]
+    public void The_conversation_counts_helpers_only_when_the_day_does(string agent) => OneThread.Run(async () =>
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string[] folders = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AIUSAGE_HOME"];
+        var before = folders.Select(Environment.GetEnvironmentVariable).ToList();
+        var running = AiUsagePlugin.IsRunning;
+        try
+        {
+            foreach (var folder in folders)
+            {
+                Environment.SetEnvironmentVariable(folder, _folder);
+            }
+
+            AiUsagePlugin.IsRunning = _ => true;
+            Write("sessions/a.jsonl", Begin("one") + Record(_now, "a", 100, "one"));
+            Write("sessions/b.jsonl", Begin("two", Helper) + Begin("one") + Record(_now, "b", 25, "two"));
+            Write("sessions/c.jsonl", Begin("three", Helper) + Begin("two") + Record(_now, "c", 5, "three"));
+            string From(string line, bool helper) => line.Replace("\"message\":", $"\"sessionId\":\"s1\",\"isSidechain\":{(helper ? "true" : "false")},\"message\":", StringComparison.Ordinal);
+            Write("projects/a/one.jsonl", From(Claude(_now, "a", 10, input: 90), false) + From(Claude(_now, "b", 10, input: 20), true));
+            await using var t = new TestApp(folder: Path.Combine(_folder, "data"), clock: new FakeTimeProvider(_now));
+            Apart.Start(t, new AiUsagePlugin());
+            Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+            foreach (var (choice, amount) in new[] { ("on", 130), ("off", 100) })
+            {
+                Assert.True(await Type("/set standin.count_helpers " + choice));
+                Assert.True(await Type($"/aiusage {agent} tokens chattokens -me"));
+                Assert.EndsWith($"Tokens today: {amount}, Tokens of this conversation: {amount}", t.App.Announcer.Last, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            AiUsagePlugin.IsRunning = running;
+            for (var i = 0; i < folders.Length; i++)
+            {
+                Environment.SetEnvironmentVariable(folders[i], before[i]);
+            }
+        }
+    });
+
+    [Fact]
     public void Tools_searches_and_the_time_worked_are_counted_once()
     {
         string Answer(int minute, string id, string content) => $$$$$$"""{"type":"assistant","version":"3.1","sessionId":"s1","timestamp":"{{{{{{Text(_now.AddMinutes(minute))}}}}}}","message":{"id":"{{{{{{id}}}}}}","model":"claude-opus-5-6","content":[{{{{{{content}}}}}}],"usage":{"input_tokens":1,"output_tokens":1,"server_tool_use":{"web_search_requests":1}}}}""" + "\n";
@@ -420,7 +689,12 @@ public sealed class AiUsageTests : IDisposable
     [Theory]
     [InlineData("claude-opus-5-6", 1_000_000)]
     [InlineData("claude-fable-5", 1_000_000)]
-    [InlineData("claude-opus-4-6", 1_000_000)]
+    [InlineData("claude-opus-4-6", 0)]
+    [InlineData("claude-sonnet-4-6", 0)]
+    [InlineData("claude-sonnet-4-6[1m]", 1_000_000)]
+    [InlineData("claude-opus-4-7", 1_000_000)]
+    [InlineData("claude-opus-4-7@20261201", 1_000_000)]
+    [InlineData("claude-3-7-sonnet", 0)]
     [InlineData("claude-haiku-4-5-20251001", 200_000)]
     [InlineData("claude-sonnet-4-20250514", 200_000)]
     [InlineData("something-else", 0)]
@@ -528,6 +802,8 @@ public sealed class AiUsageTests : IDisposable
     [InlineData("claude-opus-5-6", "Opus 5.6")]
     [InlineData("claude-haiku-5-5-20260101", "Haiku 5.5")]
     [InlineData("claude-fable-5", "Fable 5")]
+    [InlineData("claude-opus-4-6[1m]", "Opus 4.6")]
+    [InlineData("claude-sonnet-4-6@20261001", "Sonnet 4.6")]
     [InlineData("claude-", "claude-")]
     [InlineData("gpt-6-luna", "gpt-6-luna")]
     [InlineData("", "")]
@@ -536,7 +812,7 @@ public sealed class AiUsageTests : IDisposable
     [Fact]
     public void A_full_limit_is_told_of_once_until_it_starts_again()
     {
-        var warned = new Dictionary<(string, string), DateTimeOffset?>();
+        var warned = new Dictionary<(string, string), (DateTimeOffset? Resets, double Percent)>();
         bool Told(double percent, DateTimeOffset? resets) => AiUsagePlugin.IsNews(warned, "codex", new("limit", percent, resets), 80);
         Assert.False(Told(79, _now));
         Assert.Equal([true, false, false, false], new[] { 0, 2, -3, 60 }.Select(s => Told(81, _now.AddSeconds(s))));
@@ -553,6 +829,52 @@ public sealed class AiUsageTests : IDisposable
         new[] { 0.5, 1, 59.9, 60, 1439, 7300 }.Select(m => Words.Of(TimeSpan.FromMinutes(m))));
 
     /// <summary>All of it against a server that is part of the test.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_usage_menu_uses_its_own_command(bool script) => OneThread.Run(async () =>
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var home = Environment.GetEnvironmentVariable("CODEX_HOME");
+        var running = AiUsagePlugin.IsRunning;
+        Environment.SetEnvironmentVariable("CODEX_HOME", Path.Combine(_folder, "codex"));
+        AiUsagePlugin.IsRunning = p => p == "codex";
+        try
+        {
+            var clock = new FakeTimeProvider(_now);
+            Write("codex/sessions/one.jsonl", Model("gpt-6-luna") + Codex(_now, 2500, 2500));
+            using var server = new ScriptedServer();
+            await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(_folder, "data"), clock: clock) { Server = server };
+            await PluginTests.OtherCommand(t, script, "aiusage");
+            Apart.Start(t, new AiUsagePlugin());
+            var connecting = t.Network.ConnectAsync();
+            await server.Accept();
+            await server.Expect("JOIN");
+            await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me", ":s 366 me #a :End");
+            await connecting;
+            await t.Until(() => t.Network.Find("#a") is { IsIn: true }, "the channel");
+            var a = t.Conversation("#a");
+            t.App.Current = a;
+            var since = server.Received.Count;
+            var before = t.Listener.Said.Count;
+            PluginTests.Choose(t, a, "hear_aiusage");
+            await t.Until(() => t.Listener.Said.Count > before || a.Lines.Any(l => l.Text.Contains("Other command", StringComparison.Ordinal)), "the private answer");
+            Assert.Contains("using Codex", t.App.Announcer.Last, StringComparison.Ordinal);
+            Assert.DoesNotContain(await server.Rest(t, since), l => l.StartsWith("PRIVMSG ", StringComparison.Ordinal));
+            PluginTests.Choose(t, a, "tell_aiusage");
+            Assert.Contains("using Codex", await server.Expect("PRIVMSG #a"), StringComparison.Ordinal);
+        }
+        finally
+        {
+            AiUsagePlugin.IsRunning = running;
+            Environment.SetEnvironmentVariable("CODEX_HOME", home);
+        }
+    });
+
     [Fact]
     public void It_is_told_when_asked_and_announced_only_where_wanted_and_while_working() => OneThread.Run(async () =>
     {
@@ -591,7 +913,7 @@ public sealed class AiUsageTests : IDisposable
             var channel = t.Conversation("#a");
             t.App.Current = channel;
             Task<bool> Type(string text) => Commands.TypedAsync(t.App, channel, text);
-            int Sent() => t.App.Conversations.Sum(c => c.Lines.Count(l => l.Kind == LineKind.Action));
+            int Sent() => t.App.AllConversations.Where(c => c.Parts.Count == 0).Sum(c => c.Lines.Count(l => l.Kind == LineKind.Action));
 
             // Nothing was used yet.
             Assert.False(await Type("/aiusage"));
@@ -702,10 +1024,12 @@ public sealed class AiUsageTests : IDisposable
             // Once where it is wanted, and not again while nothing more is used.
             Assert.True(await Type("/aiusage auto on"));
             Assert.Equal("! Your AI usage is announced in #a while you work, at most every 60 minutes", t.Listener.Said[^1]);
+            Assert.True(await Type("/buffer new pets #a #b"));
             Assert.True(await Type("/aiusage auto list"));
             Assert.Equal("! Your AI usage is announced in 1 place", t.Listener.Said[^1]);
             await Pass(TimeSpan.FromMinutes(1));
             await t.Until(() => Sent() == 2, "the first announcement");
+            Assert.StartsWith("PRIVMSG #a ", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
             await Pass(TimeSpan.FromMinutes(70));
             Assert.Equal(2, Sent());
 

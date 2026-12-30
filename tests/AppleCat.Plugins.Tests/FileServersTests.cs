@@ -25,6 +25,7 @@ using AppleCat.Core.Tests;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 using FileServers;
+using Microsoft.Extensions.Time.Testing;
 
 namespace AppleCat.Plugins.Tests;
 
@@ -157,7 +158,8 @@ public sealed class FileServersTests : IDisposable
     public void A_file_is_asked_for_only_where_it_was_offered() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
-        await using var t = new TestApp(server.Config("#a", "#b"), folder: Path.Combine(_folder, "data")) { Server = server };
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a", "#b"), clock: clock, folder: Path.Combine(_folder, "data")) { Server = server };
         PluginTests.Install(t, typeof(FileServersPlugin), _folder);
         t.App.Files.AllowsThisComputer = true;
         t.App.Preferences.FileFolder = Path.Combine(_folder, "files");
@@ -183,6 +185,13 @@ public sealed class FileServersTests : IDisposable
         Assert.True(await Type("/packs dog"));
         get.Run(client.List.Rows);
         Assert.True(await Type("/packs wanted"));
+        Assert.EndsWith("waiting for #a", Assert.Single(client.List.Rows).Text, StringComparison.Ordinal);
+        Assert.True(await Type("/set FileServers.patience 1"));
+        clock.Advance(TimeSpan.FromSeconds(59));
+        Assert.True(await Type("/packs wanted"));
+        Assert.EndsWith("waiting for #a", Assert.Single(client.List.Rows).Text, StringComparison.Ordinal);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(await Type("/packs wanted"));
         Assert.EndsWith("failed: Bot offered it in #a, and you or the bot aren't there now", Assert.Single(client.List.Rows).Text, StringComparison.Ordinal);
 
         // Nobody knows the name of a pack that is asked for by its number, whatever the bot calls it.
@@ -200,7 +209,7 @@ public sealed class FileServersTests : IDisposable
         await server.Send(":Bot!u@h PRIVMSG me :\u0001DCC SEND list.txt 2130706433 1 6\u0001");
         await t.Until(() => t.App.Files.All.Any(f => f.Name == "list.txt"), "the list");
         Assert.Equal(TransferState.Offered, t.App.Files.All.Single(f => f.Name == "list.txt").State);
-        Assert.DoesNotContain(server.Received, l => l.StartsWith("PRIVMSG #b", StringComparison.Ordinal) && l.Contains("Song", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), l => l.StartsWith("PRIVMSG #b", StringComparison.Ordinal) && l.Contains("Song", StringComparison.Ordinal));
     });
 
     /// <summary>In a channel nobody can offer files of others, and neither can a list that a bot sends. One that the user has is taken as it is.</summary>
@@ -281,12 +290,228 @@ public sealed class FileServersTests : IDisposable
         }
 
         await Pass(6);
-        Assert.DoesNotContain(server.Received, l => l.EndsWith("xdcc send #2", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), l => l.EndsWith("xdcc send #2", StringComparison.Ordinal));
         t.App.Files.Decline(t.App.Files.All[0]);
         await Pass(6);
         Assert.Equal("PRIVMSG Bot :xdcc send #2", await server.Expect("PRIVMSG Bot"));
         Assert.True(await Commands.TypedAsync(t.App, t.App.Current, "/packs wanted"));
-        Assert.Equal(["cat.txt, Bot, failed: you declined it", "pack 2, Bot, asked for"], client.List!.Rows.Select(r => r.Text));
+        Assert.Equal(["cat.txt, Bot #1, failed: you declined it", "pack 2, Bot #2, asked for"], client.List!.Rows.Select(r => r.Text));
+    });
+
+    [Fact]
+    public void A_file_keeps_the_newest_offer_even_when_scrolling_back() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(_folder, "data")) { Server = server };
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        var client = new Shown();
+        t.App.Client = client;
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me Bot", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("Bot") is not null, "the channel");
+        t.App.Current = t.Conversation("#a");
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+        var now = clock.GetUtcNow();
+        t.Network.Handle(Said("Bot", "#7  2x [6B] current.txt") with { Time = now });
+        t.Network.Handle(Said("Bot", "#7  2x [6B] past.txt") with { Time = now.AddDays(-1), IsHistory = true });
+        Assert.True(await Type("/packs"));
+        Assert.StartsWith("current.txt", Assert.Single(client.List!.Rows).Text, StringComparison.Ordinal);
+        t.Network.Handle(Said("Bot", "#7  2x [6B] changed.txt") with { Time = now });
+        Assert.True(await Type("/packs"));
+        Assert.StartsWith("changed.txt", Assert.Single(client.List.Rows).Text, StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Only_a_new_answer_keeps_a_request_open(bool old) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(_folder, "data")) { Server = server };
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        var client = new Shown();
+        t.App.Client = client;
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me Bot", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("Bot") is not null, "the channel");
+        t.App.Current = t.Conversation("#a");
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+        Assert.True(await Type("/packs get Bot 3"));
+        await server.Expect("PRIVMSG Bot :xdcc send #3");
+        var since = server.Received.Count;
+        t.Network.Handle(Said("Bot", "You are in line") with { Conversation = "Bot", IsHistory = old, Time = clock.GetUtcNow() });
+        clock.Advance(FileQueue.Silence);
+        Assert.True(await Type("/packs wanted"));
+        Assert.Equal(old ? 1 : 0, (await server.Rest(t, since)).Count(l => l == "PRIVMSG Bot :xdcc send #3"));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_bot_that_leaves_after_answering_has_time_to_come_back(bool returns) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(_folder, "data")) { Server = server };
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        var client = new Shown();
+        t.App.Client = client;
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me Bot", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("Bot") is not null, "the channel");
+        t.App.Current = t.Conversation("#a");
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+        Assert.True(await Type("/set FileServers.patience 1"));
+        t.Network.Handle(Said("Bot", "!Bot Cat Song.mp3  ::INFO:: 5.2MB"));
+        Assert.True(await Type("/packs song"));
+        client.List!.Use(client.List.Buttons[0], client.List.Rows);
+        await server.Expect("PRIVMSG #a :!Bot Cat Song.mp3");
+        t.Network.Handle(Said("Bot", "You are in line") with { Conversation = "Bot" });
+        clock.Advance(TimeSpan.FromSeconds(59));
+        await server.Send(":Bot!u@h PART #a");
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("Bot") is null, "the bot leaving");
+        Assert.True(await Type("/packs wanted"));
+        var since = server.Received.Count;
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(await Type("/packs wanted"));
+        Assert.EndsWith("waiting for #a", Assert.Single(client.List.Rows).Text, StringComparison.Ordinal);
+        if (returns)
+        {
+            await server.Send(":Bot!u@h JOIN #a");
+            await t.Until(() => t.Network.Find("#a")?.FindPerson("Bot") is not null, "the bot coming back");
+        }
+        else
+        {
+            clock.Advance(TimeSpan.FromSeconds(59));
+        }
+
+        Assert.True(await Type("/packs wanted"));
+        Assert.Contains(returns ? "asked for" : "failed: Bot offered it in #a", Assert.Single(client.List.Rows).Text, StringComparison.Ordinal);
+        Assert.Equal(returns ? 1 : 0, (await server.Rest(t, since)).Count(l => l == "PRIVMSG #a :!Bot Cat Song.mp3"));
+    });
+
+    [Fact]
+    public void Two_files_wait_through_a_reconnect_and_a_late_join() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(_folder, "data")) { Server = server };
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        var client = new Shown();
+        t.App.Client = client;
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me Bot", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("Bot") is not null, "the channel");
+        t.App.Current = t.Conversation("#a");
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+        t.Network.Handle(Said("Bot", "!Bot Cat Song.mp3  ::INFO:: 5.2MB"));
+        t.Network.Handle(Said("Bot", "!Bot Dog Song.mp3  ::INFO:: 5.2MB"));
+        Assert.True(await Type("/packs song"));
+        client.List!.Use(client.List.Buttons[0], client.List.Rows);
+        Assert.Equal("PRIVMSG #a :!Bot Cat Song.mp3", await server.Expect("PRIVMSG"));
+        server.Hang();
+        await t.Until(() => t.Network.State == AppleCat.Irc.Net.ConnectionState.WaitingToReconnect, "the lost connection");
+        Assert.True(await Type("/packs wanted"));
+        Assert.All(client.List.Rows, r => Assert.EndsWith("waiting for Net", r.Text, StringComparison.Ordinal));
+        t.Network.CheckNow();
+        await server.Accept();
+        await server.Expect("JOIN");
+        var since = server.Received.Count;
+        Assert.True(await Type("/packs wanted"));
+        Assert.All(client.List.Rows, r => Assert.EndsWith("waiting for #a", r.Text, StringComparison.Ordinal));
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me", ":s 366 me #a :End");
+        await t.Until(() => t.Network.Find("#a")?.IsIn == true, "the channel");
+        Assert.True(await Type("/packs wanted"));
+        Assert.DoesNotContain(await server.Rest(t, since), l => l.StartsWith("PRIVMSG ", StringComparison.Ordinal));
+        await server.Send(":Bot!u@h JOIN #a");
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("Bot") is not null, "the bot");
+        Assert.True(await Type("/set FileServers.per_bot 2"));
+        Assert.True(await Type("/packs wanted"));
+        Assert.Equal(["PRIVMSG #a :!Bot Cat Song.mp3", "PRIVMSG #a :!Bot Dog Song.mp3"],
+            (await server.Rest(t, since)).Where(l => l.StartsWith("PRIVMSG ", StringComparison.Ordinal)));
+    });
+
+    [Theory]
+    [InlineData(1999)]
+    [InlineData(2000)]
+    [InlineData(2001)]
+    public void The_list_says_how_many_files_are_missing_and_search_looks_through_all(int count) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock, folder: Path.Combine(_folder, "data"));
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        var client = new Shown();
+        t.App.Client = client;
+        for (var i = 1; i <= count; i++)
+        {
+            var name = i == count ? "zebra" : "cat";
+            t.Network.Handle(Said("Bot", $"#{i}  2x [6B] {name}.txt"));
+        }
+
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/packs txt"));
+        var list = client.List!;
+        Assert.Equal(Math.Min(count, 2000), list.Rows.Count(r => r.Tag is not null && r.Key.StartsWith("Bot#", StringComparison.Ordinal)));
+        if (count == 2001)
+        {
+            var last = list.Rows[^1];
+            Assert.Equal("The first 2000 of 2001. /packs WORDS looks through all", last.Text);
+            Assert.False(ListContent.CanUse(list.Buttons[0], last));
+            Assert.False(ListContent.CanUse(list.Buttons[1], last));
+        }
+        else
+        {
+            Assert.Equal(count, list.Rows.Count);
+            Assert.EndsWith($"{count} files", t.App.Announcer.Last, StringComparison.Ordinal);
+        }
+
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/packs zebra"));
+        Assert.StartsWith("zebra.txt", Assert.Single(list.Rows).Text, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void Packs_with_one_name_can_be_told_apart_in_wanted_files() => OneThread.Run(async () =>
+    {
+        var settings = new Settings { Networks = [new NetworkConfig { Name = "One", Nick = "me" }, new NetworkConfig { Name = "Two", Nick = "me" }] };
+        await using var t = new TestApp(settings: settings, folder: Path.Combine(_folder, "data"));
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        var client = new Shown();
+        t.App.Client = client;
+        foreach (var network in t.App.Networks)
+        {
+            network.Handle(Said("Bot", "#1  2x [6B] cat.txt"));
+            network.Handle(Said("Bot", "#2  2x [6B] cat.txt"));
+            Assert.True(await Commands.TypedAsync(t.App, network.Server, "/packs get Bot 1,2"));
+        }
+
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/packs wanted"));
+        var rows = client.List!.Rows;
+        Assert.Equal(4, rows.Select(r => r.Text).Distinct().Count());
+        Assert.StartsWith("cat.txt, Bot #1 on One,", rows[0].Text, StringComparison.Ordinal);
+        Assert.StartsWith("cat.txt, Bot #2 on Two,", rows[3].Text, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_list_cannot_be_asked_for_without_a_connection() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        t.Network.Handle(Said("Bot", "#7  2x [6B] cat.txt"));
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/packs list Bot"));
+        Assert.Contains("Couldn't ask Bot for its list", t.App.Announcer.Last, StringComparison.Ordinal);
     });
 
     private static MessageEvent Said(string nick, string text) => new() { Sender = new IrcSource(nick, "u", "h"), Conversation = "#a", Text = text, Kind = MessageKind.Message };

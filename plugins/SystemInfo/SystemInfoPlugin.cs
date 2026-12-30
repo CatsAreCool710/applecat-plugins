@@ -140,10 +140,10 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         });
 
         _app = applecat.App;
-        _computer = Ask() ?? _computer;
+        _computer = ThisComputer ?? Ask() ?? _computer;
         foreach (var part in Parts().Where(p => !IsMac || !_notOnMac.Contains(p.Name)).Select(p => IsMac && _onMac.TryGetValue(p.Name, out var its) ? p with { Title = its.Title ?? p.Title, About = its.About } : p))
         {
-            applecat.AddVariable(part.Name, part.About, () => _measured.Value?.GetValueOrDefault(part.Name) ?? Early(part.Name) ?? part.Read());
+            applecat.AddVariable(part.Name, part.About, () => (_measured.Value ?? _early)?.GetValueOrDefault(part.Name) ?? part.Read());
             _parts.Add(part);
         }
 
@@ -151,9 +151,11 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         applecat.OnVariablesWanted(async names =>
         {
             var values = await MeasureAsync(names);
-            _early = new(values, TimeProvider.System.GetTimestamp());
+            _early = values;
         });
         ReadRecord(applecat.DataFolder);
+        _networks = [.. _app.Networks];
+        _app.Networks.CollectionChanged += NetworksChanged;
         _usage = new AppUsage(Path.Combine(applecat.DataFolder, "applecat-usage.txt"), Environment.ProcessId, AppUsage.AppStarted(), static () => DateTime.UtcNow, traffic: AppTraffic);
         applecat.AddTimer(TimeSpan.FromHours(1), () =>
         {
@@ -163,7 +165,11 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         AddFigures(applecat);
 
         // Some parts take a moment to measure, and the window shouldn't wait for them.
-        applecat.OfferStatus("How busy this computer is", "[Processor $cpuload][, memory $memoryload]", TimeSpan.FromSeconds(10), static async fill => await Task.Run(fill),
+        applecat.OfferStatus("How busy this computer is", "[Processor $cpuload][, memory $memoryload]", TimeSpan.FromSeconds(10), async fill =>
+        {
+            _measured.Value = [];
+            return await Task.Run(fill);
+        },
         [
             ("Processor and memory", "[Processor $cpuload][, memory $memoryload]"),
             ("Processor", "[Processor $cpuload]"),
@@ -199,11 +205,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         Task.Run(() => _parts.Where(p => names.Contains(p.Name)).ToDictionary(p => p.Name, Try));
 
     /// <summary>What was measured for a text that is about to be filled in.</summary>
-    private volatile Measured? _early;
-
-    private sealed record Measured(IReadOnlyDictionary<string, string> Values, long At);
-
-    private string? Early(string name) => _early is var (values, at) && TimeProvider.System.GetElapsedTime(at) < TimeSpan.FromSeconds(2) ? values.GetValueOrDefault(name) : null;
+    private volatile IReadOnlyDictionary<string, string>? _early;
 
     private async Task<bool> RunAsync(CommandCall c, Extension applecat, Func<string> format)
     {
@@ -282,6 +284,8 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     /// <summary>This computer, or null on a system that can't be asked much.</summary>
     internal static Computer? Ask() => OperatingSystem.IsWindows() ? new WindowsComputer() : OperatingSystem.IsLinux() ? new LinuxComputer("/", new Remembered(LinuxComputer.Run).Ask)
         : OperatingSystem.IsMacOS() ? new MacComputer("/", new Remembered(LinuxComputer.Run).Ask, LinuxComputer.Run) : null;
+
+    internal Computer? ThisComputer { get; init; }
 
     private Computer _computer = new Unknown();
 
@@ -362,8 +366,8 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("swapused", "Page file in use", "how much of that is in use", () => Size(c.Swap().Used)),
             new("storage", "Storage", "free and total space on its drives", Storage),
             new("drivespace", "Space on each drive", "free and total space on each of its drives, with the names that you gave them", () => OnEach(c.Places()), IsPrivate: true),
-            new("storagefree", "Free storage", "how much is free on all its drives together", () => Size(Whole().Sum(p => Room(p).Free))),
-            new("storagetotal", "All storage", "how much all its drives hold together", () => Size(Whole().Sum(p => Room(p).Total))),
+            new("storagefree", "Free storage", "how much is free on all its drives together", () => FreeSpace(Whole().Select(c.Room))),
+            new("storagetotal", "All storage", "how much all its drives hold together", () => Size(Whole().Sum(p => c.Room(p).Total))),
             new("alldrives", "All drives", "the space on each of its drives and on all together, and nothing when it has only one", AllDrives),
             new("filesystem", "File system", "how files are kept on the system drive, such as NTFS", () => c.Places() is [var first, ..] ? new DriveInfo(first).DriveFormat : ""),
             new("opticaldrives", "Disc drive", "what reads CDs and DVDs", () => string.Join(", ", c.OpticalDrives())),
@@ -393,7 +397,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             new("batterysize", "Battery size", "how much the battery holds when it is full, such as 54 Wh", () => Rounded(c.Battery()?.Holds, "Wh")),
             new("powerplan", "Power plan", "how it saves power, such as Balanced", c.PowerPlan),
             new("uptime", "Up", "how long the computer has been on", () => Length(_computer.Up(), _times())),
-            new("started", "On since", "when the computer was started", () => (DateTime.Now - _computer.Up()).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
+            new("started", "On since", "when the computer was started", () => Started(DateTimeOffset.UtcNow, _computer.Up(), TimeZoneInfo.Local).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
             new("uptimerecord", "Longest up", "the longest that the computer was on, since System info was installed", () => Length(Record(), _times())),
             new("processes", "Processes", "how many programs and services are running", () => Number(System.Diagnostics.Process.GetProcesses().Length)),
             new("threads", "Threads of all programs", "how many threads they have together", () => Number(c.Running().Threads)),
@@ -458,6 +462,8 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             + $" {unit}{(sizes == "GiB" ? "iB" : "B")}";
     }
 
+    internal static DateTime Started(DateTimeOffset now, TimeSpan up, TimeZoneInfo zone) => TimeZoneInfo.ConvertTime(now - up, zone).DateTime;
+
     internal static string LengthOrSeconds(TimeSpan time, string style) => time >= TimeSpan.FromMinutes(1) ? Length(time, style)
         : style == "words" ? Phrases.Count((int)time.TotalSeconds, "second") : Length(time, "long");
 
@@ -502,8 +508,8 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
     private string AllDrives()
     {
         var places = _computer.Places();
-        var rooms = places.Where(p => !_computer.IsWithinAnother(p)).Select(Room).Where(r => r.Total > 0).ToList();
-        return rooms.Count < 2 ? "" : $"by drive {OnEach(places, isNamed: false)}, {Size(rooms.Sum(r => r.Free))} free of {Size(rooms.Sum(r => r.Total))} on all drives";
+        var rooms = places.Where(p => !_computer.IsWithinAnother(p)).Select(_computer.Room).Where(r => r.Total > 0).ToList();
+        return rooms.Count < 2 ? "" : $"by drive {OnEach(places, isNamed: false)}, {FreeSpace(rooms)} free of {Size(rooms.Sum(r => r.Total))} on all drives";
     }
 
     /// <param name="places">Where the drives are.</param>
@@ -513,21 +519,15 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
 
     private bool IsNamedByUser(string place) => _computer.PlaceName(place) is not ("/" or "/home" or "/boot" or [_, ':']);
 
-    private string Space(string place) => Room(place) is { Total: > 0 } room ? $"{Size(room.Free)} free of {Size(room.Total)}" : "";
-
-    private static (long Free, long Total) Room(string place)
+    private string FreeSpace(IEnumerable<(long Free, long Total)> rooms)
     {
-        try
-        {
-            var drive = new DriveInfo(place);
-            return (drive.AvailableFreeSpace, drive.TotalSize);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // It is locked, or there is nothing in it.
-            return default;
-        }
+        var known = rooms.Where(r => r.Total > 0).ToList();
+        return known.Count == 0 ? "" : Free(known.Sum(r => r.Free));
     }
+
+    private string Free(long bytes) => bytes == 0 ? "0 MB" : Size(bytes);
+
+    private string Space(string place) => _computer.Room(place) is { Total: > 0 } room ? $"{Free(room.Free)} free of {Size(room.Total)}" : "";
 
     /// <summary>Caches are too small for the units of everything else.</summary>
     internal static string Caches((long First, long Second, long Third) sizes) => string.Join(", ", new[] { ("L1", sizes.First), ("L2", sizes.Second), ("L3", sizes.Third) }
@@ -553,6 +553,20 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         }
     }
 
+    internal static void WriteRecord(string file, long up, Action<string, string> write)
+    {
+        var next = file + "." + Path.GetRandomFileName();
+        try
+        {
+            write(next, up.ToString(CultureInfo.InvariantCulture));
+            File.Move(next, file, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(next);
+        }
+    }
+
     private void KeepRecord()
     {
         var up = (long)_computer.Up().TotalMilliseconds;
@@ -561,11 +575,11 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             return;
         }
 
-        _record = up;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_recordFile)!);
-            File.WriteAllText(_recordFile, _record.ToString(CultureInfo.InvariantCulture));
+            WriteRecord(_recordFile, up, File.WriteAllText);
+            _record = up;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -581,6 +595,11 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         if (_recordFile.Length > 0)
         {
             KeepRecord();
+        }
+
+        if (_app is not null)
+        {
+            _app.Networks.CollectionChanged -= NetworksChanged;
         }
 
         _usage?.Keep();

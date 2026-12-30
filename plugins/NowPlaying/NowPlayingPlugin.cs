@@ -49,12 +49,15 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     private sealed record Telling(Playing Playing, string? Address = null, string? Site = null);
 
     private readonly AsyncLocal<Telling?> _told = new();
+    private readonly AsyncLocal<IReadOnlyList<Playing>?> _showing = new();
 
     /// <summary>The user asked for it just now, or is the only one to get it, so the name of a file is fine.</summary>
     private readonly AsyncLocal<bool> _isAskedFor = new();
     private Func<string> _fileNames = static () => "off";
     private bool _isLate;
     private bool _isOver;
+    private Exception? _problem;
+    private bool _reported;
 
     /// <summary>A Mac is only offered what its players can tell.</summary>
     internal bool IsMac { get; init; } = OperatingSystem.IsMacOS();
@@ -68,6 +71,10 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     internal Func<Playing, string> AskAddress { get; init; } = Players.AddressOf;
 
     internal Func<Playing, string> AskSite { get; init; } = Players.SiteOf;
+
+    internal Func<Task> AllowPlayers { get; init; } = Players.AllowAsync;
+
+    internal Func<string> WhyNot { get; init; } = Players.WhyNot;
 
     public void Start(Extension applecat)
     {
@@ -99,6 +106,18 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         _fileNames = applecat.AddSetting(new ExtensionSetting("file_names", "Tell a title that is only the name of a file by itself too", "off") { Kind = ExtensionSettingKind.Switch, Tab = Announcing });
 
         _isAnnounced = applecat.AddConversationSetting(_announcing);
+        if (IsMac)
+        {
+            applecat.OnSettingChanged((name, where) =>
+            {
+                if ((name == _announcing.Name && where is not null && _isAnnounced(where) == "on")
+                    || (name == "statusbar" && applecat.Read(applecat.OwnSettings.Single(s => s.Name == name)) == "on"))
+                {
+                    _ = CheckPlayersAsync(applecat, ask: true);
+                }
+            });
+        }
+
         _after = applecat.AddSetting(new ExtensionSetting("announce_after", "Announce a track once it has played (seconds, so that skipped ones aren't)", "30") { Kind = ExtensionSettingKind.Number, Most = 600, Tab = Announcing });
         _every = applecat.AddSetting(new ExtensionSetting("announce_every", "Announce at most once every (minutes, 0 for every track)", "3") { Kind = ExtensionSettingKind.Number, Most = 120, Tab = Announcing });
 
@@ -140,18 +159,24 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         Add("state", "playing or paused", p => p.IsPlaying ? "playing" : "paused");
         Add("percent", "how much of it has played, such as 40%", p => p.Length > TimeSpan.Zero ? (int)(100 * p.Position / p.Length) + "%" : "");
         Add("endsat", "when it will be over by your clock, such as 14:30", p => p.IsPlaying && p.Length > p.Position && p.Speed > 0
-            ? (DateTime.Now + ((p.Length - p.Position) / p.Speed)).ToString("t", CultureInfo.CurrentCulture) : "");
+            ? Ends(DateTimeOffset.UtcNow, (p.Length - p.Position) / p.Speed, TimeZoneInfo.Local).ToString("t", CultureInfo.CurrentCulture) : "");
         Add("shuffle", "shuffle, when the player plays in any order", p => p.IsShuffled ? "shuffle" : "");
         Add("repeat", "repeat track or repeat all, when the player does that", p => p.Repeat);
         Add("link", "its address on the web, when a browser plays it in the tab that it shows, or when the player tells it on Linux", Address, "its address on the web, when a browser or Spotify plays it");
         Add("player", "the app that plays it, such as Spotify or Brave", p => p.Player);
         Add("site", "the site that it is on, such as YouTube or Netflix, when a browser plays it and the site is a known one", Site);
         Add("playedon", "the site that it is on, or the app that plays it when there is none", p => Site(p) is { Length: > 0 } site ? site : p.Player);
-        applecat.AddVariable("players", "every app that has something open", () => string.Join(", ", All().Select(p => p.Player).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)));
+        IEnumerable<string> NamesOfPlayers()
+        {
+            var ignored = Names(_ignored());
+            return All().Select(p => p.Player).Where(p => p.Length > 0 && !ignored.Contains(p, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase);
+        }
+
+        applecat.AddVariable("players", "every app that has something open and isn't ignored", () => string.Join(", ", NamesOfPlayers()));
         applecat.AddVariable("others", "the other apps that have something open, beside the one that is told", () =>
         {
             var here = Now()?.Player ?? "";
-            return string.Join(", ", All().Select(p => p.Player).Where(p => p.Length > 0 && !p.Equals(here, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase));
+            return string.Join(", ", NamesOfPlayers().Where(p => !p.Equals(here, StringComparison.OrdinalIgnoreCase)));
         });
         foreach (var name in new[] { "np", "nowplaying" })
         {
@@ -162,10 +187,10 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
                 (_, words) => words.Count == 1 ? ["all", "auto", "list", "settings", "-me"] : words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? ["on", "off", "list"] : null);
         }
 
-        void Offer(string name, string title, string command) => applecat.AddAction(
-            new ExtensionAction(name, title, t => _ = Commands.DoAsync(applecat.App, t.Conversation!, command)) { Place = ActionPlace.Extras, Group = "Media", IsFor = t => t.Conversation is not null });
-        Offer("hear_playing", "Hear what is playing", "/np -me");
-        Offer("tell_playing", "Tell what is playing", "/np");
+        void Offer(string name, string title, string rest) => applecat.AddAction(
+            new ExtensionAction(name, title, t => _ = RunAsync(new CommandCall(applecat.App, t.Conversation!, rest), applecat, Format)) { Place = ActionPlace.Extras, Group = "Media", IsFor = t => t.Conversation is not null });
+        Offer("hear_playing", "Hear what is playing", "-me");
+        Offer("tell_playing", "Tell what is playing", "");
         // Keys, aliases and messages with some of them don't keep everything else waiting.
         applecat.OnVariablesWanted(async names =>
         {
@@ -176,13 +201,64 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
             }
         });
         applecat.AddTimer(_step, () => Watch(applecat, Format), isRepeated: true);
-        applecat.OfferStatus("What is playing", "$track[ on $player]", _step, StatusAsync,
+        applecat.OfferStatus("What is playing", "$track[ on $player]", _step, fill => StatusAsync(applecat, fill),
         [
             ("Track and app", "$track[ on $player]"),
             ("Only the track", "$track"),
             ("Track and time", "$track[, $progress]"),
             ("Title and artist", "$title[ by $artist]"),
         ]);
+    }
+
+    private bool _checkingPlayers;
+    private bool _askAgain;
+    private bool _toldWhy;
+
+    /// <summary>Only turning a setting on can ask for permission. A setting kept from last time can still need it.</summary>
+    private async Task CheckPlayersAsync(Extension applecat, bool ask)
+    {
+        if (!IsMac || (!ask && _toldWhy))
+        {
+            return;
+        }
+
+        if (_checkingPlayers)
+        {
+            _askAgain |= ask;
+            return;
+        }
+
+        _checkingPlayers = true;
+        try
+        {
+            if (ask)
+            {
+                await AllowPlayers();
+            }
+
+            var why = await Task.Run(WhyNot);
+            if (!_isOver && !_askAgain && !_toldWhy && why.Length > 0)
+            {
+                _toldWhy = true;
+                applecat.App.Announcer.Hint($"{why}. Type /np to ask for permission");
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+        {
+            if (!_isOver)
+            {
+                applecat.Report(e);
+            }
+        }
+        finally
+        {
+            _checkingPlayers = false;
+            if (_askAgain && !_isOver)
+            {
+                _askAgain = false;
+                _ = CheckPlayersAsync(applecat, ask: true);
+            }
+        }
     }
 
     public void Dispose() => Players.Stop();
@@ -225,7 +301,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     ];
 
     private const string Announcing = "Announcing";
-    private static readonly TimeSpan _step = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _step = TrackWatch.Step;
     private readonly ExtensionSetting _announcing = new("announce", "Announce new tracks here", "off") { Kind = ExtensionSettingKind.Switch };
     private Func<Conversation, string> _isAnnounced = static _ => "off";
     private Func<string> _ignoredTitles = static () => "";
@@ -242,9 +318,9 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
             return Answer(c, "-me only goes with /np, since the rest is told to nobody", false);
         }
 
-        if (words is not (["SETTINGS", ..] or ["AUTO", "OFF" or "LIST", ..]))
+        if (words is not (["SETTINGS", ..] or ["AUTO", ..]))
         {
-            await Players.AllowAsync();
+            await AllowPlayers();
         }
 
         switch (isOnlyMe ? null : words.FirstOrDefault())
@@ -267,9 +343,11 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
             case "LIST":
                 await RefreshAsync();
                 var all = _last;
+                var ignored = Names(_ignored());
                 foreach (var one in all)
                 {
-                    c.Show($"{one.Player}, {(one.IsPlaying ? "playing" : "paused")}: {one.Track}");
+                    var note = ignored.Contains(one.Player, StringComparer.OrdinalIgnoreCase) ? " (ignored)" : "";
+                    c.Show($"{one.Player}{note}, {(one.IsPlaying ? "playing" : "paused")}: {(IsBrowserNotice(one) ? "unknown track" : one.Track)}");
                 }
 
                 return Answer(c, all.Count switch { 0 => await NothingAsync("No player is open"), 1 => "1 player listed", var count => $"{count} players listed" }, all.Count > 0);
@@ -289,7 +367,11 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     }
 
     /// <summary>Why there is nothing to tell.</summary>
-    private async Task<string> NothingAsync(string text = "Nothing is playing") => _isLate ? "The player didn't answer in time. Try again" : await Task.Run(Players.WhyNot) is { Length: > 0 } why ? why : text;
+    private async Task<string> NothingAsync(string text = "Nothing is playing") =>
+        _problem is { } problem ? $"The players can't be asked now: {problem.Message}"
+        : _isLate ? "The player didn't answer in time. Try again" : await Task.Run(WhyNot) is { Length: > 0 } why ? why
+        : _last.Any(p => IsBrowserNotice(p) && p.IsPlaying && !Names(_ignored()).Contains(p.Player, StringComparer.OrdinalIgnoreCase))
+            ? "Firefox doesn't tell what is playing" : text;
 
     /// <summary>Asks for the site and the address that a text has on another thread. A browser is only asked when it has one, because that makes the browser work for screen readers.</summary>
     private async Task<Telling> LookUpAsync(Playing playing, string text)
@@ -335,12 +417,32 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     private static async Task WaitAsync(Task task) => await task.WaitAsync(_longPatience).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
 
     /// <summary>For the status bar. The players are asked on another thread, so that the window never waits for them.</summary>
-    private async Task<string?> StatusAsync(Func<string> fill)
+    internal async Task<string?> StatusAsync(Extension applecat, Func<string> fill)
     {
         _isAskedFor.Value = true;
-        var playing = Pick([.. (await Task.Run(AskPlayers)).Select(WebSites.Tidy)]);
-        _told.Value = playing is null ? null : new(playing);
-        return playing is null ? null : fill();
+        await RefreshAsync();
+        if (_problem is { } problem)
+        {
+            if (!_reported && !_isOver)
+            {
+                _reported = true;
+                applecat.Report(problem);
+            }
+
+            return null;
+        }
+
+        _reported = false;
+        _ = CheckPlayersAsync(applecat, ask: false);
+        _showing.Value = _last;
+        if (Pick(_last) is not { } playing)
+        {
+            return null;
+        }
+
+        var format = applecat.OwnSettings.Single(s => s.Name == "statusbar_format");
+        _told.Value = await LookUpAsync(playing, applecat.Read(format));
+        return fill();
     }
 
     private static bool Answer(CommandCall c, string text, bool isDone)
@@ -358,7 +460,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     /// <summary>The same for the plugin itself, since two networks can have one name.</summary>
     private static string Key(Conversation where) => $"{where.Network.Config.Id}/{where.Name}";
 
-    private List<Conversation> Announced(Extension applecat) => [.. applecat.App.Conversations.Where(c => c.IsTalk && _isAnnounced(c) == "on")];
+    private List<Conversation> Announced(Extension applecat) => [.. applecat.App.AllConversations.Where(c => c.IsTalk && _isAnnounced(c) == "on")];
 
     private static bool CanTell(Conversation where) => where.Network.IsConnected && (where.Kind != ConversationKind.Channel || where.IsIn);
 
@@ -421,7 +523,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     /// <summary>Looks what plays now, and tells it where it is time to. They are asked on another thread, and the answer is taken the next time.</summary>
     private void Watch(Extension applecat, Func<string> format)
     {
-        var all = applecat.App.Conversations.Where(c => c.IsTalk).GroupBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var all = applecat.App.AllConversations.Where(c => c.IsTalk).GroupBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var places = _watch.Look(all.Select(c => (c.Key, _isAnnounced(c.Value) == "on")));
         if (places.Count == 0)
         {
@@ -430,6 +532,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
             return;
         }
 
+        _ = CheckPlayersAsync(applecat, ask: false);
         if (_asked is { IsCompleted: false })
         {
             return;
@@ -481,7 +584,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         foreach (var place in places)
         {
             // It can be turned off, or the conversation closed, while the browser was asked.
-            if (!_isOver && applecat.App.Conversations.Contains(place) && _isAnnounced(place) == "on" && CanTell(place))
+            if (!_isOver && applecat.App.AllConversations.Contains(place) && _isAnnounced(place) == "on" && CanTell(place))
             {
                 await applecat.TellAsync(place, text);
             }
@@ -500,21 +603,28 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         var names = Names(ignored);
         var first = Names(preferred);
         var titles = Lines(ignoredTitles);
-        var known = all.Where(p => p.Title.Length > 0 && !names.Contains(p.Player, StringComparer.OrdinalIgnoreCase)
+        var known = all.Where(p => p.Title.Length > 0 && !IsBrowserNotice(p) && !names.Contains(p.Player, StringComparer.OrdinalIgnoreCase)
             && !titles.Exists(t => FileSystemName.MatchesSimpleExpression(t, p.Title) || FileSystemName.MatchesSimpleExpression(t, p.Track)))
             .OrderBy(p => Array.FindIndex(first, n => n.Equals(p.Player, StringComparison.OrdinalIgnoreCase)) is >= 0 and var place ? place : first.Length).ToList();
         return known.Find(p => p.IsPlaying) ?? (takesPaused ? known.FirstOrDefault() : null);
     }
 
+    // The words of this notice depend on the language of the browser.
+    private static bool IsBrowserNotice(Playing p) => p.Player.Equals("Firefox", StringComparison.OrdinalIgnoreCase)
+        && p.Artist.Length == 0 && p.Album.Length == 0
+        && (p.Title.StartsWith(p.Player, StringComparison.OrdinalIgnoreCase) || p.Title.EndsWith(p.Player, StringComparison.OrdinalIgnoreCase));
+
+    internal static DateTime Ends(DateTimeOffset now, TimeSpan left, TimeZoneInfo zone) => TimeZoneInfo.ConvertTime(now + left, zone).DateTime;
+
     internal static string Length(TimeSpan time) => time <= TimeSpan.Zero ? "" : Phrases.Duration(time, DurationStyle.Clock);
 
     /// <summary>Its address. A browser is only asked for it when a text has it, because that makes the browser work for screen readers.</summary>
-    private string Address(Playing playing) => _told.Value?.Address ?? Of(playing)?.Address ?? (playing.Address.Length > 0 ? playing.Address : Ask(playing, AskAddress));
+    private string Address(Playing playing) => _told.Value?.Address ?? Of(playing)?.Address ?? (playing.Address.Length > 0 ? playing.Address : _showing.Value is null ? Ask(playing, AskAddress) : "");
 
     /// <summary>The site that it is on. The same goes for it, unless the title of a window tells it.</summary>
     private string Site(Playing playing)
     {
-        var site = _told.Value?.Site ?? Of(playing)?.Site ?? (playing.Site.Length > 0 ? playing.Site : Ask(playing, AskSite));
+        var site = _told.Value?.Site ?? Of(playing)?.Site ?? (playing.Site.Length > 0 ? playing.Site : _showing.Value is null ? Ask(playing, AskSite) : "");
 
         // Some sites only say their own name, and Netflix on Netflix says it twice.
         return site.Equals(playing.Title, StringComparison.OrdinalIgnoreCase) || site.Equals(playing.Player, StringComparison.OrdinalIgnoreCase) ? "" : site;
@@ -555,6 +665,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     private void Keep(Task<IReadOnlyList<Playing>> asked)
     {
         _isLate = !asked.IsCompleted;
+        _problem = asked.Exception?.GetBaseException();
         if (asked.IsCompletedSuccessfully)
         {
             (_last, _toldAt) = ([.. asked.Result.Select(WebSites.Tidy)], TimeProvider.System.GetTimestamp());
@@ -571,6 +682,11 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     /// <summary>What every player has open. One question is enough for all the variables in a text.</summary>
     private IReadOnlyList<Playing> All()
     {
+        if (_showing.Value is { } shown)
+        {
+            return shown;
+        }
+
         lock (_asking)
         {
             if (_askedAt != 0 && TimeProvider.System.GetElapsedTime(_askedAt) < _fresh)

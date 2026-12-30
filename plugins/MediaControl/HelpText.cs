@@ -32,12 +32,12 @@ internal static class HelpText
         - `/media play`: plays, and pause, toggle, stop, next and prev do what they say
         - `/media forward`: goes on by some seconds, and back goes back. `/media back 1:00` goes back a minute
         - `/media seek 2:30`: goes to that time, and `/media seek 50%` to the middle
-        - `/media volume 40`: sets how loud the player is. up, down and +5 work too
+        - `/media volume 40`: sets how loud the player is. up, down and +5 work too. Up stops at 100% and leaves a higher volume alone
         - `/media mute`: turns its sound off, and on again
         - `/media unmute`: turns its sound back on
-        - `/media repeat all`: repeats everything. The others are track and off
+        - `/media repeat all`: repeats everything. The others are track and off. Winamp and WACUP have only all and off
         - `/media speed 1.5`: plays faster, where the player can do that. On the Mac, Apple Music and Spotify have no speed control
-        - `/media list`: lists the players that are open
+        - `/media list`: lists the players that are open. When several have the same name, use the number shown, as in `/media use Chrome 2` or `/media pause -player "Chrome 2"`
         - `/media use VLC`: always controls VLC, and `/media use auto` whichever plays
         - `/media next -player VLC`: does something with VLC only this time
 

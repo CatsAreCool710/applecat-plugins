@@ -31,9 +31,13 @@ public sealed class MediaTests
 
         public Playing Now { get; set; } = new("One", name) { Artist = "Ann", IsPlaying = true, Length = TimeSpan.FromSeconds(200), Position = TimeSpan.FromSeconds(60), Volume = 50 };
 
+        public object Id { get; init; } = new();
+
         public bool IsMuted { get; private set; }
 
         public HashSet<Deed> Cannot { get; } = [];
+
+        public IReadOnlyList<string> Repeats { get; init; } = IPlayer.AllRepeats;
 
         public bool Refuses { get; set; }
 
@@ -144,6 +148,59 @@ public sealed class MediaTests
         Assert.Equal("No player is open", (await media.RunAsync("next", new() { Ignored = ["brave"] })).Text);
     }
 
+    [Theory]
+    [InlineData("up", 125, "Volume 125%, that is the most from here")]
+    [InlineData("+5", 125, "Volume 125%, that is the most from here")]
+    [InlineData("down", 115, "Volume 115%")]
+    [InlineData("80", 80, "Volume 80%")]
+    public async Task A_player_can_be_louder_than_a_hundred_percent(string how, int level, string answer)
+    {
+        var its = new Pretend("VLC");
+        its.Now = its.Now with { Volume = 125 };
+        var said = await With(its).RunAsync("volume " + how, new());
+        Assert.Equal(level, its.Now.Volume);
+        Assert.Equal(answer, said.Text);
+        Assert.Equal(level == 125, its.Done.Count == 0);
+    }
+
+#if WINDOWS
+    [Theory]
+    [InlineData("Winamp")]
+    [InlineData("WACUP")]
+    public async Task A_window_player_turns_repeat_on_and_off(string name)
+    {
+        IPlayer window = new WindowPlayer(0, 0, new("Song", name), false, "");
+        var player = new Pretend(name) { Repeats = window.Repeats };
+        var media = With(player);
+        Assert.Equal("Repeat all", (await media.RunAsync("repeat", new())).Text);
+        Assert.Equal("Repeat off", (await media.RunAsync("repeat", new())).Text);
+        var answer = await media.RunAsync("repeat one", new());
+        Assert.False(answer.IsDone);
+        Assert.Equal(name + " only has repeat off and all", answer.Text);
+    }
+#endif
+
+    [Fact]
+    public async Task Two_players_with_the_same_name_keep_their_turn()
+    {
+        var first = new Pretend("Chrome");
+        var second = new Pretend("Chrome");
+        first.Now = first.Now with { IsPlaying = false, Title = "Two" };
+        IPlayer[] players = [first, second];
+        var media = With(players);
+        Assert.True((await media.RunAsync("pause", new())).IsDone);
+        Assert.True((await media.RunAsync("play", new())).IsDone);
+        Assert.Empty(first.Done);
+        Assert.Equal([Deed.Pause, Deed.Play], second.Done.Select(d => d.Deed));
+        var list = await media.RunAsync("list", new());
+        Assert.StartsWith("Chrome 2, playing", list.Lines[1], StringComparison.Ordinal);
+        (players[0], players[1]) = (players[1], players[0]);
+        Assert.Equal("Chrome 2", (await media.RunAsync("use Chrome 2", new())).Player);
+        Assert.Equal("Paused, Chrome 2", (await media.RunAsync("pause -player \"Chrome 2\"", new())).Text);
+        Assert.Equal("Playing: Ann - One, Chrome 2", (await media.RunAsync("play", new() { Player = "Chrome 2" })).Text);
+        Assert.Empty(first.Done);
+    }
+
     [Fact]
     public async Task The_right_player_is_chosen()
     {
@@ -183,6 +240,8 @@ public sealed class MediaTests
 
     private sealed class Stuck(Playing now) : IPlayer
     {
+        public object Id => now.Player;
+
         public Playing Now => now;
 
         public bool IsMuted => false;

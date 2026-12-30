@@ -58,29 +58,46 @@ internal sealed class Watch(TimeProvider clock)
 
         /// <summary>They aren't in the channel now.</summary>
         public bool HasLeft { get; set; }
-
-        /// <summary>Someone else was there with their address at the same time, so the address alone doesn't tell who it is any more.</summary>
-        public bool IsShared { get; set; }
     }
 
     /// <summary>Takes in what someone said. Returns what is wrong with it, or null.</summary>
-    public string? See(Who who, string text, Limits limits)
+    public string? See(Who who, string text, Limits limits, DateTimeOffset sent = default)
     {
         var now = clock.GetUtcNow();
-        var record = Of(who, now);
+        var record = Of(who, now, out var previous);
+
+        // A slow connection can deliver several messages together. Keep the local clock for the grace period.
+        var at = sent == default || sent > now ? now : sent;
+        if (record.Lines.Count > 0)
+        {
+            var last = record.Lines[^1].At;
+            if (sent > now && last < previous)
+            {
+                // The server clock may be ahead on every line. Count only the time between arrivals.
+                at = now <= previous ? last : last.ToUniversalTime() + (now - previous);
+            }
+
+            if (at < last)
+            {
+                at = last;
+            }
+        }
 
         // Only what a rule needs is kept, and only for as long.
         var (flood, repeat) = (limits.FloodLines > 0 ? limits.FloodTime : TimeSpan.Zero, limits.RepeatTimes > 0 ? limits.RepeatTime : TimeSpan.Zero);
         var longest = flood > repeat ? flood : repeat;
-        bool IsOld(DateTimeOffset at) => longest == TimeSpan.Zero || now - at > longest;
         if (now - _sweptAt > TimeSpan.FromMinutes(1))
         {
             _sweptAt = now;
-            _people.ForEach(p => p.Lines.RemoveAll(l => IsOld(l.At)));
+            foreach (var idle in _people.Where(p => now - p.Last > longest))
+            {
+                idle.Lines.Clear();
+            }
+
             _people.RemoveAll(p => p != record && p.Lines.Count == 0 && p.Offended is null);
         }
 
-        record.Lines.RemoveAll(l => IsOld(l.At));
+        record.Lines.RemoveAll(l => longest == TimeSpan.Zero || at - l.At > longest);
         if (now - record.Offended < Grace)
         {
             return null;
@@ -88,12 +105,12 @@ internal sealed class Watch(TimeProvider clock)
 
         if (longest > TimeSpan.Zero)
         {
-            record.Lines.Add((now, limits.RepeatTimes > 0 ? text.Trim() : ""));
+            record.Lines.Add((at, limits.RepeatTimes > 0 ? text.Trim() : ""));
             record.Lines.RemoveRange(0, Math.Max(0, record.Lines.Count - MostLines));
         }
 
-        var reason = limits.FloodLines > 0 && record.Lines.Count(l => now - l.At <= limits.FloodTime) >= limits.FloodLines ? "Too many messages at once"
-            : limits.RepeatTimes > 0 && record.Lines.Count(l => now - l.At <= limits.RepeatTime && l.Text.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase)) >= limits.RepeatTimes
+        var reason = limits.FloodLines > 0 && record.Lines.Count(l => at - l.At <= limits.FloodTime) >= limits.FloodLines ? "Too many messages at once"
+            : limits.RepeatTimes > 0 && record.Lines.Count(l => at - l.At <= limits.RepeatTime && l.Text.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase)) >= limits.RepeatTimes
                 ? "Saying the same again and again"
             : IsShouting(text, limits) ? "Writing in capitals"
             : limits.Words.Any(w => IsIn(w, text)) ? "Words that aren't wanted here"
@@ -110,7 +127,7 @@ internal sealed class Watch(TimeProvider clock)
     public int Offend(Who who, TimeSpan forget)
     {
         var now = clock.GetUtcNow();
-        var record = Of(who, now);
+        var record = Of(who, now, out _);
         record.Offences = now - record.Offended <= forget ? record.Offences + 1 : 1;
         record.Offended = now;
         return record.Offences;
@@ -119,7 +136,7 @@ internal sealed class Watch(TimeProvider clock)
     /// <summary>The same person has another nick now.</summary>
     public void Rename(string nick, string now)
     {
-        foreach (var record in _people.Where(p => p.Nick.Equals(nick, StringComparison.OrdinalIgnoreCase)))
+        foreach (var record in _people.Where(p => !p.HasLeft && p.Nick.Equals(nick, StringComparison.OrdinalIgnoreCase)))
         {
             record.Nick = now;
         }
@@ -128,50 +145,25 @@ internal sealed class Watch(TimeProvider clock)
     /// <summary>Someone left the channel, or its server lost them.</summary>
     public void Left(Who who)
     {
-        foreach (var record in _people)
+        foreach (var record in _people.Where(p => !p.HasLeft && p.Nick.Equals(who.Nick, StringComparison.OrdinalIgnoreCase)))
         {
-            if (record.Nick.Equals(who.Nick, StringComparison.OrdinalIgnoreCase))
-            {
-                (record.HasLeft, record.IsShared) = (true, record.IsShared || !who.IsAlone);
-            }
-            else if (HasAddress(record, who))
-            {
-                // Whoever is still remembered with this address was there with them.
-                record.IsShared = true;
-            }
+            record.HasLeft = true;
         }
     }
 
-    /// <summary>
-    /// Someone came into the channel. Who comes from the address of someone who left is taken for
-    /// them, so that nobody starts over with a new nick, unless others were ever there with it too.
-    /// </summary>
+    /// <summary>Remember a returning person even if they change their nick before speaking.</summary>
     public void Came(Who who)
     {
-        var same = _people.Where(p => HasAddress(p, who)).ToList();
-        if (!who.IsAlone)
+        if (_people.Find(p => Is(p, who)) is { } record)
         {
-            same.ForEach(p => p.IsShared = true);
-        }
-
-        if (same.Exists(p => p.Nick.Equals(who.Nick, StringComparison.OrdinalIgnoreCase)))
-        {
-            return;
-        }
-
-        if (same.Where(p => p is { HasLeft: true, IsShared: false } && (string.IsNullOrEmpty(who.Account) || p.Account is null || p.Account.Equals(who.Account, StringComparison.OrdinalIgnoreCase)))
-            .MaxBy(p => p.Last) is { } before)
-        {
-            (before.Nick, before.HasLeft) = (who.Nick, false);
+            (record.Nick, record.HasLeft) = (who.Nick, false);
         }
     }
-
-    private static bool HasAddress(Record it, Who who) => who.Address is not null && who.Address.Equals(it.Address, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>How many people and lines it remembers.</summary>
     internal (int People, int Lines) Size => (_people.Count, _people.Sum(p => p.Lines.Count));
 
-    private Record Of(Who who, DateTimeOffset now)
+    private Record Of(Who who, DateTimeOffset now, out DateTimeOffset previous)
     {
         if (_people.Find(p => Is(p, who)) is not { } record)
         {
@@ -184,9 +176,10 @@ internal sealed class Watch(TimeProvider clock)
             _people.Add(record = new Record());
         }
 
+        previous = record.Last;
         (record.Nick, record.Address, record.Last) = (who.Nick, who.Address ?? record.Address, now);
         record.Account = string.IsNullOrEmpty(who.Account) ? record.Account : who.Account;
-        (record.HasLeft, record.IsShared) = (false, record.IsShared || (who.Address is not null && !who.IsAlone));
+        record.HasLeft = false;
         return record;
     }
 
@@ -196,7 +189,7 @@ internal sealed class Watch(TimeProvider clock)
     /// </summary>
     private static bool Is(Record it, Who who) =>
         !string.IsNullOrEmpty(who.Account) && it.Account is not null ? it.Account.Equals(who.Account, StringComparison.OrdinalIgnoreCase)
-        : who.Address is null || it.Address is null ? it.Nick.Equals(who.Nick, StringComparison.OrdinalIgnoreCase)
+        : who.Address is null || it.Address is null ? !it.HasLeft && it.Nick.Equals(who.Nick, StringComparison.OrdinalIgnoreCase)
         : it.Address.Equals(who.Address, StringComparison.OrdinalIgnoreCase) && it.Nick.Equals(who.Nick, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsShouting(string text, Limits limits)

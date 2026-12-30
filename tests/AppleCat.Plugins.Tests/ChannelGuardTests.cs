@@ -55,6 +55,75 @@ public sealed class ChannelGuardTests
     }
 
     [Theory]
+    [InlineData(4, false)]
+    [InlineData(1, true)]
+    public void A_server_one_second_ahead_still_leaves_time_between_messages(int apart, bool flood)
+    {
+        var (watch, clock) = Watching();
+        var limits = Usual with { FloodLines = 8 };
+        for (var i = 0; i < 8; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(apart));
+            var reason = watch.See(new("ann"), $"message {i}", limits, clock.GetUtcNow().AddSeconds(1));
+            Assert.Equal(i == 7 && flood ? "Too many messages at once" : null, reason);
+        }
+    }
+
+    [Fact]
+    public void A_late_group_stays_together_when_only_the_last_time_is_ahead()
+    {
+        var (watch, clock) = Watching();
+        var now = clock.GetUtcNow();
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Null(watch.See(new("ann"), $"message {i}", Usual, now.AddSeconds(i - 30)));
+        }
+
+        Assert.Equal("Too many messages at once", watch.See(new("ann"), "one more", Usual, now.AddSeconds(1)));
+    }
+
+    [Fact]
+    public void A_server_one_second_ahead_still_leaves_time_between_repeated_words()
+    {
+        var (watch, clock) = Watching();
+        for (var i = 0; i < 3; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(31));
+            Assert.Null(watch.See(new("ann"), "hello", Usual, clock.GetUtcNow().AddSeconds(1)));
+        }
+    }
+
+    private sealed class ChangingClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public void An_early_message_can_be_followed_by_a_change_of_clock()
+    {
+        var clock = new ChangingClock();
+        var watch = new Watch(clock);
+        Assert.Null(watch.See(new("ann"), "first", Usual, DateTimeOffset.MinValue.AddSeconds(1)));
+        clock.Now = clock.Now.AddSeconds(-10);
+        Assert.Null(watch.See(new("ann"), "second", Usual, clock.Now.AddSeconds(1)));
+    }
+
+    [Fact]
+    public void Putting_the_clock_back_and_forward_leaves_no_line_in_the_future()
+    {
+        var clock = new ChangingClock();
+        var watch = new Watch(clock);
+        var limits = Usual with { FloodLines = 3 };
+        foreach (var seconds in new[] { 0, -10, 10, 11, 19 })
+        {
+            clock.Now = DateTimeOffset.UnixEpoch.AddSeconds(seconds);
+            Assert.Null(watch.See(new("ann"), $"message {seconds}", limits, seconds <= 10 ? clock.Now.AddSeconds(1) : clock.Now));
+        }
+    }
+
+    [Theory]
     [InlineData("WHY DOES NOBODY EVER ANSWER ME", "Writing in capitals")]
     [InlineData("LOL OK", null)]
     [InlineData("NASA and ESA are launching a new telescope", null)]
@@ -88,11 +157,13 @@ public sealed class ChannelGuardTests
         Assert.Equal(1, Offend("bob", "u@h", "bobsaccount"));
         Assert.Equal(2, Offend("ann2", "x@elsewhere", "AnnsAccount"));
 
-        // Without an account the address tells, and who comes back with a new nick starts nothing over.
+        // With no account it takes both the address and the nick to recognize someone.
         Assert.Equal(1, Offend("dan", "d@h2"));
         watch.Left(new("dan", "d@h2", IsAlone: true));
         watch.Came(new("dan2", "d@h2", IsAlone: true));
-        Assert.Equal(2, Offend("dan2", "d@h2"));
+        Assert.Equal(1, Offend("dan2", "d@h2"));
+        watch.Came(new("dan", "d@h2", IsAlone: true));
+        Assert.Equal(2, Offend("dan", "d@h2"));
         Assert.Equal(1, Offend("eve", "d@h2", isAlone: false));
         watch.Rename("eve", "fay");
         Assert.Equal(2, Offend("fay", "d@h2", isAlone: false));
@@ -238,6 +309,14 @@ public sealed class ChannelGuardTests
         }, "the clones", 15);
         Assert.True(await Type("/clones"));
         Assert.Contains("have the same address", t.Listener.Said[^1], StringComparison.Ordinal);
+        var count = channel.Lines.Count;
+        Assert.False(await Type("/clones -all"));
+        Assert.Contains("-all", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.Contains("/find_clones", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.Contains("/user_clones -all", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain(channel.Lines.Skip(count), l => l.Text.Contains("host3", StringComparison.Ordinal));
+        Assert.False(await Type("/find_clones ann"));
+        Assert.Contains("ann", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/clones"));
 
         // Another one with the same command, which was loaded first, changes nothing in the menu, and there is a name that only this one has.
@@ -263,13 +342,139 @@ public sealed class ChannelGuardTests
         }
     });
 
+    [Theory]
+    [InlineData(false, "kick", false, false, null)]
+    [InlineData(true, "kick", false, false, null)]
+    [InlineData(false, "ban", false, false, "*!*@web")]
+    [InlineData(true, "ban", false, false, "*!*@web")]
+    [InlineData(null, "third", false, false, "*!*@web")]
+    [InlineData(null, "third", true, true, "$a:alice")]
+    [InlineData(null, "third", true, false, null)]
+    [InlineData(null, "unsupported", true, true, null)]
+    public void Protection_stops_only_the_person_who_flooded(bool? script, string step, bool shared, bool account, string? mask) => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        if (script is { } other)
+        {
+            await PluginTests.OtherCommand(t, other, step == "kick" ? "kick" : "kickban");
+        }
+
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept("extended-join");
+        await server.Expect("JOIN #a");
+        if (step != "unsupported")
+        {
+            await server.Send(":s 005 me EXTBAN=$,ajrxz :ok");
+        }
+
+        await server.Send(":me!u@h JOIN #a * :Me", ":s 353 me = #a :@me", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/protect on"));
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/set ChannelGuard.words spam"));
+        if (shared)
+        {
+            await server.Send(":bob!other@web JOIN #a * :Bob");
+        }
+
+        var join = $":ann!u@web JOIN #a {(account ? "alice" : "*")} :Ann";
+        await server.Send(join);
+        if (script is null)
+        {
+            await server.Send(":ann!u@web PRIVMSG #a :spam");
+            Assert.StartsWith("NOTICE ann ", await server.Expect("NOTICE"), StringComparison.Ordinal);
+            clock.Advance(Watch.Grace);
+            await server.Send(":ann!u@web PRIVMSG #a :spam");
+            Assert.Equal("KICK #a ann :Words that aren't wanted here", await server.Expect("KICK"));
+            await server.Send(":me!u@h KICK #a ann :Bye", join);
+            clock.Advance(Watch.Grace);
+        }
+        else
+        {
+            Assert.True(await Commands.TypedAsync(t.App, channel, "/set ChannelGuard.first " + step));
+        }
+
+        var since = server.Received.Count;
+        await server.Send(":ann!u@web PRIVMSG #a :spam", ":me!u@h PRIVMSG #a :end");
+        await t.Until(() => channel.Lines.Any(l => l.Text == "end"), "the message after the warning");
+        Assert.Equal("KICK #a ann :Words that aren't wanted here", await server.Expect("KICK #a ann"));
+        var sent = await server.Rest(t, since);
+        Assert.Single(sent, l => l.StartsWith("KICK ", StringComparison.Ordinal));
+        Assert.DoesNotContain(sent, l => l.StartsWith("PRIVMSG ", StringComparison.Ordinal));
+        Assert.Equal(mask is null ? [] : new[] { $"MODE #a +b {mask}" }, sent.Where(l => l.StartsWith("MODE #a +b ", StringComparison.Ordinal)));
+        if (shared && mask is null)
+        {
+            Assert.Contains(channel.Lines, l => l.Text.Contains("share", StringComparison.Ordinal));
+        }
+    });
+
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(1, true)]
+    [InlineData(0, true)]
+    [InlineData(-1, true)]
+    [InlineData(-2, true)]
+    public void A_flood_depends_on_when_the_messages_were_sent(int apart, bool flood) => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :@me ann", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/protect on"));
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/set ChannelGuard.flood_lines 8"));
+        var since = server.Received.Count;
+        for (var i = 0; i < 8; i++)
+        {
+            t.Network.Handle(new MessageEvent
+            {
+                Sender = new IrcSource("ann", "u", "h"),
+                Conversation = "#a",
+                Text = $"message {i}",
+                Kind = MessageKind.Message,
+                Time = clock.GetUtcNow().AddSeconds(apart switch
+                {
+                    -1 => i switch { 3 => -90, 5 => 120, _ => 0 },
+                    -2 => i == 7 ? 60 : i - 36,
+                    _ => (i - 7) * apart,
+                }),
+            });
+            if (i == 6)
+            {
+                Assert.DoesNotContain(await server.Rest(t, since), l => l.StartsWith("NOTICE ann ", StringComparison.Ordinal));
+            }
+        }
+
+        var sent = await server.Rest(t, since);
+        Assert.Equal(flood ? 1 : 0, sent.Count(l => l.StartsWith("NOTICE ann :#a: Too many messages", StringComparison.Ordinal)));
+    });
+
+    [Fact]
+    public void The_number_in_the_help_is_the_first_message_too_many() =>
+        Assert.Contains("8 messages within", ChannelGuard.HelpText.All, StringComparison.Ordinal);
+
     /// <summary>All of them are here with one address and without an account, as guests of a web page are.</summary>
     [Fact]
     public void A_flood_is_only_blamed_on_who_made_it() => OneThread.Run(async () =>
     {
         using var folder = new Folder();
         using var server = new ScriptedServer();
-        await using var t = new TestApp(server.Config("#a"), clock: null, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(folder.Path, "data")) { Server = server };
         PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
         var connecting = t.Network.ConnectAsync();
         await server.Accept();
@@ -286,13 +491,111 @@ public sealed class ChannelGuardTests
         await server.Send([":ann!guest@web JOIN #a", ":bob!guest@web JOIN #a", .. Lines("ann", 5), ":ann!guest@web PART #a", .. Lines("bob", 1), ":bob!guest@web PRIVMSG #a :spam"]);
         Assert.StartsWith("NOTICE bob :#a: Words that aren't wanted here", await Ticking(t, server.Expect("NOTICE")), StringComparison.Ordinal);
 
-        // Someone who was alone there, and comes back with a new nick after a kick, is the same.
+        // The next guest with that address starts with a warning of their own.
         await server.Send([":dan!dan@home JOIN #a", ":dan!dan@home PRIVMSG #a :spam"]);
         Assert.StartsWith("NOTICE dan ", await Ticking(t, server.Expect("NOTICE")), StringComparison.Ordinal);
         await server.Send([":me!u@h KICK #a dan :Bye", ":dan2!dan@home JOIN #a"]);
-        await Task.Delay(Watch.Grace + TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
+        clock.Advance(Watch.Grace);
         await server.Send(":dan2!dan@home PRIVMSG #a :spam");
-        Assert.Equal("KICK #a dan2 :Words that aren't wanted here", await Ticking(t, server.Expect("KICK")));
+        Assert.StartsWith("NOTICE dan2 ", await Ticking(t, server.Expect("")), StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData("-x+l 50", "+l 10", "+l 50")]
+    [InlineData("+l-x 50", "+l 10", "+l 50")]
+    [InlineData("-x+l 50", "+xl 7 10", "-x+l 7 50")]
+    [InlineData("+l-x 50", "+xl 7 10", "+l-x 50 7")]
+    [InlineData("+xl 8 50", "+xl 7 10", "+x+l 8 50")]
+    public void Removing_a_mode_leaves_the_value_for_the_limit(string modes, string before, string expected) => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":s 005 me CHANMODES=b,x,l,nt :ok", ":me!u@h JOIN #a", ":s 353 me = #a :@me", ":s 366 me #a :End", ":s 324 me #a " + before);
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true, KnowsModes: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        var since = server.Received.Count;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/modelock " + modes));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        t.App.Tick();
+        Assert.Equal("MODE #a " + expected, Assert.Single(await server.Rest(t, since), l => l.StartsWith("MODE #a ", StringComparison.Ordinal)));
+    });
+
+    [Theory]
+    [InlineData("+nn", "n")]
+    [InlineData("+n-n", "n")]
+    [InlineData("+ll 5 6", "l")]
+    [InlineData("+Z", "Z")]
+    [InlineData("+s", "s")]
+    public void Only_modes_the_channel_can_keep_are_accepted(string modes, string letter) => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(folder.Path, "data")) { Server = server };
+        var it = PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":s 005 me CHANMODES=b,x,l,nt :ok", ":me!u@h JOIN #a", ":s 353 me = #a :@me", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/modelock +nt"));
+        Assert.False(await Commands.TypedAsync(t.App, channel, "/modelock " + modes));
+        Assert.Contains(letter, t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Equal("+nt", it.Read(it.SettingsOf(channel).Single(o => o.Name == "mode_lock"), channel));
+    });
+
+    [Fact]
+    public void Ten_changes_in_an_hour_also_end_a_quarrel() => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :@me ann", ":s 366 me #a :End", ":s 324 me #a +n");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true, KnowsModes: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/modelock +n"));
+        for (var i = 0; i < 11; i++)
+        {
+            clock.Advance(TimeSpan.FromMinutes(i == 1 ? 61 : 2));
+            await server.Send(":ann!u@h MODE #a -n");
+            await t.Until(() => !channel.HasMode('n'), "the change");
+            var since = server.Received.Count;
+            clock.Advance(TimeSpan.FromSeconds(2));
+            t.App.Tick();
+            if (i == 10)
+            {
+                Assert.Contains(channel.Lines, l => l.Text.EndsWith("Type /modelock +n to go on", StringComparison.Ordinal));
+                Assert.DoesNotContain(await server.Rest(t, since), l => l.StartsWith("MODE #a +", StringComparison.Ordinal));
+            }
+            else
+            {
+                Assert.Equal("MODE #a +n", Assert.Single(await server.Rest(t, since), l => l.StartsWith("MODE #a +", StringComparison.Ordinal)));
+                await server.Send(":me!u@h MODE #a +n");
+                await t.Until(() => channel.HasMode('n'), "the mode");
+            }
+        }
+
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/modelock +n"));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        t.App.Tick();
+        Assert.Equal("MODE #a +n", await server.Expect("MODE #a +n"));
     });
 
     [Fact]
@@ -479,6 +782,44 @@ public sealed class ChannelGuardTests
         Assert.False(await Type("/autovoice add"));
     });
 
+    [Fact]
+    public void Op_is_not_given_to_someone_removed_after_the_first_line() => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(folder.Path, "data")) { Server = server };
+        var plugin = new ChannelGuardPlugin();
+        Apart.Start(t, plugin, "ChannelGuard");
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept("extended-join");
+        await server.Expect("JOIN #a");
+        await server.Send(":s 005 me MODES=1 :ok", ":me!u@h JOIN #a * :Me", ":s 353 me = #a :@me", ":s 366 me #a :End",
+            ":ann!a@h JOIN #a alice :Ann", ":bob!b@h JOIN #a bob :Bob", ":cat!c@h JOIN #a cat :Cat");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("cat") is not null, "all three people");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/set ChannelGuard.ops alice bob cat"));
+        var since = server.Received.Count;
+        var first = "";
+        var removed = "";
+        async Task Send(string[] words)
+        {
+            Assert.True(await t.Network.SendAsync("MODE", words));
+            if (first.Length == 0)
+            {
+                first = await server.Expect("MODE #a +o ");
+                removed = first.EndsWith(" bob", StringComparison.Ordinal) ? "cat" : "bob";
+                Assert.True(await Commands.TypedAsync(t.App, channel, "/autoop remove " + removed));
+            }
+        }
+
+        await plugin.GreetAsync(channel, new() { [""] = false }, Send);
+        var modes = (await server.Rest(t, since)).Where(l => l.StartsWith("MODE #a +", StringComparison.Ordinal));
+        Assert.Contains(removed, new[] { "bob", "cat" });
+        Assert.Equal(new[] { "ann", "bob", "cat" }.Except([removed]).Select(n => "MODE #a +o " + n).Order(), modes.Order());
+    });
+
     /// <summary>What was found out about someone is only good for who they were then.</summary>
     [Fact]
     public void Op_is_only_for_the_account_that_someone_has_now() => OneThread.Run(async () =>
@@ -584,8 +925,7 @@ public sealed class ChannelGuardTests
         t.App.Extensions.Unload(it);
         await server.Send(":s 311 me ann u h * :Ann", ":s 330 me ann ann :is logged in as", ":s 318 me ann :End", ":ann!u@h PRIVMSG #a :hi");
         await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text == "hi"), "what came after it");
-        await Task.Delay(100, TestContext.Current.CancellationToken);
-        Assert.DoesNotContain(server.Received, l => l.StartsWith("MODE #a +", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), l => l.StartsWith("MODE #a +", StringComparison.Ordinal));
     });
 
     /// <summary>An old version took a key too, and it was in every copy of the settings from then on.</summary>

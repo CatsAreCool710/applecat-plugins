@@ -113,6 +113,8 @@ internal static class Players
 
     private sealed class SessionPlayer(Session session, GlobalSystemMediaTransportControlsSessionPlaybackControls can, TimeSpan start, Playing now, bool isMuted, string mixer) : IPlayer
     {
+        public object Id => session;
+
         public Playing Now => now;
 
         public bool IsMuted => isMuted;

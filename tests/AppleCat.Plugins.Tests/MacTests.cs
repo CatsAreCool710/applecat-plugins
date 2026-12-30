@@ -17,6 +17,9 @@
 
 extern alias media;
 
+using AppleCat.Core;
+using AppleCat.Core.Tests;
+using Microsoft.Extensions.Time.Testing;
 using NowPlaying;
 using SystemInfo;
 
@@ -156,6 +159,96 @@ public sealed class MacTests : IDisposable
             await Find(programs));
         Assert.Equal(("", ""), (MacPlayers.SpotifyAddress("spotify:local:The+Cats:::200"), MacPlayers.SpotifyAddress("spotify:ad:000")));
     }
+
+    [Fact]
+    public void Turning_announcements_on_while_checking_a_saved_setting_still_asks() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asks = 0;
+        var plugin = new NowPlayingPlugin
+        {
+            IsMac = true,
+            AskPlayers = static () => Task.FromResult<IReadOnlyList<Playing>>([]),
+            AllowPlayers = () =>
+            {
+                asks++;
+                return Task.CompletedTask;
+            },
+            WhyNot = () =>
+            {
+                started.TrySetResult();
+                return ready.Task.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken) ? "No permission" : "Too late";
+            },
+        };
+        var it = Apart.Start(t, plugin);
+        var chat = t.Network.OpenChat("ann");
+        var option = it.SettingsOf(chat).Single(s => s.Name == "announce");
+        try
+        {
+            Assert.Null(await plugin.StatusAsync(it, () => ""));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.Equal(0, asks);
+            Assert.Null(it.Change(option, chat, "on"));
+        }
+        finally
+        {
+            ready.SetResult();
+        }
+
+        await t.Until(() => t.Listener.Said.Any(s => s.Contains("No permission", StringComparison.Ordinal)), "the answer about permission");
+        Assert.Equal(1, asks);
+        Assert.Single(t.Listener.Said, s => s.Contains("/np", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("announce")]
+    [InlineData("statusbar")]
+    public void Turning_on_a_setting_asks_about_the_players_once(string setting) => OneThread.Run(async () =>
+    {
+        var programs = new Programs("Music") { Consent = { ["Music"] = MacConsent.Unknown }, Answer = MacConsent.Refused };
+        var players = new MacPlayers(programs, static _ => null);
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock, folder: Path.Combine(_folder, "data"));
+        var asked = 0;
+        var plugin = new NowPlayingPlugin
+        {
+            IsMac = true,
+            AskPlayers = static () => Task.FromResult<IReadOnlyList<Playing>>([]),
+            AllowPlayers = async () =>
+            {
+                Interlocked.Increment(ref asked);
+                await players.AllowAsync();
+            },
+            WhyNot = () => players.WhyNot(),
+        };
+        var it = Apart.Start(t, plugin);
+        var chat = t.Network.OpenChat("ann");
+        t.App.Current = chat;
+        Assert.Empty(programs.Asked);
+        if (setting == "announce")
+        {
+            var option = it.SettingsOf(chat).Single(s => s.Name == setting);
+            Assert.Null(it.Change(option, chat, "on"));
+        }
+        else
+        {
+            Assert.True(await Commands.TypedAsync(t.App, chat, "/set standin.statusbar on"));
+        }
+
+        Assert.Equal(1, asked);
+        await t.Until(() => t.Listener.Said.Any(s => s.Contains("/np", StringComparison.Ordinal)), "the reason to ask again");
+        for (var i = 0; i < 5; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(6));
+            t.App.Tick();
+        }
+
+        Assert.Single(t.Listener.Said, s => s.Contains("/np", StringComparison.Ordinal));
+        Assert.Equal(["Music"], programs.Asked);
+        Assert.Equal(1, asked);
+    });
 
     [Fact]
     public async Task Nobody_is_asked_until_the_user_wants_to_know()

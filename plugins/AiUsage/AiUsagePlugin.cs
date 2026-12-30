@@ -71,7 +71,7 @@ public sealed class AiUsagePlugin : IPlugin
     private Func<string> _warnAt = static () => "0";
 
     /// <summary>The limits that the user was told of, until they start again, and when that is.</summary>
-    private readonly Dictionary<(string Tool, string Limit), DateTimeOffset?> _warned = [];
+    private readonly Dictionary<(string Tool, string Limit), (DateTimeOffset? Resets, double Percent)> _warned = [];
 
     /// <summary>When a limit starts again is told a little differently each time. Only what is further apart is another time.</summary>
     private static readonly TimeSpan _sameReset = TimeSpan.FromHours(1);
@@ -162,10 +162,10 @@ public sealed class AiUsagePlugin : IPlugin
             c => RunAsync(c, applecat, format),
             (_, words) => words.Count > 1 && words[1].Equals("auto", StringComparison.OrdinalIgnoreCase) ? words.Count == 2 ? ["on", "off", "list"] : null
                 : [.. words.Count == 1 ? [.. _agents.Select(a => a.Id), "list", "auto", "settings"] : Array.Empty<string>(), "parts", .. _parts.Select(p => p.Name), "-me"]);
-        void Offer(string name, string title, string command, Func<ActionTarget, bool> isFor) => applecat.AddAction(
-            new ExtensionAction(name, title, t => _ = Commands.DoAsync(applecat.App, t.Conversation!, command)) { Place = ActionPlace.Extras, Group = "AI usage", IsFor = isFor });
-        Offer("hear_aiusage", "Hear your AI usage", "/aiusage -me", static t => t.Conversation is not null);
-        Offer("tell_aiusage", "Tell your AI usage", "/aiusage", static t => t.Conversation?.IsTalk == true);
+        void Offer(string name, string title, string rest, Func<ActionTarget, bool> isFor) => applecat.AddAction(
+            new ExtensionAction(name, title, t => _ = RunAsync(new CommandCall(applecat.App, t.Conversation!, rest), applecat, format)) { Place = ActionPlace.Extras, Group = "AI usage", IsFor = isFor });
+        Offer("hear_aiusage", "Hear your AI usage", "-me", static t => t.Conversation is not null);
+        Offer("tell_aiusage", "Tell your AI usage", "", static t => t.Conversation?.IsTalk == true);
         applecat.AddTimer(_step, () => _ = WatchAsync(applecat, format), isRepeated: true);
 
         // The first time takes longest, so it is done before anyone asks.
@@ -208,7 +208,7 @@ public sealed class AiUsagePlugin : IPlugin
             new("context", "Context", "how full its context is in your last conversation, such as 46% of 1M", Words.Context),
             new("contexttokens", "Tokens in the context", "how many tokens your last conversation has in it now", u => Write(u.Context)),
             new("tokens", "Tokens today", "how many tokens it read and wrote today, such as 1.2M", u => Write(TokensOf(u))),
-            new("chattokens", "Tokens of this conversation", "how many of them your last conversation took", u => Write(TokensOf(u.Conversation))),
+            new("chattokens", "Tokens of this conversation", "how many of them your last conversation took", u => Write(TokensOf(_helpers() == "on" ? u.Conversation + u.ConversationHelpers : u.Conversation))),
             new("read", "Tokens read", "how many tokens it read today for the first time", u => Write(TodayOf(u).Count.Read)),
             new("written", "Tokens written", "how many tokens it wrote today", u => Write(TodayOf(u).Count.Written)),
             new("thinking", "Tokens of thinking", "how many of those were thinking", u => Write(TodayOf(u).Count.Thinking)),
@@ -237,7 +237,20 @@ public sealed class AiUsagePlugin : IPlugin
             lock (_reading)
             {
                 _open = _agents.Where(a => IsRunning(a.Program)).Select(a => a.Id).ToHashSet();
-                _known = [.. _agents.Select(a => (Agent: a, Usage: a.Read(now))).Where(u => u.Usage is not null).Select(u => (u.Agent, u.Usage!)).OrderByDescending(u => u.Item2.UsedAt)];
+                Usage? Read(IAgent agent)
+                {
+                    try
+                    {
+                        return agent.Read(now);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException or System.Text.Json.JsonException)
+                    {
+                        // The other app can still answer.
+                        return _known.FirstOrDefault(k => k.Agent == agent).Usage;
+                    }
+                }
+
+                _known = [.. _agents.Select(a => (Agent: a, Usage: Read(a))).Where(u => u.Usage is not null).Select(u => (u.Agent, u.Usage!)).OrderByDescending(u => u.Item2.UsedAt)];
             }
         });
     }
@@ -280,7 +293,7 @@ public sealed class AiUsagePlugin : IPlugin
                 await ReadAsync(applecat);
                 return List(c);
             case ["auto", "list"]:
-                var on = applecat.App.Conversations.Where(w => w.IsTalk && _isAnnounced(w) == "on").ToList();
+                var on = applecat.App.AllConversations.Where(w => w.IsTalk && _isAnnounced(w) == "on").ToList();
                 on.ForEach(w => c.Show(NameOf(w)));
                 return Answer(c, on.Count switch { 0 => "Your AI usage is announced nowhere", 1 => "Your AI usage is announced in 1 place", var count => $"Your AI usage is announced in {count} places" }, true);
             case ["auto"] or ["auto", "on" or "off"]:
@@ -360,22 +373,29 @@ public sealed class AiUsagePlugin : IPlugin
     }
 
     /// <summary>Whether a limit is that full for the first time since it started.</summary>
-    internal static bool IsNews(Dictionary<(string Tool, string Limit), DateTimeOffset?> warned, string tool, Limit limit, int most)
+    internal static bool IsNews(Dictionary<(string Tool, string Limit), (DateTimeOffset? Resets, double Percent)> warned, string tool, Limit limit, int most)
     {
-        var isKnown = warned.TryGetValue((tool, limit.Name), out var before);
-        if (isKnown && ((before is null && limit.Percent < most) || limit.Resets - before > _sameReset))
+        var key = (tool, limit.Name);
+        if (warned.TryGetValue(key, out var before))
         {
-            // It started again.
-            warned.Remove((tool, limit.Name));
-            isKnown = false;
+            if (most > before.Percent || (before.Resets is null && limit.Percent < most) || limit.Resets - before.Resets > _sameReset)
+            {
+                warned.Remove(key);
+            }
+            else
+            {
+                warned[key] = (limit.Resets ?? before.Resets, before.Percent);
+                return false;
+            }
         }
 
-        if (isKnown || limit.Percent >= most)
+        if (limit.Percent < most)
         {
-            warned[(tool, limit.Name)] = limit.Resets ?? before;
+            return false;
         }
 
-        return !isKnown && limit.Percent >= most;
+        warned[key] = (limit.Resets, limit.Percent);
+        return true;
     }
 
     private bool List(CommandCall c)
@@ -428,11 +448,11 @@ public sealed class AiUsagePlugin : IPlugin
             var now = applecat.App.Clock.GetUtcNow();
             var every = TimeSpan.FromMinutes(int.Parse(_every(), CultureInfo.InvariantCulture));
             return Now() is { } usage && now - usage.UsedAt < _lately
-                ? [.. applecat.App.Conversations.Where(c => c.IsTalk && _isAnnounced(c) == "on" && c.Network.IsConnected && (c.Kind != ConversationKind.Channel || c.IsIn)
+                ? [.. applecat.App.AllConversations.Where(c => c.IsTalk && _isAnnounced(c) == "on" && c.Network.IsConnected && (c.Kind != ConversationKind.Channel || c.IsIn)
                     && (!_told.TryGetValue(KeyOf(c), out var before) || now - before >= every))] : [];
         }
 
-        var isAnnouncedAnywhere = applecat.App.Conversations.Any(c => c.IsTalk && _isAnnounced(c) == "on");
+        var isAnnouncedAnywhere = applecat.App.AllConversations.Any(c => c.IsTalk && _isAnnounced(c) == "on");
         if (_isWatching)
         {
             return;

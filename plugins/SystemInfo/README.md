@@ -30,6 +30,8 @@ For what is asked for most there are short commands. With `-me` after them, only
   - AppleCat: `$sysinfo.dotnet`, `$sysinfo.appmemory`, `$sysinfo.appuptime`, `$sysinfo.apppeak`, `$sysinfo.appcpu`, `$sysinfo.appversion` and `$sysinfo.terminal`.
   - What says something about you: `$sysinfo.screenreader`, `$sysinfo.contrast`, `$sysinfo.language`, `$sysinfo.connection`, `$sysinfo.networkadapter`, `$sysinfo.traffic`, `$sysinfo.adaptertraffic`, `$sysinfo.apptraffic`, `$sysinfo.applines`, `$sysinfo.appruns`, `$sysinfo.appruntime`, `$sysinfo.received`, `$sysinfo.sent`, `$sysinfo.bandwidth`, `$sysinfo.download`, `$sysinfo.upload`, `$sysinfo.computername`, `$sysinfo.username`, `$sysinfo.privateaddress`, `$sysinfo.apps`, `$sysinfo.keyboard`, `$sysinfo.wifisignal`, `$sysinfo.timezone`, `$sysinfo.localtime`, `$sysinfo.applinerate`, `$sysinfo.apptrafficall` and `$sysinfo.applinesall`.
 
+On Linux with several graphics cards, the name and figures are for the card with the most memory that the system reports.
+
 It works on Windows, Linux and the Mac. What a computer doesn't tell is blank, such as the temperature of the processor on Windows, which only an administrator can read.
 
 ## On the Mac

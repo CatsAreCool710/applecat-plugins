@@ -18,6 +18,7 @@
 using System.Globalization;
 using AppleCat.Core;
 using AppleCat.Core.Extensions;
+using AppleCat.Irc.Net;
 using AppleCat.Irc.Session;
 
 namespace FileServers;
@@ -56,8 +57,8 @@ public sealed class FileServersPlugin : IPlugin
             TakesSeveral = true,
             Buttons =
             [
-                new("_Get", rows => Want(_network!, rows.Select(r => (FileOffer)r.Tag!))),
-                new("Get this bot's _list", rows => AskList(_network!, ((FileOffer)rows[0].Tag!).Bot)),
+                new("_Get", rows => Want(_network!, rows.Select(r => (FileOffer)r.Tag!))) { IsFor = r => r.Tag is FileOffer },
+                new("Get this bot's _list", rows => _ = AskListAsync(_network!, ((FileOffer)rows[0].Tag!).Bot)) { IsFor = r => r.Tag is FileOffer },
                 new("_Wanted files", _ => ShowWanted()) { NeedsRow = false },
             ],
         };
@@ -104,7 +105,8 @@ public sealed class FileServersPlugin : IPlugin
         });
         _queue.Changed += () =>
         {
-            _wanted.Set(_queue.All.Select(w => new ListEntry(w.Number.ToString(CultureInfo.InvariantCulture), w.Text) { Tag = w }));
+            var several = _queue.All.Any(w => w.Network != _queue.All[0].Network);
+            _wanted.Set(_queue.All.Select(w => new ListEntry(w.Number.ToString(CultureInfo.InvariantCulture), w.Text(several)) { Tag = w }));
             var open = _queue.All.Count(w => !w.IsOver);
             applecat.SetStatus("wanted", open == 0 ? null : open == 1 ? "1 file wanted" : $"{open} files wanted");
         };
@@ -133,19 +135,25 @@ public sealed class FileServersPlugin : IPlugin
             }
         }, isRepeated: true);
 
+        applecat.OnEvent<DisconnectedEvent>((network, e) =>
+        {
+            _queue.Disconnected(network);
+            return e;
+        });
         applecat.OnEvent<MessageEvent>((network, e) =>
         {
             if (!e.IsOwn && e.RelayedBy is null)
             {
                 var isPrivate = IsPrivate(network, e);
-                if (isPrivate)
+                if (isPrivate && !e.IsHistory)
                 {
                     _queue.Heard(network, e.Sender.Name);
                 }
 
                 if (FileOffers.Said(e.Text, e.Sender.Name, isPrivate) is { } offer)
                 {
-                    Keep(network, [offer with { Channel = isPrivate ? _lists.GetValueOrDefault((network, e.Sender.Name.ToUpperInvariant())).Channel : e.Conversation }]);
+                    var channel = isPrivate ? _lists.GetValueOrDefault((network, e.Sender.Name.ToUpperInvariant())).Channel : e.Conversation;
+                    Keep(network, [offer with { Channel = channel, OfferedAt = e.Time }]);
                 }
             }
 
@@ -177,9 +185,14 @@ public sealed class FileServersPlugin : IPlugin
             _offers[network] = known = new(StringComparer.OrdinalIgnoreCase);
         }
 
+        var now = _applecat.App.Clock.GetUtcNow();
         foreach (var offer in offers)
         {
-            known[offer.Key] = offer;
+            var at = offer.OfferedAt == default ? now : offer.OfferedAt;
+            if (!known.TryGetValue(offer.Key, out var previous) || at >= previous.OfferedAt)
+            {
+                known[offer.Key] = offer with { OfferedAt = at };
+            }
         }
 
         if (known.Count > MostOffers)
@@ -191,23 +204,33 @@ public sealed class FileServersPlugin : IPlugin
         _isStale = true;
     }
 
-    private void Fill()
+    private int Fill()
     {
         _isStale = false;
         var words = _words.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var all = _network is not null && _offers.TryGetValue(_network, out var known) ? known.Values : (IEnumerable<FileOffer>)[];
-        _found.Set(all.Where(o => words.All(w => o.Text.Contains(w, StringComparison.OrdinalIgnoreCase))).OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Take(MostShown).Select(o => new ListEntry(o.Key, o.Text) { Tag = o }));
+        var matches = all.Where(o => words.All(w => o.Text.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+        var rows = matches.OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Take(MostShown).Select(o => new ListEntry(o.Key, o.Text) { Tag = o }).ToList();
+        if (matches.Count > MostShown)
+        {
+            rows.Add(new ListEntry("more", Listed(matches.Count)));
+        }
+
+        _found.Set(rows);
+        return matches.Count;
     }
+
+    private static string Listed(int count) => $"The first {MostShown} of {count}. /packs WORDS looks through all";
 
     private bool Search(ChatNetwork? network, string words)
     {
         (_network, _words) = (network, words);
-        Fill();
+        var count = Fill();
         if (words.Length > 0)
         {
-            Say(_found.Rows.Count switch { 0 => $"No file with {words}", MostShown => $"More than {MostShown} files, so not all are listed", 1 => "1 file", var count => $"{count} files" });
-            if (_found.Rows.Count == 0)
+            Say(count switch { 0 => $"No file with {words}", 1 => "1 file", > MostShown => Listed(count), _ => $"{count} files" });
+            if (count == 0)
             {
                 return false;
             }
@@ -227,34 +250,16 @@ public sealed class FileServersPlugin : IPlugin
         _queue.Go();
     }
 
-    private string? Ask(Wanted wanted)
+    private static void Ask(Wanted wanted, Conversation? channel)
     {
-        var offer = wanted.Offer;
-        if (!offer.IsToChannel)
+        if (channel is null)
         {
-            _ = wanted.Network.SendAsync("PRIVMSG", offer.Bot, offer.Request);
-            return null;
+            _ = wanted.Network.SendAsync("PRIVMSG", wanted.Offer.Bot, wanted.Offer.Request);
         }
-
-        if (ChannelWith(wanted.Network, offer.Bot, offer.Channel, isOnlyThere: offer.Channel is not null, out var problem) is not { } channel)
+        else
         {
-            return problem;
+            _ = wanted.Network.SayAsync(channel, wanted.Offer.Request);
         }
-
-        _ = wanted.Network.SayAsync(channel, offer.Request);
-        return null;
-    }
-
-    /// <summary>The channel to ask a bot in: where it offered the file, or the only one that it is in. Everyone there reads the request.</summary>
-    /// <param name="isOnlyThere">The file was offered there, so nobody in another channel learns of it.</param>
-    private static Conversation? ChannelWith(ChatNetwork network, string bot, string? wanted, bool isOnlyThere, out string problem)
-    {
-        var all = network.Conversations.Where(c => c is { Kind: ConversationKind.Channel, IsIn: true } && c.FindPerson(bot) is not null).ToList();
-        var found = all.Find(c => network.Names.Equals(c.Name, wanted)) ?? (all.Count == 1 && !isOnlyThere ? all[0] : null);
-        problem = found is not null ? "" : isOnlyThere ? $"{bot} offered it in {wanted}, and you or the bot aren't there now"
-            : all.Count == 0 ? $"{bot} isn't in any of your channels"
-            : $"{bot} is in several of your channels. Open the one to ask in, and use /packs list {bot}";
-        return found;
     }
 
     private void Stop(IEnumerable<Wanted> which, int lists = 0)
@@ -326,27 +331,35 @@ public sealed class FileServersPlugin : IPlugin
 
     // ---- Lists.
 
-    private bool AskList(ChatNetwork network, string bot)
+    private async Task<bool> AskListAsync(ChatNetwork network, string bot)
     {
         // One with numbered packs is asked by itself, and others by their trigger in the channel.
-        string? where = null;
         var hasPacks = _offers.TryGetValue(network, out var known) && known.Values.Any(o => o.Number > 0 && network.Names.Equals(o.Bot, bot));
-        if (hasPacks)
+        Conversation? channel = null;
+        if (!hasPacks)
         {
-            _ = network.SendAsync("PRIVMSG", bot, "xdcc list");
+            channel = FileQueue.ChannelWith(network, bot, _applecat.App.Current is { } open && open.Network == network ? open.Name : null, isOnlyThere: false, out var problem, out _);
+            if (channel is null)
+            {
+                Say(problem);
+                return false;
+            }
         }
-        else if (ChannelWith(network, bot, _applecat.App.Current is { } open && open.Network == network ? open.Name : null, isOnlyThere: false, out var problem) is { } channel)
+
+        // A reply can arrive before the send returns.
+        var key = (network, bot.ToUpperInvariant());
+        var asking = _lists[key] = (channel?.Name, _applecat.App.Clock.GetUtcNow(), null);
+        if (!(channel is null ? await network.SendAsync("PRIVMSG", bot, "xdcc list") : await network.SayAsync(channel, "@" + bot)))
         {
-            where = channel.Name;
-            _ = network.SayAsync(channel, "@" + bot);
-        }
-        else
-        {
-            Say(problem);
+            if (_lists.GetValueOrDefault(key) == asking)
+            {
+                _lists.Remove(key);
+            }
+
+            Say($"Couldn't ask {bot} for its list");
             return false;
         }
 
-        _lists[(network, bot.ToUpperInvariant())] = (where, _applecat.App.Clock.GetUtcNow(), null);
         Say($"Asked {bot} for its list");
         return true;
     }
@@ -412,7 +425,7 @@ public sealed class FileServersPlugin : IPlugin
                     : new FileOffer(bot, n, $"pack {n}", "", $"xdcc send #{n.ToString(CultureInfo.InvariantCulture)}", IsToChannel: false) { IsUnnamed = true }));
                 return true;
             case "LIST" when rest.Length > 0 && !rest.Contains(' ', StringComparison.Ordinal):
-                return AskList(c.Network, rest);
+                return await AskListAsync(c.Network, rest);
             case "READ" when rest.Length > 0:
                 var from = rest.LastIndexOf(" from ", StringComparison.OrdinalIgnoreCase);
                 var (file, whose) = from > 0 && !rest[(from + 6)..].Trim().Contains(' ', StringComparison.Ordinal) ? (rest[..from], rest[(from + 6)..].Trim()) : (rest, "");

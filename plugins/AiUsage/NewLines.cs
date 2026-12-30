@@ -22,7 +22,7 @@ namespace AiUsage;
 /// megabytes, and grow while the tool works. Only whole lines are handed on, and none that is longer
 /// than any with numbers in it can be.
 /// </summary>
-internal sealed class NewLines(string folder)
+internal sealed class NewLines(string folder, string? archive = null)
 {
     private const int Longest = 64 << 20;
     private const int MostOlder = 20;
@@ -38,20 +38,35 @@ internal sealed class NewLines(string folder)
     /// <param name="isNeeded">Whether what a file has is needed for another one, however old it is.</param>
     public void Read(DateTimeOffset since, DateTimeOffset oldest, Reader reader, Action<string> restarted, Func<bool>? isEnough = null, Func<string, bool>? isNeeded = null)
     {
-        List<FileInfo> files;
-        try
+        var files = new List<FileInfo>();
+        void Collect(string place)
         {
-            files = [.. new DirectoryInfo(folder).EnumerateFiles("*.jsonl", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })];
+            try
+            {
+                foreach (var file in new DirectoryInfo(place).EnumerateFiles("*.jsonl", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
+                {
+                    // What a folder says of a file that a program still has open can be old.
+                    file.Refresh();
+                    if (file.Exists)
+                    {
+                        files.Add(file);
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // One of the two folders may not be there.
+            }
+        }
 
-            // What a folder says of a file that a program still has open can be old.
-            files.ForEach(f => f.Refresh());
-            files = [.. files.Where(f => f.LastWriteTimeUtc >= oldest.UtcDateTime).OrderBy(f => f.LastWriteTimeUtc).ThenBy(f => f.FullName, StringComparer.Ordinal)];
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        Collect(folder);
+        if (archive is not null)
         {
-            // The tool isn't on this computer, or keeps them for itself.
-            return;
+            Collect(archive);
         }
+
+        var older = isNeeded is null ? [] : files.FindAll(f => f.LastWriteTimeUtc < since.UtcDateTime);
+        files = [.. files.Where(f => f.LastWriteTimeUtc >= oldest.UtcDateTime).OrderBy(f => f.LastWriteTimeUtc).ThenBy(f => f.FullName, StringComparer.Ordinal)];
 
         var isNew = files.ToLookup(f => f.LastWriteTimeUtc >= since.UtcDateTime || f == files[^1]);
         foreach (var file in isNew[true])
@@ -62,6 +77,22 @@ internal sealed class NewLines(string folder)
         foreach (var file in isNew[false].Reverse().Take(MostOlder).TakeWhile(_ => isEnough?.Invoke() == false))
         {
             Read(file, reader, restarted);
+        }
+
+        // The beginning of a fork can refer to a conversation from before this week.
+        while (older.Count > 0)
+        {
+            var needed = older.FindAll(f => isNeeded?.Invoke(archive is null ? f.FullName : f.Name) == true);
+            if (needed.Count == 0)
+            {
+                break;
+            }
+
+            foreach (var file in needed)
+            {
+                older.Remove(file);
+                Read(file, reader, restarted);
+            }
         }
 
         // They would only add up while AppleCat is open. One that is written to again after all is read anew.
@@ -79,16 +110,18 @@ internal sealed class NewLines(string folder)
     {
         try
         {
-            var from = _read.GetValueOrDefault(file.FullName).To;
+            // Moving a conversation to the archive leaves its name and contents alone.
+            var name = archive is null ? file.FullName : file.Name;
+            var from = _read.GetValueOrDefault(name).To;
             using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             if (stream.Length < from)
             {
                 from = 0;
-                restarted(file.FullName);
+                restarted(name);
             }
 
             // Nothing is new in most of them.
-            _read[file.FullName] = (stream.Length == from ? from : from + Read(stream, from, line => reader(file.FullName, line)), file.LastWriteTimeUtc);
+            _read[name] = (stream.Length == from ? from : from + Read(stream, from, line => reader(name, line)), file.LastWriteTimeUtc);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -111,7 +144,14 @@ internal sealed class NewLines(string folder)
             {
                 if (!isTooLong)
                 {
-                    reader(buffer.AsMemory(start, stop - start));
+                    try
+                    {
+                        reader(buffer.AsMemory(start, stop - start));
+                    }
+                    catch (Exception e) when (e is InvalidOperationException or FormatException or System.Text.Json.JsonException)
+                    {
+                        // JSON can be readable until the first time a string in it is used.
+                    }
                 }
 
                 (start, isTooLong) = (stop + 1, false);

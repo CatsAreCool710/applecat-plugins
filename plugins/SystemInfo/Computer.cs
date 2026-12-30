@@ -133,6 +133,20 @@ internal abstract class Computer
     /// <summary>Where files are: the drives in this computer, each once, that of the system first.</summary>
     public virtual IReadOnlyList<string> Places() => [];
 
+    public virtual (long Free, long Total) Room(string place)
+    {
+        try
+        {
+            var drive = new DriveInfo(place);
+            return (drive.AvailableFreeSpace, drive.TotalSize);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // It is locked, or there is nothing in it.
+            return default;
+        }
+    }
+
     /// <summary>What a place is called when it is told to others, without the name of the user.</summary>
     public virtual string PlaceName(string place) => place.TrimEnd('\\');
 
@@ -194,7 +208,6 @@ internal abstract class Computer
     /// <summary>On, off, or empty when no screen can.</summary>
     public virtual string Hdr() => "";
 
-    /// <summary>Of the screen of a laptop, in percent.</summary>
     /// <summary>What AppleCat uses of the memory, in bytes.</summary>
     public virtual long OwnMemory() => Environment.WorkingSet;
 
@@ -205,6 +218,7 @@ internal abstract class Computer
         return own.PeakWorkingSet64;
     }
 
+    /// <summary>Of the screen of a laptop, in percent.</summary>
     public virtual int? Brightness() => null;
 
     public virtual IReadOnlyList<string> Cameras() => [];

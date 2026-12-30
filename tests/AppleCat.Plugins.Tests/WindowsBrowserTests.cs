@@ -20,6 +20,7 @@ extern alias browser;
 using AppleCat.Core;
 using AppleCat.Core.Tests;
 using browser::BrowserExtras;
+using Microsoft.Extensions.Time.Testing;
 using NowPlaying;
 using Page = browser::NowPlaying.Page;
 using Pages = browser::NowPlaying.WindowsPages;
@@ -99,6 +100,24 @@ public sealed class WindowsBrowserTests : IDisposable
         Assert.Equal("Cats and dogs", Variables.Fill("$www.title", t.Network));
     });
 
+    [Fact]
+    public void A_slow_text_does_not_ask_the_browsers_again() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock, folder: Path.Combine(_folder, "data"));
+        var calls = 0;
+        var plugin = WithPages(t);
+        plugin.Ask = () => ([Tab(Interlocked.Increment(ref calls) == 1 ? "Cats" : "Dogs")], "");
+        for (var i = 1; i <= 2; i++)
+        {
+            const string Text = "$www.title";
+            await t.App.Extensions.PrepareAsync(Text);
+            clock.Advance(TimeSpan.FromSeconds(5));
+            Assert.Equal(i == 1 ? "Cats" : "Dogs", Variables.Fill(Text, t.Network));
+            Assert.Equal(i, calls);
+        }
+    });
+
     private static BrowserExtrasPlugin WithPages(TestApp t, params Page[] pages)
     {
         var plugin = new BrowserExtrasPlugin { Ask = () => (pages, "") };
@@ -106,6 +125,33 @@ public sealed class WindowsBrowserTests : IDisposable
         plugin.Start(t.App.Extensions.Find("standin")!);
         return plugin;
     }
+
+    [Fact]
+    public void An_ignored_browser_is_not_asked_to_read_its_tabs() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var plugin = WithPages(t);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set standin.ignored_browsers edge"));
+        var asked = new List<string>();
+        IReadOnlyList<Page> Read(Func<string, bool> wanted)
+        {
+            foreach (var program in new[] { "msedge", "firefox" }.Where(wanted))
+            {
+                asked.Add(program);
+                if (program == "msedge")
+                {
+                    throw new InvalidOperationException("The browser isn't answering");
+                }
+            }
+
+            return [Tab("Cats")];
+        }
+
+        plugin.Ask = () => (browser::BrowserExtras.Browsers.Read(plugin.Ignored, Read), "");
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/www title -me"));
+        Assert.Contains("Cats", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Equal(["firefox"], asked);
+    });
 
     private static Page Tab(string title) => new(title, $"https://example.org/{title}", "Firefox", 0, true, false, false);
 
@@ -130,18 +176,23 @@ public sealed class WindowsBrowserTests : IDisposable
         t.App.Current = a;
         Assert.True(await Commands.TypedAsync(t.App, a, "/pages"));
         var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var ready = new ManualResetEventSlim();
-        plugin.Ask = () =>
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answered = false;
+        plugin.AskAsync = async () =>
         {
             asked.TrySetResult();
-            Assert.True(ready.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            answered = true;
             return ([Tab("Dogs")], "");
         };
         var pending = Commands.TypedAsync(t.App, b, "/pages dogs");
         string? told = null;
+        bool finished;
         try
         {
             await asked.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.False(pending.IsCompleted);
+            plugin.AskAsync = null;
             plugin.Ask = () => ([Tab("Rabbits")], "");
             if (another)
             {
@@ -155,10 +206,14 @@ public sealed class WindowsBrowserTests : IDisposable
         }
         finally
         {
-            ready.Set();
-            await pending;
+            ready.SetResult();
+            finished = await pending;
         }
 
+        Assert.True(answered);
+        Assert.True(finished);
+        Assert.Contains(another ? "#a" : "#b", client.List!.Title, StringComparison.Ordinal);
+        Assert.Equal(another ? "Rabbits" : "Dogs", ((Page)Assert.Single(client.List.Rows).Tag!).Title);
         if (another)
         {
             client.List!.Buttons[0].Run(client.List.Rows);
@@ -167,8 +222,6 @@ public sealed class WindowsBrowserTests : IDisposable
 
         Assert.StartsWith("PRIVMSG #a ", told, StringComparison.Ordinal);
         Assert.Contains(another ? "Rabbits" : "Cats", told, StringComparison.Ordinal);
-        Assert.Contains(another ? "#a" : "#b", client.List!.Title, StringComparison.Ordinal);
-        Assert.Equal(another ? "Rabbits" : "Dogs", ((Page)Assert.Single(client.List.Rows).Tag!).Title);
     });
 
     [Fact]
@@ -222,6 +275,32 @@ public sealed class WindowsBrowserTests : IDisposable
         Assert.True(await Commands.TypedAsync(t.App, here, "/www site -me"));
         Assert.EndsWith("YouTube", t.App.Announcer.Last, StringComparison.Ordinal);
         Assert.False(await Commands.TypedAsync(t.App, here, "/www link -me"));
+    });
+
+    [Theory]
+    [InlineData(false, "www", "tell_page", "Cats")]
+    [InlineData(true, "www", "tell_page", "Cats")]
+    [InlineData(false, "browsers", "tell_browsers", "Firefox")]
+    [InlineData(true, "browsers", "tell_browsers", "Firefox")]
+    [InlineData(false, "pages", "tell_pages", "Cats")]
+    [InlineData(true, "pages", "tell_pages", "Cats")]
+    public void The_browser_menu_uses_its_own_command(bool script, string command, string action, string answer) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(_folder, "data")) { Server = server };
+        await PluginTests.OtherCommand(t, script, command);
+        WithPages(t, Tab("Cats"));
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsIn: true }, "the channel");
+        var a = t.Conversation("#a");
+        t.App.Current = a;
+        PluginTests.Choose(t, a, action);
+        Assert.DoesNotContain("Other command", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Contains(answer, await server.Expect("PRIVMSG #a"), StringComparison.Ordinal);
     });
 
     [Fact]

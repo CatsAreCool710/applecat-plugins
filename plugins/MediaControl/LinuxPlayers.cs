@@ -51,6 +51,8 @@ internal static class Players
         /// <summary>There is no muting, so the volume from before is kept until the sound is back on.</summary>
         private static readonly ConcurrentDictionary<string, int> _before = [];
 
+        public object Id => name;
+
         public Playing Now => now;
 
         public bool IsMuted => now.Volume == 0;

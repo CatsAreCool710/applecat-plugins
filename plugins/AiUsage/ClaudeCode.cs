@@ -20,7 +20,7 @@ using System.Text.Json;
 namespace AiUsage;
 
 /// <summary>Claude Code writes down how many tokens each answer took.</summary>
-internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
+internal sealed class ClaudeCode(string folder, ClaudeLimits limits, bool disabled = false) : IAgent
 {
     private readonly NewLines _lines = new(Path.Combine(folder, "projects"));
 
@@ -28,10 +28,11 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
     private readonly Dictionary<string, Answer> _answers = [];
 
     /// <summary>What it did today besides, by its id: each tool that it used, and each time that a conversation was made shorter.</summary>
-    private readonly Dictionary<string, (DateTimeOffset Time, bool IsTool)> _done = [];
+    private readonly Dictionary<string, (DateTimeOffset Time, bool IsTool, string? SearchOf)> _done = [];
     private IReadOnlyDictionary<string, ClaudePrice> _prices = new Dictionary<string, ClaudePrice>();
+    private readonly HashSet<string> _large = [];
     private DateTimeOffset _usedAt;
-    private string _version = "";
+    private (DateTimeOffset At, string Name) _version = (default, "");
 
     private sealed record Answer(DateTimeOffset Time, Count Count, double? Cost, string Conversation, string Model, int Searches, bool IsHelper);
 
@@ -49,7 +50,8 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
         var home = Environment.GetEnvironmentVariable("AIUSAGE_HOME") ?? Environment.GetEnvironmentVariable("USERPROFILE") ?? Environment.GetEnvironmentVariable("HOME") ?? "";
         var own = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") is { Length: > 0 } folder ? folder : null;
         var its = own ?? Path.Combine(home, ".claude");
-        return new(its, new ClaudeLimits(Path.Combine(home, ".plain-usage.json"), Path.Combine(own ?? home, ".claude.json"), Path.Combine(its, "applecat-status.json")));
+        return new(its, new ClaudeLimits(Path.Combine(home, ".plain-usage.json"), Path.Combine(own ?? home, ".claude.json"), Path.Combine(its, "applecat-status.json")),
+            Environment.GetEnvironmentVariable("CLAUDE_CODE_DISABLE_1M_CONTEXT") is { Length: > 0 });
     }
 
     public Usage? Read(DateTimeOffset now)
@@ -81,24 +83,36 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
             Effort = _last.Effort,
             Plan = plan,
             Context = _last.Context,
-            Window = limits.WindowOf(_last.Conversation) is > 0 and var window ? window : WindowOf(_last.Model),
+            Window = limits.WindowOf(_last.Conversation) is > 0 and var window ? window : WindowOf(_last.Model, _last.Context > 200_000 || _large.Contains(_last.Conversation), disabled),
             Conversations = all.Select(a => a.Conversation).Distinct().Count(),
-            Conversation = all.Where(a => a.Conversation == _last.Conversation).Aggregate(default(Count), (sum, a) => sum + a.Count),
+            Conversation = all.Where(a => !a.IsHelper && a.Conversation == _last.Conversation).Aggregate(default(Count), (sum, a) => sum + a.Count),
+            ConversationHelpers = all.Where(a => a.IsHelper && a.Conversation == _last.Conversation).Aggregate(default(Count), (sum, a) => sum + a.Count),
             Models = [.. all.GroupBy(a => Words.Model(a.Model)).OrderByDescending(g => g.Count()).Select(g => g.Key)],
             Worked = Words.Worked(all.Select(a => a.Time)),
             Tools = done.Count(d => d.IsTool),
-            Searches = all.Sum(a => a.Searches),
+            Searches = all.Sum(a => a.Searches) + done.Count(d => d.SearchOf is { } id && _answers.GetValueOrDefault(id)?.Searches is not > 0),
             Shortened = done.Count(d => !d.IsTool),
-            Version = _version,
+            Version = _version.Name,
         };
     }
 
-    /// <summary>How much a conversation can hold: 1 million tokens from version 4.6 on, and 200,000 before. 0 when the name says nothing of it.</summary>
-    internal static long WindowOf(string model)
+    /// <summary>0 when neither the name nor the conversation shows how many tokens fit.</summary>
+    internal static long WindowOf(string model, bool isLarge = false, bool disabled = false)
     {
-        var parts = model.Split('-');
-        return parts is not ["claude", _, var major, ..] || !int.TryParse(major, out var first) || major.Length > 2 ? 0
-            : first > 4 || (first == 4 && parts.Length > 3 && parts[3].Length < 3 && int.TryParse(parts[3], out var second) && second >= 6) ? 1_000_000 : 200_000;
+        var id = model.Split('@', 2)[0];
+        var large = id.EndsWith("[1m]", StringComparison.OrdinalIgnoreCase);
+        var parts = (large ? id[..^4] : id).Split('-');
+        if (parts is not ["claude", var name, var major, ..] || name.Length == 0 || !char.IsAsciiLetter(name[0])
+            || major.Length > 2 || !int.TryParse(major, out var first))
+        {
+            return 0;
+        }
+
+        var minor = parts.Length > 3 && parts[3].Length < 3 && int.TryParse(parts[3], out var second) ? second : 0;
+        return disabled ? 200_000
+            : first > 4 || (first == 4 && minor >= 7) ? 1_000_000
+            : first == 4 && minor == 6 ? large || isLarge ? 1_000_000 : 0
+            : 200_000;
     }
 
     private void See(ReadOnlyMemory<byte> line, DateTimeOffset today)
@@ -128,7 +142,7 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
 
                 if (time >= today && all.In("uuid").Text() is { Length: > 0 } own)
                 {
-                    _done[own] = (time, false);
+                    _done[own] = (time, false, null);
                 }
 
                 return;
@@ -145,18 +159,27 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits) : IAgent
             var written = its.In("cache_creation_input_tokens").Number();
             var count = new Count(its.In("input_tokens").Number() + written, its.In("output_tokens").Number(), its.In("output_tokens_details").In("thinking_tokens").Number(), its.In("cache_read_input_tokens").Number());
             _usedAt = time > _usedAt ? time : _usedAt;
+            if (!isHelper && count.Read + count.Repeated > 200_000 && all.In("sessionId").Text() is { Length: > 0 } conversation)
+            {
+                _large.Add(conversation);
+            }
+
             if (!isHelper && time >= _last.At)
             {
                 _last = (time, model, all.In("effort").Text(), count.Read + count.Repeated, all.In("sessionId").Text());
             }
 
-            _version = all.In("version").Text() is { Length: > 0 } version ? version : _version;
+            if (time >= _version.At && all.In("version").Text() is { Length: > 0 } version)
+            {
+                _version = (time, version);
+            }
+
             if (time >= today && message.In("content") is { ValueKind: JsonValueKind.Array } parts)
             {
                 // Only which kind each part is.
                 foreach (var part in parts.EnumerateArray().Select(p => (JsonElement?)p).Where(p => p.In("type").Text() == "tool_use" && p.In("id").Text().Length > 0))
                 {
-                    _done[part.In("id").Text()] = (time, true);
+                    _done[part.In("id").Text()] = (time, true, part.In("name").Text() == "WebSearch" ? message.In("id").Text() : null);
                 }
             }
 

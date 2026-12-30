@@ -26,26 +26,40 @@ internal static class AudioFiles
     // Its console is the user's own when AppleCat runs in a terminal.
     static AudioFiles() => Settings.OutputStacktracesToConsole = false;
 
-    private static (string File, Task<Playing?> Facts) _last = ("", Task.FromResult<Playing?>(null));
+    private static readonly Dictionary<string, Task<Playing?>> _recent = new(StringComparer.Ordinal);
+    private static readonly Queue<string> _order = new();
 
-    public static async Task<Playing> CompleteAsync(Playing its)
+    public static Task<Playing> CompleteAsync(Playing its) => CompleteAsync(its, Read);
+
+    internal static async Task<Playing> CompleteAsync(Playing its, Func<string, Playing?> read)
     {
         if (its.File.Length == 0)
         {
             return its;
         }
 
-        // Only one is kept, since the same track is asked about again and again.
-        var last = _last;
-        if (last.File != its.File)
+        // Several players can have a file open. Share the work even while the drive wakes up.
+        Task<Playing?> reading;
+        lock (_recent)
         {
-            _last = last = (its.File, Task.Run(() => Read(its.File)));
+            if (!_recent.TryGetValue(its.File, out var found))
+            {
+                if (_recent.Count == 8)
+                {
+                    _recent.Remove(_order.Dequeue());
+                }
+
+                _order.Enqueue(its.File);
+                _recent[its.File] = found = Task.Run(() => read(its.File));
+            }
+
+            reading = found;
         }
 
         try
         {
             // It can be on a drive that has to wake up first. Next time it is there.
-            return await last.Facts.WaitAsync(_patience).ConfigureAwait(false) is { } facts ? Join(its, facts) : Named(its, "");
+            return await reading.WaitAsync(_patience).ConfigureAwait(false) is { } facts ? Join(its, facts) : Named(its, "");
         }
         catch (TimeoutException)
         {

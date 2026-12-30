@@ -22,13 +22,26 @@ using NowPlaying;
 
 namespace AppleCat.Plugins.Tests;
 
+// The players have a real deadline, even while other tests are keeping the worker threads busy.
+[CollectionDefinition(DisableParallelization = true)]
+public sealed class PlayersAlone;
+
 /// <summary>With pretend players only. What is really open on this computer is neither asked nor told.</summary>
+[Collection<PlayersAlone>]
 public sealed class NowPlayingTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("applecat-test-").FullName;
     private readonly List<Playing> _open = [new("Song", "Spotify") { Artist = "Ann" }];
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    [Fact]
+    public void A_song_can_finish_after_the_clocks_change()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var start = new DateTimeOffset(2026, 3, 8, 6, 58, 0, TimeSpan.Zero);
+        Assert.Equal(new DateTime(2026, 3, 8, 3, 2, 0), NowPlayingPlugin.Ends(start, TimeSpan.FromMinutes(4), zone));
+    }
 
     private NowPlayingPlugin Plugin(Func<Playing, string>? address = null) => new()
     {
@@ -47,6 +60,112 @@ public sealed class NowPlayingTests : IDisposable
         await t.Until(() => channels.All(c => t.Network.Find(c) is { IsIn: true }), "the channels");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_menu_asks_the_player_even_with_another_command(bool script) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), folder: Path.Combine(_folder, "data")) { Server = server };
+        await PluginTests.OtherCommand(t, script, "np");
+        Apart.Start(t, Plugin());
+        await JoinAsync(t, server, "#a");
+        var a = t.Conversation("#a");
+        t.App.Current = a;
+        var since = server.Received.Count;
+        var before = t.Listener.Said.Count;
+        PluginTests.Choose(t, a, "hear_playing");
+        await t.Until(() => t.Listener.Said.Count > before || a.Lines.Any(l => l.Text.Contains("Other command", StringComparison.Ordinal)), "the private answer");
+        Assert.EndsWith("me is listening to Ann - Song on YouTube", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.DoesNotContain(await server.Rest(t, since), l => l.StartsWith("PRIVMSG ", StringComparison.Ordinal));
+        PluginTests.Choose(t, a, "tell_playing");
+        Assert.Contains("listening to Ann - Song", await server.Expect("PRIVMSG #a"), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_late_player_can_answer_the_next_time_the_status_is_asked_for() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var first = new TaskCompletionSource<IReadOnlyList<Playing>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var plugin = new NowPlayingPlugin
+        {
+            AskPlayers = () =>
+            {
+                entered.TrySetResult();
+                return first.Task;
+            },
+        };
+        var it = Apart.Start(t, plugin);
+        var reading = plugin.StatusAsync(it, () => "Song");
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            Assert.Null(await reading.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            first.TrySetResult([.. _open]);
+        }
+
+        Assert.Equal("Song", await plugin.StatusAsync(it, () => "Song"));
+    });
+
+    [Theory]
+    [InlineData("site", "YouTube")]
+    [InlineData("playedon", "YouTube")]
+    [InlineData("link", "https://example.org/song")]
+    [InlineData("others", "VLC")]
+    [InlineData("players", "Brave, VLC")]
+    public void The_status_bar_does_not_wait_for_a_browser_or_ask_players_twice(string variable, string expected) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var ui = SynchronizationContext.Current!;
+        var calls = 0;
+
+        // The answer depends on the window being able to do something else meanwhile.
+        string Answer(string text)
+        {
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ui.Post(_ => ready.SetResult(), null);
+            return ready.Task.Wait(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken) ? text : "late";
+        }
+
+        Apart.Start(t, new NowPlayingPlugin
+        {
+            AskPlayers = () =>
+            {
+                Interlocked.Increment(ref calls);
+                return Task.FromResult<IReadOnlyList<Playing>>([new("Song", "Brave"), new("Album", "VLC")]);
+            },
+            AskAddress = _ => Answer("https://example.org/song"),
+            AskSite = _ => Answer("YouTube"),
+        });
+        var server = t.Network.Server;
+        Assert.True(await Commands.TypedAsync(t.App, server, "/set standin.statusbar_format Value $" + variable));
+        Assert.True(await Commands.TypedAsync(t.App, server, "/set standin.statusbar on"));
+        await t.Until(() => t.App.Extensions.StatusTexts.Count > 0, "the status bar");
+        Assert.Equal("Value " + expected, Assert.Single(t.App.Extensions.StatusTexts));
+        Assert.Equal(1, calls);
+    });
+
+    [Theory]
+    [InlineData("Firefox is playing media")]
+    [InlineData("Wiedergabe von Medien in Firefox")]
+    public void A_browser_notice_is_not_a_track(string title) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        _open[0] = new(title, "Firefox");
+        Apart.Start(t, Plugin());
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/np -me"));
+        Assert.Equal("Firefox doesn't tell what is playing", t.App.Announcer.Last);
+        Assert.Empty(Variables.Fill("$np.track", t.Network));
+        Assert.Null(NowPlayingPlugin.Choose(_open, "", takesPaused: false));
+        _open[0] = _open[0] with { Artist = "Ann" };
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/np -me"));
+        Assert.Contains("Ann - " + title, t.App.Announcer.Last, StringComparison.Ordinal);
+    });
+
     [Fact]
     public void It_answers_whatever_plays() => OneThread.Run(async () =>
     {
@@ -60,6 +179,19 @@ public sealed class NowPlayingTests : IDisposable
         _open.Clear();
         Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/np"));
         Assert.Equal("Nothing is playing", t.App.Announcer.Last);
+    });
+
+    [Fact]
+    public void Ignored_players_are_only_named_in_the_private_list() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        _open.Add(new("Movie", "Edge"));
+        _open.Add(new("Other", "VLC"));
+        Apart.Start(t, Plugin());
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set standin.ignored_players edge"));
+        Assert.Equal("Spotify, VLC | VLC", Variables.Fill("$np.players | $np.others", t.Network));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/np list"));
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("Edge", StringComparison.Ordinal) && l.Text.Contains("ignored", StringComparison.Ordinal));
     });
 
     [Theory]
@@ -118,7 +250,7 @@ public sealed class NowPlayingTests : IDisposable
         Assert.Equal((site, isWatched), (WebSites.OfAddress(address), WebSites.IsWatched(WebSites.OfAddress(address))));
 
     [Fact]
-    public void New_tracks_are_announced_where_the_user_wants_it() => OneThread.Run(async () =>
+    public void Announcing_new_tracks_can_be_changed_for_one_chat() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
         var it = Apart.Start(t, Plugin());
@@ -194,14 +326,14 @@ public sealed class NowPlayingTests : IDisposable
             Assert.True(await Type(text), text);
         }
 
-        Assert.DoesNotContain(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), l => l.Contains("PRIVMSG", StringComparison.Ordinal));
         Assert.True(await Type("/np all"));
         Assert.EndsWith("Told in 1 place. It couldn't be told in Net/#b", t.App.Announcer.Last, StringComparison.Ordinal);
         refused.Add(a);
         Assert.False(await Type("/np all"));
         Assert.EndsWith("It couldn't be told in Net/#a, Net/#b", t.App.Announcer.Last, StringComparison.Ordinal);
         await server.Expect("PRIVMSG #a");
-        Assert.Single(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+        Assert.Single(await server.Rest(t), l => l.Contains("PRIVMSG", StringComparison.Ordinal));
     });
 
     /// <summary>The name of a file can say something that was never meant for others.</summary>
@@ -225,7 +357,7 @@ public sealed class NowPlayingTests : IDisposable
         var before = server.Received.Count(l => l.Contains("PRIVMSG", StringComparison.Ordinal));
         Assert.True(await Type("/np -me"));
         Assert.EndsWith("my holiday with eve on YouTube", t.App.Announcer.Last, StringComparison.Ordinal);
-        Assert.Equal(before, server.Received.Count(l => l.Contains("PRIVMSG", StringComparison.Ordinal)));
+        Assert.Equal(before, (await server.Rest(t)).Count(l => l.Contains("PRIVMSG", StringComparison.Ordinal)));
 
         // Another that plays too is told by itself instead.
         _open.Add(new("Song", "Spotify"));
@@ -245,6 +377,25 @@ public sealed class NowPlayingTests : IDisposable
     public void Names_of_files_are_known(string program, string title, bool isFile) => Assert.Equal(isFile, WindowTitles.Read(program, title)!.IsFileName);
 
     [Fact]
+    public async Task Two_open_files_are_each_read_once()
+    {
+        var count = 0;
+        Playing? Read(string file)
+        {
+            Interlocked.Increment(ref count);
+            return new("Music", "") { Album = Path.GetFileName(file) };
+        }
+
+        foreach (var name in new[] { "a", "b", "a", "b" })
+        {
+            var completed = await AudioFiles.CompleteAsync(new("Song", "VLC") { File = Path.Combine(_folder, name) }, Read);
+            Assert.Equal(name, completed.Album);
+        }
+
+        Assert.Equal(2, count);
+    }
+
+    [Fact]
     public async Task A_file_with_a_title_isnt_known_by_its_name()
     {
         Assert.Equal((true, false, false), (FileNames.IsOne("clip.webm"), FileNames.IsOne("Learn main.ts"), FileNames.IsOne("Song")));
@@ -257,6 +408,75 @@ public sealed class NowPlayingTests : IDisposable
         Assert.Equal(("a quiet song", false), (AudioFiles.Join(new("a quiet song", "Winamp") { File = file }, facts).Title, AudioFiles.Join(new("a quiet song", "Winamp") { File = file }, facts).IsFileName));
         Assert.Equal(("Quiet", false), (AudioFiles.Join(new("a quiet song", "vlc") { File = file, IsFileName = true }, facts).Title, AudioFiles.Join(new("x", "vlc") { File = file, IsFileName = true }, facts).IsFileName));
     }
+
+    [Fact]
+    public void A_player_that_cannot_answer_says_why() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        Apart.Start(t, new NowPlayingPlugin { AskPlayers = () => throw new InvalidOperationException("No session bus") });
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/np -me"));
+        Assert.Equal("The players can't be asked now: No session bus", t.App.Announcer.Last);
+    });
+
+    [Fact]
+    public void The_status_bar_reports_a_player_failure_once_until_it_works() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock, folder: Path.Combine(_folder, "data"));
+        var works = false;
+        var plugin = new NowPlayingPlugin
+        {
+            AskPlayers = () => works ? Task.FromResult<IReadOnlyList<Playing>>([.. _open]) : throw new InvalidOperationException("No session bus"),
+        };
+        var it = Apart.Start(t, plugin);
+        for (var i = 0; i < 10; i++)
+        {
+            clock.Advance(TimeSpan.FromMinutes(11));
+            Assert.Null(await plugin.StatusAsync(it, () => "Song"));
+        }
+
+        Assert.Equal("Script standin: InvalidOperationException", Assert.Single(t.Failures).Message);
+        t.Failures.Clear();
+        works = true;
+        Assert.Equal("Song", await plugin.StatusAsync(it, () => "Song"));
+        works = false;
+        Assert.Null(await plugin.StatusAsync(it, () => "Song"));
+        Assert.Equal("Script standin: InvalidOperationException", Assert.Single(t.Failures).Message);
+        t.Failures.Clear();
+    });
+
+    [Fact]
+    public void A_track_reaches_the_channel_inside_a_shared_buffer() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a", "#b"), folder: Path.Combine(_folder, "data"), clock: clock) { Server = server };
+        var asked = 0;
+        Apart.Start(t, new NowPlayingPlugin
+        {
+            AskPlayers = () => Task.FromResult<IReadOnlyList<Playing>>([new(Interlocked.Increment(ref asked) == 1 ? "Song" : "Next", "Spotify") { Artist = "Ann" }]),
+            AskAddress = static _ => "https://example.org/song",
+            AskSite = static _ => "YouTube",
+        });
+        await JoinAsync(t, server, "#a", "#b");
+        var a = t.Conversation("#a");
+        t.App.Current = a;
+        Assert.True(await Commands.TypedAsync(t.App, a, "/np auto on"));
+        Assert.True(await Commands.TypedAsync(t.App, a, "/buffer new pets #a #b"));
+        Assert.True(await Commands.TypedAsync(t.App, a, "/np auto list"));
+        Assert.EndsWith("in 1 place", t.Listener.Said[^1], StringComparison.Ordinal);
+        var since = server.Received.Count;
+        var next = server.Expect("PRIVMSG");
+        await t.Until(() =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(5));
+            t.App.Tick();
+            return next.IsCompleted;
+        }, "the track in #a");
+        Assert.Contains("listening to Ann - Next", await next, StringComparison.Ordinal);
+        var line = Assert.Single(await server.Rest(t, since), l => l.StartsWith("PRIVMSG ", StringComparison.Ordinal));
+        Assert.StartsWith("PRIVMSG #a ", line, StringComparison.Ordinal);
+    });
 
     /// <summary>Two networks that have the same name are still two.</summary>
     [Fact]

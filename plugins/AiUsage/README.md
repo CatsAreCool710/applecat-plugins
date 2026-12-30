@@ -74,7 +74,15 @@ The numbers are of this computer. Only the limits also count what you used elsew
 
 Codex writes down how much of your limits you have used after every answer. Claude Code does only when you type `/usage` in its terminal version, and what is over an hour older than your last use isn't told. In the Claude app it doesn't write them down at all, so they are left out.
 
-In the terminal, its status line has them after every answer. To have them written to a file for this plugin, add this to `settings.json` in the folder `.claude`:
+In the terminal, its status line has them after every answer. To have them written to a file for this plugin, add this to `settings.json` in the folder `.claude`. Use the line for your shell.
+
+With PowerShell on Windows
+
+```json
+"statusLine": { "type": "command", "command": "powershell.exe -NoProfile -NonInteractive -Command \"[Console]::InputEncoding = [Text.UTF8Encoding]::new(); [IO.File]::WriteAllText([IO.Path]::Combine([Environment]::GetEnvironmentVariable('USERPROFILE'), '.claude', 'applecat-status.json'), [Console]::In.ReadToEnd())\"" }
+```
+
+With Bash on Linux, Mac or Windows
 
 ```json
 "statusLine": { "type": "command", "command": "cat > ~/.claude/applecat-status.json" }

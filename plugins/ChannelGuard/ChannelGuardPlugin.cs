@@ -36,6 +36,7 @@ public sealed class ChannelGuardPlugin : IPlugin
     private const string Counts = "What counts";
     private const string Happens = "What happens";
     private const int MostLocksPerMinute = 3;
+    private const int StopAt = 10;
 
     /// <summary>So many people are looked up at a time, so that the server doesn't mind.</summary>
     private const int MostLookUps = 5;
@@ -73,6 +74,10 @@ public sealed class ChannelGuardPlugin : IPlugin
 
         /// <summary>When its modes were put back lately.</summary>
         public List<DateTimeOffset> Locked { get; } = [];
+
+        public List<DateTimeOffset> ThisHour { get; } = [];
+
+        public bool WaitingForModes { get; set; }
 
         /// <summary>Its modes were changed back again and again: how often, and when it was last. After the second time it gives up.</summary>
         public (int Count, DateTimeOffset At) Fight { get; set; }
@@ -238,7 +243,7 @@ public sealed class ChannelGuardPlugin : IPlugin
             var isOwnStatus = e.Changes.Any(c => c is { IsAdded: true, Kind: ModeKind.Status, Value: { } nick } && network.Names.Equals(nick, network.Nick));
             if (isOwnStatus || e.Changes.Any(c => c.Kind is ModeKind.Switch or ModeKind.Setting))
             {
-                After(1, () => Keep(network.Find(e.Channel)));
+                KeepSoon(network.Find(e.Channel));
             }
 
             if (isOwnStatus)
@@ -250,7 +255,7 @@ public sealed class ChannelGuardPlugin : IPlugin
         });
         applecat.OnEvent<ChannelModesEvent>((network, e) =>
         {
-            After(1, () => Keep(network.Find(e.Channel)));
+            KeepSoon(network.Find(e.Channel));
             return e;
         });
         applecat.OnSettingChanged((name, where) =>
@@ -261,7 +266,14 @@ public sealed class ChannelGuardPlugin : IPlugin
             }
             else if (where is not null && name == "mode_lock")
             {
-                KeepAnew(where);
+                if (WhyNotHere(_applecat.Read(_lock, where), where) is { } wrong)
+                {
+                    Tell(where, wrong);
+                }
+                else
+                {
+                    KeepAnew(where);
+                }
             }
             else if (where is not null && name == "protect" && _applecat.Read(_protect, where) != "on")
             {
@@ -394,7 +406,7 @@ public sealed class ChannelGuardPlugin : IPlugin
         || People.Has(_applecat.Read(_ops, channel), member.User, channel.Network.Rules.CaseMapping)
         || People.Has(_applecat.Read(_voices, channel), member.User, channel.Network.Rules.CaseMapping);
 
-    /// <summary>Several people can come from one address, and answer only for themselves. Someone who was always alone there can't start over with a new nick.</summary>
+    /// <summary>Several people can come from one address and answer only for themselves.</summary>
     private static Who AsWho(Conversation channel, UserInfo user) => new(user.Nick, user.Host is null ? null : $"{user.User}@{user.Host}", user.Account,
         user.Host is not null && !channel.People.Any(p => !channel.Network.Names.Equals(p.Nick, user.Nick) && string.Equals(p.Member.User.Host, user.Host, StringComparison.OrdinalIgnoreCase)));
 
@@ -416,7 +428,7 @@ public sealed class ChannelGuardPlugin : IPlugin
             _number("flood_lines"), TimeSpan.FromSeconds(_number("flood_seconds")), _number("repeat_times"), TimeSpan.FromSeconds(_number("repeat_seconds")),
             _number("caps_percent"), _number("caps_letters"),
             [.. $"{_text("all_words")}\n{_applecat.Read(_words, channel)}".Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]);
-        if (watch.See(who, FormattedText.Strip(e.Text), limits) is not { } reason)
+        if (watch.See(who, FormattedText.Strip(e.Text), limits, e.Time) is not { } reason)
         {
             return;
         }
@@ -430,10 +442,17 @@ public sealed class ChannelGuardPlugin : IPlugin
                 Tell(channel, $"Warned {nick}: {reason}");
                 break;
             case "kick":
-                _ = Commands.DoAsync(_applecat.App, channel, $"/kick {channel.Name} {nick} {reason}");
+                _ = Commands.RunOwnAsync(_applecat.App, channel, "kick", $"{channel.Name} {nick} {reason}");
                 break;
             case "ban":
-                _ = Commands.DoAsync(_applecat.App, channel, $"/kickban {time}{channel.Name} {nick} {reason}");
+                if (!who.IsAlone && (member is null || channel.Network.Rules.BanMask(member.User, BanKind.Account) is null))
+                {
+                    Tell(channel, who.Address is null ? $"No ban for {nick}. The address isn't known" : $"No ban for {nick}. Others share the address and the account can't be banned here");
+                    goto case "kick";
+                }
+
+                var kind = who.IsAlone ? "" : "-account ";
+                _ = Commands.RunOwnAsync(_applecat.App, channel, "kickban", $"{kind}{time}{channel.Name} {nick} {reason}");
                 break;
         }
     }
@@ -516,7 +535,7 @@ public sealed class ChannelGuardPlugin : IPlugin
         }
     }
 
-    private async Task GreetAsync(Conversation channel, Dictionary<string, bool> who)
+    internal async Task GreetAsync(Conversation channel, Dictionary<string, bool> who, Func<string[], Task>? send = null)
     {
         if (!channel.IsOperator)
         {
@@ -549,7 +568,8 @@ public sealed class ChannelGuardPlugin : IPlugin
         while (!_isOver && channel.IsIn && channel.IsOperator && Next() is { Count: > 0 } some)
         {
             done.UnionWith(some.Select(s => s.Nick));
-            await network.SendAsync("MODE", [channel.Name, "+" + string.Concat(some.Select(s => s.Mode)), .. some.Select(s => s.Nick)]);
+            send ??= words => network.SendAsync("MODE", words);
+            await send([channel.Name, "+" + string.Concat(some.Select(s => s.Mode)), .. some.Select(s => s.Nick)]);
         }
 
         if (others.Count > 0 && !_isOver)
@@ -628,15 +648,89 @@ public sealed class ChannelGuardPlugin : IPlugin
             values += isAdded && sign == 'l' ? 1 : 0;
         }
 
+        var letters = new HashSet<char>();
+        foreach (var mode in words[0].Where(char.IsAsciiLetter))
+        {
+            if (!letters.Add(mode))
+            {
+                return $"Write the mode {mode} only once";
+            }
+        }
+
         return values > words.Length - 1 ? "+l needs a value, such as +ntl 50" : null;
+    }
+
+    // In a lock, only the settings that are added take a value.
+    private static IEnumerable<ModeChange> LockModes(string[] words, ServerRules rules)
+    {
+        var next = 1;
+        foreach (var change in ModeChange.ParseChannel(words[0], [], rules))
+        {
+            yield return change is { IsAdded: true, Kind: ModeKind.Setting } && next < words.Length
+                ? change with { Value = words[next++] } : change;
+        }
+    }
+
+    private static string? WhyNotHere(string text, Conversation channel)
+    {
+        if (WhyNotLock(text) is { } mistake)
+        {
+            return mistake;
+        }
+
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (!channel.Network.IsConnected || words.Length == 0)
+        {
+            return null;
+        }
+
+        var rules = channel.Network.Rules;
+        var switches = rules.Tokens.TryGetValue("CHANMODES", out var modes) ? modes.Split(',').ElementAtOrDefault(3) ?? "" : "imnpst";
+        foreach (var change in LockModes(words, rules))
+        {
+            if (change.Kind is ModeKind.Status or ModeKind.List)
+            {
+                return $"{change.Mode} is for people or for a list, and can't be kept";
+            }
+
+            if (change.Kind == ModeKind.Switch && !switches.Contains(change.Mode, StringComparison.Ordinal))
+            {
+                return $"This network has no channel mode {change.Mode}";
+            }
+
+            if (change is { IsAdded: true, Kind: ModeKind.Setting, Value: null })
+            {
+                return $"+{change.Mode} needs a value";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The user wants it, whatever happened before.</summary>
     private void KeepAnew(Conversation channel)
     {
         SeenIn(channel).Locked.Clear();
+        SeenIn(channel).ThisHour.Clear();
         SeenIn(channel).Fight = default;
-        After(1, () => Keep(channel));
+        KeepSoon(channel);
+    }
+
+    // Several notices can arrive together. Put the modes back only once for them all.
+    private void KeepSoon(Conversation? channel)
+    {
+        if (channel is null || SeenIn(channel).WaitingForModes)
+        {
+            return;
+        }
+
+        var seen = SeenIn(channel);
+        seen.WaitingForModes = true;
+        After(1, () =>
+        {
+            seen.WaitingForModes = false;
+            Keep(channel);
+        });
     }
 
     private bool HasGivenUp(Conversation channel) => SeenIn(channel).Fight.Count > 1;
@@ -656,8 +750,13 @@ public sealed class ChannelGuardPlugin : IPlugin
             return;
         }
 
+        if (WhyNotHere(wanted, channel) is not null)
+        {
+            return;
+        }
+
         var words = wanted.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var changes = ModeChange.ParseChannel(words[0], words.Skip(1), channel.Network.Rules)
+        var changes = LockModes(words, channel.Network.Rules)
             .Where(c => c.Kind is ModeKind.Switch or ModeKind.Setting)
             .Where(c => c.IsAdded ? !channel.HasMode(c.Mode) || (c.Value is not null && !IsSame(channel.ModeValue(c.Mode), c.Value)) : channel.HasMode(c.Mode))
             .ToImmutableArray();
@@ -669,6 +768,14 @@ public sealed class ChannelGuardPlugin : IPlugin
         // Another program may want it otherwise, and the two would go on forever.
         var now = _applecat.App.Clock.GetUtcNow();
         var seen = SeenIn(channel);
+        seen.ThisHour.RemoveAll(t => now - t >= _quarrelsFade);
+        if (seen.ThisHour.Count >= StopAt - 1)
+        {
+            seen.Fight = (2, now);
+            GiveUp();
+            return;
+        }
+
         var times = seen.Locked;
         times.RemoveAll(t => now - t > TimeSpan.FromMinutes(1));
         if (times.Count >= MostLocksPerMinute)
@@ -679,7 +786,7 @@ public sealed class ChannelGuardPlugin : IPlugin
                 seen.Fight = (seen.Fight.Count > 0 && now - seen.Fight.At < _quarrelsFade ? seen.Fight.Count + 1 : 1, now);
                 if (HasGivenUp(channel))
                 {
-                    Tell(channel, $"Someone keeps changing the modes back, so {wanted} isn't kept any more. Type /modelock {wanted} to go on");
+                    GiveUp();
                     return;
                 }
 
@@ -690,9 +797,13 @@ public sealed class ChannelGuardPlugin : IPlugin
             return;
         }
 
+        void GiveUp() => Tell(channel, $"Someone keeps changing the modes back, so {wanted} isn't kept any more. Type /modelock {wanted} to go on");
+
+        seen.ThisHour.Add(now);
         times.Add(now);
         var modes = string.Concat(changes.Select(c => $"{(c.IsAdded ? '+' : '-')}{c.Mode}"));
-        var values = changes.Select(c => c.IsAdded ? c.Value : c.Mode == 'k' ? channel.ModeValue('k') ?? "*" : null).OfType<string>();
+        var values = changes.Select(c => c.IsAdded ? c.Value : c.Mode == 'k' ? channel.ModeValue('k') ?? "*"
+            : channel.Network.Rules.SettingModes.Contains(c.Mode, StringComparison.Ordinal) ? channel.ModeValue(c.Mode) : null).OfType<string>();
         _ = channel.Network.SendAsync("MODE", [channel.Name, modes, .. values]);
     }
 
@@ -715,7 +826,7 @@ public sealed class ChannelGuardPlugin : IPlugin
 
     private void AddCommands()
     {
-        _applecat.AddCommand("protect", "[on, off or settings]", "Protects the open channel from floods, repeats, capitals and unwanted words, or tells whether it does", c =>
+        _applecat.AddCommand("protect", "[on, off or settings]", "Protects the open channel from floods, repeats, capitals and unwanted words, or tells whether it does. At a shared address it bans only the account, or just kicks if it can't", c =>
         {
             if (c.Rest.Equals("settings", StringComparison.OrdinalIgnoreCase))
             {
@@ -728,8 +839,15 @@ public sealed class ChannelGuardPlugin : IPlugin
         }, (_, words) => words.Count == 1 ? ["on", "off", "settings"] : null);
         AddList("autoop", "op", _ops);
         AddList("autovoice", "voice", _voices);
-        _applecat.AddCommand("modelock", "[MODES or off]", "Keeps the modes of the open channel as you say, such as +nt-s, or tells which are kept", c =>
+        _applecat.AddCommand("modelock", "[MODES or off]", "Keeps the modes of the open channel as you say, such as +nt-s, or tells which are kept. Use each letter once and give values only for modes you add", c =>
         {
+            var wanted = c.Rest.Length == 0 ? _applecat.Read(_lock, c.Conversation) : c.Rest;
+            if (IsChannel(c.Conversation) && !wanted.Equals("off", StringComparison.OrdinalIgnoreCase) && WhyNotHere(wanted, c.Conversation) is { } wrong)
+            {
+                c.App.Announcer.Answer(wrong);
+                return Task.FromResult(false);
+            }
+
             if (IsChannel(c.Conversation) && c.Rest.Length > 0 && c.Rest.Trim() == _applecat.Read(_lock, c.Conversation).Trim())
             {
                 // The same modes again change no setting, but it may have given up on them.
@@ -746,7 +864,7 @@ public sealed class ChannelGuardPlugin : IPlugin
         // Another plugin or script can have a command /clones too, and then only the one that was loaded first gets it.
         foreach (var name in new[] { "clones", "find_clones" })
         {
-            _applecat.AddCommand(name, "", "Lists people in the open channel who have the same address", FindClones);
+            _applecat.AddCommand(name, "", "Lists people in the open channel who have the same address. /find_clones does the same. For all channels use /user_clones -all of the finduser script", FindClones);
         }
 
         _applecat.AddAction(new ExtensionAction("protect", "Protect this channel", t => _ = Toggle(t.Conversation, _protect)) { Place = ActionPlace.Conversation, Group = "Channel guard", IsFor = IsForChannel, IsOn = t => IsOn(t, _protect) });
@@ -769,6 +887,12 @@ public sealed class ChannelGuardPlugin : IPlugin
         if (!IsChannel(c.Conversation))
         {
             return NotHere(c);
+        }
+
+        if (c.Rest.Length > 0)
+        {
+            c.App.Announcer.Answer($"ChannelGuard doesn't know {c.Rest}. /find_clones looks in this channel. For all channels use /user_clones -all of the finduser script");
+            return Task.FromResult(false);
         }
 
         var groups = Clones(c.Conversation);

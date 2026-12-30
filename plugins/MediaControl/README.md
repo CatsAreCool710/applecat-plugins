@@ -5,9 +5,9 @@
 - `/media` tells what plays, how far it is, and how loud.
 - `/media play`, `pause`, `toggle`, `stop`, `next` and `prev`.
 - `/media forward` and `back` go 10 seconds, or as far as you type: `/media back 1:00`. `/media seek 2:30` goes to a place, and `/media seek 50%` to the middle.
-- `/media volume 40`, `up`, `down` or `+5` changes the player's own volume, not that of the computer. `/media mute` turns its sound off and back on. `/media unmute` turns it back on.
-- `/media shuffle`, `/media repeat off`, `track` or `all`, and `/media speed 1.5`.
-- `/media list` has every player that is open. `/media use VLC` always controls that one, and `/media use auto` goes back to whichever plays. `/media next -player VLC` is for once.
+- `/media volume 40`, `up`, `down` or `+5` changes the player's own volume, not that of the computer. Up stops at 100% and leaves a higher volume alone. `/media mute` turns its sound off and back on. `/media unmute` turns it back on.
+- `/media shuffle`, `/media repeat off`, `track` or `all`, and `/media speed 1.5`. Winamp and WACUP have repeat off and all.
+- `/media list` has every player that is open. When two have the same name, use the number in the list, as in `/media use Chrome 2` or `/media pause -player "Chrome 2"`. `/media use VLC` always controls that one, and `/media use auto` goes back to whichever plays. `/media next -player VLC` is for once.
 - `/media settings` opens its settings: the player, those to leave alone, how far forward and back go, how much the volume changes, and what you hear after a command.
 
 **Media** in the Extras menu has play or pause, next, previous, stop, louder and quieter. They have no keys at first, and Keyboard shortcuts in Settings can give them some.

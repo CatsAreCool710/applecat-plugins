@@ -35,6 +35,8 @@ internal sealed record FileOffer(string Bot, int Number, string Name, string Siz
     /// <summary>Where the bot offered it, or its list was asked for.</summary>
     public string? Channel { get; init; }
 
+    public DateTimeOffset OfferedAt { get; init; }
+
     public string Key => Number > 0 ? $"{Bot}#{Number}" : $"{Bot}!{Name}";
 
     public string Text => $"{Name}{(Size.Length > 0 ? ", " + Size : "")}, {Bot}{(Number > 0 ? " #" + Number.ToString(CultureInfo.InvariantCulture) : "")}";

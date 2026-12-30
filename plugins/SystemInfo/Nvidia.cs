@@ -19,14 +19,31 @@ using System.Runtime.InteropServices;
 
 namespace SystemInfo;
 
-/// <summary>What NVIDIA's own driver tells about the first of its cards, through the library that comes with it.</summary>
-internal sealed class Nvidia : IDisposable
+internal interface INvidia : IDisposable
 {
-    /// <summary>The library and the first card. They are looked for when something is asked for the first time.</summary>
-    private readonly Lent<(nint Library, nint Card)> _its = new(Find, LetGo);
+    string Name { get; }
+    (long Total, long Used) Memory { get; }
+    double? Temperature { get; }
+    double? Speed { get; }
+    double? Power { get; }
+    int? Load { get; }
+    int? Fan { get; }
+}
+
+/// <summary>What NVIDIA's driver tells about one card, through the library that comes with it.</summary>
+internal sealed class Nvidia(bool largest = false) : INvidia
+{
+    private readonly Lent<(nint Library, nint Card)> _its = new(() => Find(largest), LetGo);
+
+    public string Name => _its.Ask(i =>
+    {
+        var text = new byte[128];
+        return Of<ReadName>(i.Library, "nvmlDeviceGetName") is { } read && read(i.Card, text, (uint)text.Length) == 0
+            ? System.Text.Encoding.UTF8.GetString(text).TrimEnd('\0') : "NVIDIA";
+    }) ?? "";
 
     /// <summary>Null on a computer without such a card or without its driver.</summary>
-    private static (nint Library, nint Card)? Find()
+    private static (nint Library, nint Card)? Find(bool largest)
     {
         // Only from where the driver puts it.
         if (!NativeLibrary.TryLoad(OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "nvml.dll") : "libnvidia-ml.so.1", out var library))
@@ -36,9 +53,16 @@ internal sealed class Nvidia : IDisposable
 
         if (Of<Start>(library, "nvmlInit_v2") is { } start && start() == 0)
         {
-            if (Of<Card>(library, "nvmlDeviceGetHandleByIndex_v2") is { } first && first(0, out var card) == 0)
+            if (Of<Card>(library, "nvmlDeviceGetHandleByIndex_v2") is { } at)
             {
-                return (library, card);
+                var count = largest && Of<Count>(library, "nvmlDeviceGetCount_v2") is { } howMany && howMany(out var all) == 0 ? all : 1U;
+                var memory = Of<Sizes>(library, "nvmlDeviceGetMemoryInfo");
+                var card = Largest(count, n => at(n, out var found) == 0 ? found : 0,
+                    c => memory is not null && memory(c, out var sizes) == 0 ? sizes.Total : 0);
+                if (card != 0)
+                {
+                    return (library, card);
+                }
             }
 
             _ = Of<Start>(library, "nvmlShutdown")?.Invoke();
@@ -46,6 +70,26 @@ internal sealed class Nvidia : IDisposable
 
         NativeLibrary.Free(library);
         return null;
+    }
+
+    internal static nint Largest(uint count, Func<uint, nint> at, Func<nint, ulong> memory)
+    {
+        nint chosen = 0;
+        ulong most = 0;
+        for (uint n = 0; n < count; n++)
+        {
+            var card = at(n);
+            if (card != 0)
+            {
+                var size = count > 1 ? memory(card) : 0;
+                if (chosen == 0 || size > most)
+                {
+                    (chosen, most) = (card, size);
+                }
+            }
+        }
+
+        return chosen;
     }
 
     private static void LetGo((nint Library, nint Card) its)
@@ -82,6 +126,12 @@ internal sealed class Nvidia : IDisposable
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Start();
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int Count(out uint count);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int ReadName(nint card, [Out] byte[] name, uint length);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Card(uint number, out nint card);

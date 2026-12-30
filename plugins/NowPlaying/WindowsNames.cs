@@ -26,11 +26,17 @@ internal static class WindowsNames
         ArgumentNullException.ThrowIfNull(id);
 
         // An app from the store is Publisher.App_letters!Name, and a program may be Name.exe, Name.more or com.maker.Name.
-        var name = id[(id.LastIndexOf('!') + 1)..];
-        if (id.Contains('!', StringComparison.Ordinal) && name.Equals("App", StringComparison.OrdinalIgnoreCase))
+        var bang = id.LastIndexOf('!');
+        var name = id[(bang + 1)..];
+        if (bang >= 0)
         {
-            // Many are only called App there.
-            name = id.Split('_')[0].Split('.')[^1];
+            var package = id[..bang].Split('_')[0];
+            var publisher = package.Split('.')[0];
+            if (name.Equals("App", StringComparison.OrdinalIgnoreCase) || name.StartsWith(publisher + ".", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith(package, StringComparison.OrdinalIgnoreCase))
+            {
+                name = package.Split('.')[^1];
+            }
         }
 
         name = name[(name.LastIndexOf('\\') + 1)..];
@@ -42,6 +48,8 @@ internal static class WindowsNames
             // Firefox goes by a number that it makes from its folder. This is the usual one.
             "308046B0AF4A39CB" => "Firefox",
             "MSEdge" or "msedge" => "Edge",
+            "AppleMusicWin" => "Apple Music",
+            "AppleTVWin" => "Apple TV",
             "ZuneMusic" => "Media Player",
             "ZuneVideo" => "Movies & TV",
             "PrimeVideo" => "Prime Video",

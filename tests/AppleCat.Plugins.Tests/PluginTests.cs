@@ -22,6 +22,7 @@ using AppleCat.Core;
 using AppleCat.Core.Extensions;
 using AppleCat.Core.Tests;
 using AppleCat.Irc;
+using Microsoft.Extensions.Time.Testing;
 using NowPlaying;
 using SystemInfo;
 
@@ -32,6 +33,34 @@ public sealed class PluginTests : IDisposable
     private readonly string _folder = Directory.CreateTempSubdirectory("applecat-test-").FullName;
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    [Fact]
+    public void The_computer_can_have_started_before_the_clocks_changed()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var now = new DateTimeOffset(2026, 11, 1, 7, 30, 0, TimeSpan.Zero);
+        Assert.Equal(new DateTime(2026, 11, 1, 1, 30, 0), SystemInfoPlugin.Started(now, TimeSpan.FromHours(2), zone));
+    }
+
+    /// <summary>An alias or script took the name before the plugin was loaded.</summary>
+    internal static async Task OtherCommand(TestApp t, bool script, string name)
+    {
+        if (script)
+        {
+            var source = $"applecat.command('{name}', () => 'Other command');";
+            Assert.Null(t.App.Extensions.Save("other", source) ?? t.App.Extensions.Load("other", isPlugin: false));
+        }
+        else
+        {
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, $"/alias {name} /say Other command"));
+        }
+    }
+
+    internal static void Choose(TestApp t, Conversation where, string name)
+    {
+        var target = new ActionTarget(where);
+        t.App.Extensions.ActionsFor(ActionPlace.Extras, target).Single(a => a.Name == name).RunOn!(target);
+    }
 
     /// <summary>Packs a plugin, installs it and loads it. Those that are given out can be tried by naming their folder.</summary>
     private Extension Install(TestApp t, Type plugin) => Install(t, plugin, _folder);
@@ -75,6 +104,33 @@ public sealed class PluginTests : IDisposable
         Assert.Equal("! Whichever player plays is controlled", t.Listener.Said[^1]);
         Assert.Equal(5, it.OwnSettings.Count);
         Assert.Contains("prev", CommandCompletion.After(t.Network.Server, ["media"], "p")!);
+    });
+
+    private sealed class ChangingComputer : Computer
+    {
+        public override string System => "Here";
+
+        public int Calls { get; private set; }
+
+        public override (long Total, long Free) Memory() => (100, ++Calls * 10);
+    }
+
+    [Fact]
+    public void A_measurement_is_kept_until_the_next_request_for_variables() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock, folder: Path.Combine(_folder, "data"));
+        var computer = new ChangingComputer();
+        using var plugin = new SystemInfoPlugin { ThisComputer = computer };
+        Apart.Start(t, plugin);
+        for (var i = 1; i <= 2; i++)
+        {
+            const string Text = "$sysinfo.memoryload";
+            await t.App.Extensions.PrepareAsync(Text);
+            clock.Advance(TimeSpan.FromSeconds(5));
+            Assert.Equal($"{100 - 10 * i}%", Variables.Fill(Text, t.Network));
+            Assert.Equal(i, computer.Calls);
+        }
     });
 
     [Fact]
@@ -165,6 +221,212 @@ public sealed class PluginTests : IDisposable
         });
     }
 
+    private sealed class Drives(bool known) : Computer
+    {
+        public override string System => "Test";
+
+        public override IReadOnlyList<string> Places() => ["A:", "B:"];
+
+        public override (long Free, long Total) Room(string place) => (0, known ? 500L << 30 : 0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_full_drive_is_different_from_an_unknown_one(bool known) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        using var plugin = new SystemInfoPlugin { ThisComputer = new Drives(known) };
+        Apart.Start(t, plugin);
+        var free = Variables.Fill("$sysinfo.storagefree", t.Network);
+        Assert.Equal(known ? "0 MB" : "", free);
+        foreach (var name in new[] { "storage", "drivespace", "alldrives" })
+        {
+            var answer = Variables.Fill("$sysinfo." + name, t.Network);
+            if (known)
+            {
+                Assert.Contains("0 MB free of 500 GB", answer, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Empty(answer);
+            }
+        }
+    });
+
+    [Theory]
+    [InlineData("base_frequency", 3600000, 3.6)]
+    [InlineData("bios_limit", 3200000, 0)]
+    [InlineData("cpuinfo_max_freq", 4900000, 0)]
+    public void The_top_speed_is_not_the_usual_speed(string name, int speed, double expected)
+    {
+        using var computer = Linux(("sys/devices/system/cpu/cpu0/cpufreq/" + name, speed.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            ("proc/cpuinfo", "cpu MHz : 4800"));
+        Assert.Equal(expected, computer.Speed);
+    }
+
+    [Fact]
+    public void The_usual_speed_can_come_from_the_processor()
+    {
+        using var computer = Linux(("sys/devices/system/cpu/cpu0/acpi_cppc/nominal_freq", "3200"),
+            ("sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", "4900000"));
+        Assert.Equal(3.2, computer.Speed);
+    }
+
+    [Fact]
+    public void A_processor_can_have_its_name_and_cores_outside_cpuinfo()
+    {
+        using var computer = Linux(("proc/cpuinfo", "processor : 0\nCPU architecture : 8\n"),
+            ("proc/device-tree/model", "Small board\0"),
+            ("sys/devices/system/cpu/cpu0/topology/core_id", "1"), ("sys/devices/system/cpu/cpu0/topology/physical_package_id", "0"),
+            ("sys/devices/system/cpu/cpu1/topology/core_id", "1"), ("sys/devices/system/cpu/cpu1/topology/physical_package_id", "0"),
+            ("sys/devices/system/cpu/cpu2/topology/core_id", "1"), ("sys/devices/system/cpu/cpu2/topology/physical_package_id", "1"));
+        Assert.Equal(("Small board", 2), (computer.Processor, computer.Cores));
+    }
+
+    [Theory]
+    [InlineData("Server", "Windows Server 2022 Standard", 20348, "Server 2022")]
+    [InlineData("Server Core", "Windows Server 2025 Datacenter", 26100, "Server 2025")]
+    [InlineData("Client", "Windows 10 Pro", 22621, "11")]
+    [InlineData("Client", "Windows 10 Pro", 19045, "10")]
+    public void Windows_server_is_named_as_a_server(string type, string product, int build, string release)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal(release, WindowsComputer.ReleaseOf(new Version(10, 0, build), type, product));
+        }
+    }
+
+    [Fact]
+    public void A_removed_network_keeps_its_share_of_the_traffic() => OneThread.Run(async () =>
+    {
+        using var first = new ScriptedServer();
+        using var second = new ScriptedServer();
+        var other = second.Config();
+        other.Name = "Other";
+        await using var t = new TestApp(settings: new Settings { Networks = [first.Config(), other] }, folder: Path.Combine(_folder, "data")) { Server = first };
+        using var plugin = new SystemInfoPlugin { ThisComputer = new ChangingComputer() };
+        Apart.Start(t, plugin);
+        var network = t.App.Networks[1];
+        var connecting = Task.WhenAll(t.Network.ConnectAsync(), network.ConnectAsync());
+        try
+        {
+            await Task.WhenAll(first.Accept(), second.Accept());
+            await connecting;
+            await t.Until(() => t.Network.IsConnected && network.IsConnected, "both networks");
+            const string Text = "$sysinfo.applines $sysinfo.apptraffic $sysinfo.applinesall $sysinfo.apptrafficall";
+            var before = Variables.Fill(Text, t.Network);
+            Assert.Contains("received", before, StringComparison.Ordinal);
+            t.App.Networks.Move(1, 0);
+            t.App.Networks.Move(0, 1);
+            Assert.Equal(before, Variables.Fill(Text, t.Network));
+            t.App.Networks.Remove(network);
+            try
+            {
+                Assert.Equal(before, Variables.Fill(Text, t.Network));
+                var lines = t.Network.Moved.LinesReceived + network.Moved.LinesReceived;
+                await first.Send(":s NOTICE me :one more");
+                await t.Until(() => t.Network.Moved.LinesReceived + network.Moved.LinesReceived > lines, "another line");
+                Assert.StartsWith($"{lines + 1} lines received", Variables.Fill("$sysinfo.applinesall", t.Network), StringComparison.Ordinal);
+            }
+            finally
+            {
+                t.App.Networks.Add(network);
+            }
+        }
+        finally
+        {
+            second.Hang();
+        }
+    });
+
+    [Fact]
+    public void The_description_of_installing_is_for_the_Mac() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        using var plugin = new SystemInfoPlugin { IsMac = true, ThisComputer = new ChangingComputer() };
+        var added = Apart.Start(t, plugin);
+        Assert.Equal("when the Mac was set up", added.Variables.Single(v => v.Name == "installed").About);
+    });
+
+    [Fact]
+    public void An_interrupted_record_keeps_the_previous_one()
+    {
+        var file = Path.Combine(_folder, "longest-uptime.txt");
+        File.WriteAllText(file, "7");
+        Assert.Throws<IOException>(() => SystemInfoPlugin.WriteRecord(file, 11, (path, text) =>
+        {
+            File.WriteAllText(path, text[..1]);
+            throw new IOException("Full");
+        }));
+        Assert.Equal("7", File.ReadAllText(file));
+        Assert.Single(Directory.GetFiles(_folder));
+        SystemInfoPlugin.WriteRecord(file, 11, File.WriteAllText);
+        Assert.Equal("11", File.ReadAllText(file));
+    }
+
+    private sealed class OtherCard(long size) : INvidia
+    {
+        public (long Total, long Used) Memory => (size, 3L << 30);
+        public double? Temperature => 48;
+        public double? Speed => 1.8;
+        public double? Power => 27;
+        public int? Load => 22;
+        public int? Fan => 45;
+        public string Name => "NVIDIA Big";
+        public void Dispose() { }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(12)]
+    public void All_the_figures_come_from_the_same_graphics_card(int other)
+    {
+        const string Small = "sys/class/drm/card0/device/";
+        const string Big = "sys/class/drm/card1/device/";
+        using var files = Linux((Small + "uevent", "DRIVER=radeon\nPCI_ID=1002:1001"),
+            (Small + "mem_info_vram_total", "536870912"), (Small + "mem_info_vram_used", "64"), (Small + "gpu_busy_percent", "99"),
+            (Small + "hwmon/hwmon0/name", "radeon"), (Small + "hwmon/hwmon0/temp1_input", "81000"),
+            ("sys/class/hwmon/hwmon0/name", "radeon"), ("sys/class/hwmon/hwmon0/temp1_input", "81000"),
+            (Big + "uevent", "DRIVER=amdgpu\nPCI_ID=1002:1002"), (Big + "mem_info_vram_total", "8589934592"),
+            (Big + "mem_info_vram_used", "0"), (Big + "gpu_busy_percent", "7"), (Big + "hwmon/hwmon1/name", "amdgpu"),
+            (Big + "hwmon/hwmon1/temp1_input", "53000"), (Big + "hwmon/hwmon1/power1_input", "35000000"),
+            (Big + "hwmon/hwmon1/freq1_input", "1900000000"), ("usr/share/hwdata/pci.ids", "1002  AMD\n\t1001  Small\n\t1002  Large\n"));
+        using var c = new LinuxComputer(Path.Combine(_folder, "root"), (_, _) => "", other > 0 ? new OtherCard((long)other << 30) : null);
+        if (other > 8)
+        {
+            Assert.Equal(["NVIDIA Big"], c.Graphics);
+            Assert.Equal((12L << 30, 3L << 30, 22, "nvidia"), (c.GraphicsMemory, c.GraphicsMemoryUsed(), c.GraphicsLoad(), c.GraphicsDriver));
+            Assert.Equal((48.0, 27.0, "45%", 1.8), (c.GraphicsTemperature(), c.GraphicsPower(), c.GraphicsFan(), c.GraphicsSpeed()));
+        }
+        else
+        {
+            Assert.Equal(["AMD Large"], c.Graphics);
+            Assert.Equal((8L << 30, 0L, 7, "amdgpu"), (c.GraphicsMemory, c.GraphicsMemoryUsed(), c.GraphicsLoad(), c.GraphicsDriver));
+            Assert.Equal((53.0, 35.0, "", 1.9), (c.GraphicsTemperature(), c.GraphicsPower(), c.GraphicsFan(), c.GraphicsSpeed()));
+        }
+    }
+
+    [Fact]
+    public void The_largest_Nvidia_card_can_come_after_an_unavailable_one()
+    {
+        Assert.Equal((nint)3, Nvidia.Largest(4, i => i == 1 ? 0 : (nint)i + 1, id => id == 3 ? 12UL : 4UL));
+    }
+
+    [Theory]
+    [InlineData("amdgpu", "", "amdgpu")]
+    [InlineData("nvidia", "NVIDIA Test", "nvidia 600")]
+    public void A_card_without_a_number_only_gets_its_own_name(string driver, string name, string version)
+    {
+        using var computer = Linux(("sys/class/drm/card0/device/uevent", "DRIVER=" + driver),
+            ("sys/class/drm/card0/device/mem_info_vram_total", "8589934592"),
+            ("proc/driver/nvidia/gpus/other/information", "Model: NVIDIA Test"),
+            ("sys/module/nvidia/version", "600"));
+        Assert.Equal(name, string.Join(" ", computer.Graphics));
+        Assert.Equal(version, computer.GraphicsDriver);
+    }
+
     [Fact]
     public void Linux_tells_as_much_as_it_can()
     {
@@ -181,7 +443,7 @@ public sealed class PluginTests : IDisposable
             ("sys/devices/system/cpu/cpu0/cache/index0/level", "1\n"), ("sys/devices/system/cpu/cpu0/cache/index0/type", "Data\n"), ("sys/devices/system/cpu/cpu0/cache/index0/size", "48K\n"), ("sys/devices/system/cpu/cpu0/cache/index0/shared_cpu_list", "0-1\n"),
             ("sys/devices/system/cpu/cpu1/cache/index0/level", "1\n"), ("sys/devices/system/cpu/cpu1/cache/index0/type", "Data\n"), ("sys/devices/system/cpu/cpu1/cache/index0/size", "48K\n"), ("sys/devices/system/cpu/cpu1/cache/index0/shared_cpu_list", "0-1\n"),
             ("sys/devices/system/cpu/cpu0/cache/index3/level", "3\n"), ("sys/devices/system/cpu/cpu0/cache/index3/type", "Unified\n"), ("sys/devices/system/cpu/cpu0/cache/index3/size", "32M\n"), ("sys/devices/system/cpu/cpu0/cache/index3/shared_cpu_list", "0-2\n"),
-            ("sys/class/hwmon/hwmon2/name", "amdgpu\n"), ("sys/class/hwmon/hwmon2/temp1_input", "52000\n"), ("sys/class/hwmon/hwmon2/power1_average", "35000000\n"), ("sys/class/hwmon/hwmon2/fan1_input", "1200\n"), ("sys/class/hwmon/hwmon2/freq1_input", "1900000000\n"),
+            ("sys/class/drm/card1/device/hwmon/hwmon2/name", "amdgpu\n"), ("sys/class/drm/card1/device/hwmon/hwmon2/temp1_input", "52000\n"), ("sys/class/drm/card1/device/hwmon/hwmon2/power1_average", "35000000\n"), ("sys/class/drm/card1/device/hwmon/hwmon2/fan1_input", "1200\n"), ("sys/class/drm/card1/device/hwmon/hwmon2/freq1_input", "1900000000\n"),
             ("sys/block/sr0/device/vendor", "Cat\n"), ("sys/block/sr0/device/model", "DVD 16X\n"), ("sys/block/sr0/size", "2097151\n"),
             ("sys/class/drm/card1/device/uevent", "DRIVER=amdgpu\nPCI_ID=1002:73BF\n"), ("sys/class/drm/card1/device/mem_info_vram_total", "17163091968\n"), ("sys/class/drm/card1/device/mem_info_vram_used", "1073741824\n"),
             ("sys/class/drm/card1/device/gpu_busy_percent", "7\n"), ("sys/class/drm/card1-DP-1/status", "connected\n"), ("sys/class/drm/card1-DP-1/modes", "2560x1440\n1920x1080\n"), ("sys/class/drm/card1-HDMI-1/status", "disconnected\n"),
@@ -392,29 +654,30 @@ public sealed class PluginTests : IDisposable
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
         Install(t, typeof(SystemInfoPlugin));
-        async Task Says(string command, string pattern)
-        {
-            Assert.True(await Type(t, command), command + ": " + t.Listener.Said[^1]);
-            Assert.Matches(pattern, t.Listener.Said[^1]);
-            Assert.DoesNotContain("$", t.Listener.Said[^1], StringComparison.Ordinal);
-            Assert.DoesNotContain("[", t.Listener.Said[^1], StringComparison.Ordinal);
-        }
-
-        await Says("/appstats -me", @"AppleCat has been open for \d+\w.*, was opened 1 time and was open for \d+\w.* in all\. It uses \d+ MB of memory, at most \d+ MB, and took .+ of processor time$");
-        if (Variables.Fill("$sysinfo.apps", t.Network).Length > 0)
-        {
-            await Says("/apps -me", "Open programs: .+");
-        }
-        await Says("/sysmem", @"Memory: .+ of .+ in use \(\d+%\), .+ free$");
-        await Says("/diskspace -me", "Free space: .+");
+        await Says(t, "/appstats -me", @"AppleCat has been open for \d+\w.*, was opened 1 time and was open for \d+\w.* in all\. It uses \d+ MB of memory, at most \d+ MB, and took .+ of processor time$");
+        await Says(t, "/sysmem", @"Memory: .+ of .+ in use \(\d+%\), .+ free$");
+        await Says(t, "/diskspace -me", "Free space: .+");
         Assert.False(await Type(t, "/netstats dogs"));
-
-        // Not every place where this is tested is online.
-        if (Variables.Fill("$sysinfo.adaptertraffic", t.Network).Length > 0)
-        {
-            await Says("/netstats", @"Network traffic since the computer was started .+ ago: .+ received, .+ sent");
-        }
     });
+
+    [Theory]
+    [InlineData("$sysinfo.apps", "/apps -me", "Open programs: .+", "No open programs were reported")]
+    [InlineData("$sysinfo.adaptertraffic", "/netstats", "Network traffic since the computer was started .+ ago: .+ received, .+ sent", "No network traffic was reported")]
+    public void Short_commands_that_need_running_programs_or_a_network(string variable, string command, string pattern, string reason) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        Install(t, typeof(SystemInfoPlugin));
+        Assert.SkipUnless(Variables.Fill(variable, t.Network).Length > 0, reason);
+        await Says(t, command, pattern);
+    });
+
+    private static async Task Says(TestApp t, string command, string pattern)
+    {
+        Assert.True(await Type(t, command), command + ": " + t.Listener.Said[^1]);
+        Assert.Matches(pattern, t.Listener.Said[^1]);
+        Assert.DoesNotContain("$", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain("[", t.Listener.Said[^1], StringComparison.Ordinal);
+    }
 
     [Fact]
     public void What_IRC_took_is_told() => OneThread.Run(async () =>
@@ -430,7 +693,7 @@ public sealed class PluginTests : IDisposable
         Assert.True(await Type(t, "/netstats applecat -me"));
         Assert.Matches(@"IRC traffic since AppleCat was opened .+ ago: \d+ \w+ received, \d+ \w+ sent, \d+ lines received, \d+ lines sent\. In all: \d+ \w+ received, \d+ \w+ sent, \d+ lines received, \d+ lines sent$", t.Listener.Said[^1]);
         Assert.Contains(t.Network.Server.Lines, l => l.Text.StartsWith(t.Network.Title + ": ", StringComparison.Ordinal) && l.Text.EndsWith("sent", StringComparison.Ordinal));
-        Assert.DoesNotContain(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), l => l.Contains("PRIVMSG", StringComparison.Ordinal));
     });
 
     /// <summary>These commands take commas too, so nothing may go out where -me is beside one.</summary>
@@ -460,7 +723,7 @@ public sealed class PluginTests : IDisposable
         // This one is for everyone, and the only one that is.
         Assert.True(await Commands.TypedAsync(t.App, channel, "/sysinfo cores"));
         Assert.EndsWith($":Threads: {Environment.ProcessorCount}", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
-        Assert.Single(server.Received, l => l.Contains("PRIVMSG", StringComparison.Ordinal));
+        Assert.Single(await server.Rest(t), l => l.Contains("PRIVMSG", StringComparison.Ordinal));
     });
 
     [Fact]
@@ -520,6 +783,7 @@ public sealed class PluginTests : IDisposable
 
         var counting = Counting(7);
         moved = new(5, 500, 1, 100);
+        Assert.Equal(new(10, 1000, 2, 200), counting.AllTraffic);
         counting.Keep();
         open.Clear();
         now += TimeSpan.FromHours(1);
@@ -610,6 +874,33 @@ public sealed class PluginTests : IDisposable
         }
     });
 
+    [Theory]
+    [InlineData(3600)]
+    [InlineData(-3600)]
+    public void A_jump_of_the_clock_is_not_playing_time(int jump)
+    {
+        var watch = new TrackWatch();
+        var now = DateTimeOffset.UnixEpoch;
+        IReadOnlyList<string> See(string track, int seconds)
+        {
+            now = now.AddSeconds(seconds);
+            return watch.See(track, now, ["Net/#a"], TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(20));
+        }
+
+        Assert.Empty(See("One", 0));
+        Assert.Empty(See("Two", 5));
+        Assert.Empty(See("Two", 10));
+        Assert.Equal(["Net/#a"], See("Two", 5));
+        Assert.Empty(See("Three", 5));
+        Assert.Empty(See("Three", jump));
+        if (jump < 0)
+        {
+            Assert.Empty(See("Three", 10));
+        }
+
+        Assert.Equal(["Net/#a"], See("Three", 5));
+    }
+
     [Fact]
     public void A_track_is_announced_once_it_has_played_for_a_while()
     {
@@ -617,8 +908,17 @@ public sealed class PluginTests : IDisposable
         var now = new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
         IReadOnlyList<string> See(string? track, int seconds)
         {
-            now = now.AddSeconds(seconds);
-            return watch.See(track, now, ["Net/#a"], TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(3));
+            // Keep checking while it plays, and count every announcement.
+            var told = new List<string>();
+            do
+            {
+                var tick = Math.Min(5, seconds);
+                now = now.AddSeconds(tick);
+                told.AddRange(watch.See(track, now, ["Net/#a"], TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(3)));
+                seconds -= tick;
+            }
+            while (seconds > 0);
+            return told;
         }
 
         // What played already is no news, and one that is skipped isn't told.
@@ -715,6 +1015,7 @@ public sealed class PluginTests : IDisposable
     {
         var count = 0;
         using var slow = new ManualResetEventSlim();
+        var waits = 0;
         var it = new SystemInfo.Remembered((command, words) =>
         {
             Interlocked.Increment(ref count);
@@ -724,13 +1025,21 @@ public sealed class PluginTests : IDisposable
             }
 
             return command + string.Concat(words);
-        });
+        }, task => ++waits != 3 && task.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         Assert.Equal(("ab", "ab", "ac"), (it.Ask("a", ["b"]), it.Ask("a", ["b"]), it.Ask("a", ["c"])));
         Assert.Equal(2, count);
-        Assert.Equal("", it.Ask("slow", []));
-        slow.Set();
+        try
+        {
+            Assert.Equal("", it.Ask("slow", []));
+        }
+        finally
+        {
+            slow.Set();
+        }
+
         Assert.Equal("slow", it.Ask("slow", []));
         Assert.Equal(3, count);
+        Assert.True(waits >= 3);
     }
 
     [Theory]
@@ -764,6 +1073,11 @@ public sealed class PluginTests : IDisposable
     [InlineData("Brave", "Brave")]
     [InlineData("Brave.ABCDEF", "Brave")]
     [InlineData("MSEdge", "Edge")]
+    [InlineData("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", "Media Player")]
+    [InlineData("Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo", "Movies & TV")]
+    [InlineData("AppleInc.AppleMusicWin_nzyj5cx40ttqa!AppleMusicWin", "Apple Music")]
+    [InlineData("AppleInc.AppleTVWin_nzyj5cx40ttqa!AppleInc.AppleTVWin", "Apple TV")]
+    [InlineData("Someone.GoodPlayer_abc!Someone.Something", "GoodPlayer")]
     [InlineData("Microsoft.ZuneMusic_8wekyb3d8bbwe!App", "Media Player")]
     [InlineData("Someone.GoodPlayer_abc!App", "GoodPlayer")]
     [InlineData("com.squirrel.TIDAL.TIDAL", "TIDAL")]
