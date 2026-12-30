@@ -298,7 +298,8 @@ public sealed class BrowserExtrasPlugin : IPlugin
 
     /// <summary>Why a page can't be told to others, or null.</summary>
     internal string? WhyNot(Page? page, string? format = null) => page is null ? "No browser has a page open"
-        : WhyNotAt(page) ?? (page.Address.Length == 0 && Regex.Matches(format ?? _format(), @"\$\{?(?:www\.)?(\w+)").All(n => n.Groups[1].ValueSpan is "link" or "site") ? "The page isn't told. " + SafeLinks.Clean("").WhyNot : null);
+        : WhyNotAt(page) ?? (page.Address.Length == 0 && Regex.Matches(format ?? _format(), @"\$\{?(?:www\.)?(\w+)").All(n =>
+            n.Groups[1].ValueSpan is "link" || (n.Groups[1].ValueSpan is "site" && SiteOf(page).Length == 0)) ? "The page isn't told. " + SafeLinks.Clean("").WhyNot : null);
 
     private async Task<bool> TellAsync(Page page, Func<Task<bool>> tell)
     {

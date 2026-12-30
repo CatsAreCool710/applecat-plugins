@@ -183,6 +183,18 @@ public sealed class WindowsBrowserTests : IDisposable
     });
 
     [Fact]
+    public void A_site_can_be_known_by_its_title_alone() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        WithPages(t, Tab("Song - YouTube") with { Address = "" });
+        var here = t.Network.Open("#a", ConversationKind.Channel);
+        t.App.Current = here;
+        Assert.True(await Commands.TypedAsync(t.App, here, "/www site -me"));
+        Assert.EndsWith("YouTube", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.False(await Commands.TypedAsync(t.App, here, "/www link -me"));
+    });
+
+    [Fact]
     public void Tells_the_page_and_lists_the_tabs() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
