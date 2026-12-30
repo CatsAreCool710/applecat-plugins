@@ -280,6 +280,39 @@ public sealed class NowPlayingTests : IDisposable
         Assert.Equal(("Quiet", false), (AudioFiles.Join(new("a quiet song", "vlc") { File = file, IsFileName = true }, facts).Title, AudioFiles.Join(new("x", "vlc") { File = file, IsFileName = true }, facts).IsFileName));
     }
 
+    [Fact]
+    public void A_track_reaches_the_channel_inside_a_shared_buffer() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a", "#b"), folder: Path.Combine(_folder, "data"), clock: clock) { Server = server };
+        var asked = 0;
+        Apart.Start(t, new NowPlayingPlugin
+        {
+            AskPlayers = () => Task.FromResult<IReadOnlyList<Playing>>([new(Interlocked.Increment(ref asked) == 1 ? "Song" : "Next", "Spotify") { Artist = "Ann" }]),
+            AskAddress = static _ => "https://example.org/song",
+            AskSite = static _ => "YouTube",
+        });
+        await JoinAsync(t, server, "#a", "#b");
+        var a = t.Conversation("#a");
+        t.App.Current = a;
+        Assert.True(await Commands.TypedAsync(t.App, a, "/np auto on"));
+        Assert.True(await Commands.TypedAsync(t.App, a, "/buffer new pets #a #b"));
+        Assert.True(await Commands.TypedAsync(t.App, a, "/np auto list"));
+        Assert.EndsWith("in 1 place", t.Listener.Said[^1], StringComparison.Ordinal);
+        var since = server.Received.Count;
+        var next = server.Expect("PRIVMSG");
+        await t.Until(() =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(5));
+            t.App.Tick();
+            return next.IsCompleted;
+        }, "the track in #a");
+        Assert.Contains("listening to Ann - Next", await next, StringComparison.Ordinal);
+        var line = Assert.Single(await server.Rest(t, since), l => l.StartsWith("PRIVMSG ", StringComparison.Ordinal));
+        Assert.StartsWith("PRIVMSG #a ", line, StringComparison.Ordinal);
+    });
+
     /// <summary>Two networks that have the same name are still two.</summary>
     [Fact]
     public void Each_network_has_its_own_places() => OneThread.Run(async () =>

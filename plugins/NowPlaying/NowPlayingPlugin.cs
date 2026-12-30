@@ -358,7 +358,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     /// <summary>The same for the plugin itself, since two networks can have one name.</summary>
     private static string Key(Conversation where) => $"{where.Network.Config.Id}/{where.Name}";
 
-    private List<Conversation> Announced(Extension applecat) => [.. applecat.App.Conversations.Where(c => c.IsTalk && _isAnnounced(c) == "on")];
+    private List<Conversation> Announced(Extension applecat) => [.. applecat.App.AllConversations.Where(c => c.IsTalk && _isAnnounced(c) == "on")];
 
     private static bool CanTell(Conversation where) => where.Network.IsConnected && (where.Kind != ConversationKind.Channel || where.IsIn);
 
@@ -421,7 +421,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
     /// <summary>Looks what plays now, and tells it where it is time to. They are asked on another thread, and the answer is taken the next time.</summary>
     private void Watch(Extension applecat, Func<string> format)
     {
-        var all = applecat.App.Conversations.Where(c => c.IsTalk).GroupBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var all = applecat.App.AllConversations.Where(c => c.IsTalk).GroupBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var places = _watch.Look(all.Select(c => (c.Key, _isAnnounced(c.Value) == "on")));
         if (places.Count == 0)
         {
@@ -481,7 +481,7 @@ public sealed class NowPlayingPlugin : IPlugin, IDisposable
         foreach (var place in places)
         {
             // It can be turned off, or the conversation closed, while the browser was asked.
-            if (!_isOver && applecat.App.Conversations.Contains(place) && _isAnnounced(place) == "on" && CanTell(place))
+            if (!_isOver && applecat.App.AllConversations.Contains(place) && _isAnnounced(place) == "on" && CanTell(place))
             {
                 await applecat.TellAsync(place, text);
             }

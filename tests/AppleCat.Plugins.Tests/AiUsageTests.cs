@@ -637,7 +637,7 @@ public sealed class AiUsageTests : IDisposable
             var channel = t.Conversation("#a");
             t.App.Current = channel;
             Task<bool> Type(string text) => Commands.TypedAsync(t.App, channel, text);
-            int Sent() => t.App.Conversations.Sum(c => c.Lines.Count(l => l.Kind == LineKind.Action));
+            int Sent() => t.App.AllConversations.Where(c => c.Parts.Count == 0).Sum(c => c.Lines.Count(l => l.Kind == LineKind.Action));
 
             // Nothing was used yet.
             Assert.False(await Type("/aiusage"));
@@ -748,10 +748,12 @@ public sealed class AiUsageTests : IDisposable
             // Once where it is wanted, and not again while nothing more is used.
             Assert.True(await Type("/aiusage auto on"));
             Assert.Equal("! Your AI usage is announced in #a while you work, at most every 60 minutes", t.Listener.Said[^1]);
+            Assert.True(await Type("/buffer new pets #a #b"));
             Assert.True(await Type("/aiusage auto list"));
             Assert.Equal("! Your AI usage is announced in 1 place", t.Listener.Said[^1]);
             await Pass(TimeSpan.FromMinutes(1));
             await t.Until(() => Sent() == 2, "the first announcement");
+            Assert.StartsWith("PRIVMSG #a ", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
             await Pass(TimeSpan.FromMinutes(70));
             Assert.Equal(2, Sent());
 

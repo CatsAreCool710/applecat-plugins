@@ -280,7 +280,7 @@ public sealed class AiUsagePlugin : IPlugin
                 await ReadAsync(applecat);
                 return List(c);
             case ["auto", "list"]:
-                var on = applecat.App.Conversations.Where(w => w.IsTalk && _isAnnounced(w) == "on").ToList();
+                var on = applecat.App.AllConversations.Where(w => w.IsTalk && _isAnnounced(w) == "on").ToList();
                 on.ForEach(w => c.Show(NameOf(w)));
                 return Answer(c, on.Count switch { 0 => "Your AI usage is announced nowhere", 1 => "Your AI usage is announced in 1 place", var count => $"Your AI usage is announced in {count} places" }, true);
             case ["auto"] or ["auto", "on" or "off"]:
@@ -428,11 +428,11 @@ public sealed class AiUsagePlugin : IPlugin
             var now = applecat.App.Clock.GetUtcNow();
             var every = TimeSpan.FromMinutes(int.Parse(_every(), CultureInfo.InvariantCulture));
             return Now() is { } usage && now - usage.UsedAt < _lately
-                ? [.. applecat.App.Conversations.Where(c => c.IsTalk && _isAnnounced(c) == "on" && c.Network.IsConnected && (c.Kind != ConversationKind.Channel || c.IsIn)
+                ? [.. applecat.App.AllConversations.Where(c => c.IsTalk && _isAnnounced(c) == "on" && c.Network.IsConnected && (c.Kind != ConversationKind.Channel || c.IsIn)
                     && (!_told.TryGetValue(KeyOf(c), out var before) || now - before >= every))] : [];
         }
 
-        var isAnnouncedAnywhere = applecat.App.Conversations.Any(c => c.IsTalk && _isAnnounced(c) == "on");
+        var isAnnouncedAnywhere = applecat.App.AllConversations.Any(c => c.IsTalk && _isAnnounced(c) == "on");
         if (_isWatching)
         {
             return;
