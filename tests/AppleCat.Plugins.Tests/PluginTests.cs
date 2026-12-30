@@ -341,6 +341,31 @@ public sealed class PluginTests : IDisposable
     });
 
     [Fact]
+    public void The_description_of_installing_is_for_the_Mac() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        using var plugin = new SystemInfoPlugin { IsMac = true, ThisComputer = new ChangingComputer() };
+        var added = Apart.Start(t, plugin);
+        Assert.Equal("when the Mac was set up", added.Variables.Single(v => v.Name == "installed").About);
+    });
+
+    [Fact]
+    public void An_interrupted_record_keeps_the_previous_one()
+    {
+        var file = Path.Combine(_folder, "longest-uptime.txt");
+        File.WriteAllText(file, "7");
+        Assert.Throws<IOException>(() => SystemInfoPlugin.WriteRecord(file, 11, (path, text) =>
+        {
+            File.WriteAllText(path, text[..1]);
+            throw new IOException("Full");
+        }));
+        Assert.Equal("7", File.ReadAllText(file));
+        Assert.Single(Directory.GetFiles(_folder));
+        SystemInfoPlugin.WriteRecord(file, 11, File.WriteAllText);
+        Assert.Equal("11", File.ReadAllText(file));
+    }
+
+    [Fact]
     public void Linux_tells_as_much_as_it_can()
     {
         var c = Linux(

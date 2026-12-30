@@ -553,6 +553,20 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         }
     }
 
+    internal static void WriteRecord(string file, long up, Action<string, string> write)
+    {
+        var next = file + "." + Path.GetRandomFileName();
+        try
+        {
+            write(next, up.ToString(CultureInfo.InvariantCulture));
+            File.Move(next, file, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(next);
+        }
+    }
+
     private void KeepRecord()
     {
         var up = (long)_computer.Up().TotalMilliseconds;
@@ -561,11 +575,11 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
             return;
         }
 
-        _record = up;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_recordFile)!);
-            File.WriteAllText(_recordFile, _record.ToString(CultureInfo.InvariantCulture));
+            WriteRecord(_recordFile, up, File.WriteAllText);
+            _record = up;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
