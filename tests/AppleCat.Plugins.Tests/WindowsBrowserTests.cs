@@ -69,6 +69,25 @@ public sealed class WindowsBrowserTests : IDisposable
     [InlineData("C:/Users/ann/cats.html", "")]
     public void The_address_bar_leaves_some_out(string value, string address) => Assert.Equal(address, Pages.Typed(value));
 
+    /// <summary>A private window can be the one that plays, so it isn't left out: nothing is told then.</summary>
+    [Fact]
+    public void A_private_window_is_never_told_as_what_plays()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var song = new Playing("Song", "Brave") { Length = TimeSpan.FromMinutes(3) };
+        var seen = new WindowsBrowsers.Seen(1, "https://example.org/one", now);
+        NowPlaying.Page[] tabs = [new("Song - Cats", "", "Brave", 0, false, false, false) { Handle = 1 }];
+        WindowsBrowsers.Seen? Decide((nint, string?)[] shown, WindowsBrowsers.Seen? before) => WindowsBrowsers.Decide(shown, before, song, [1, 2], () => tabs, now.AddMinutes(1));
+
+        // Without a private window, each of these is told.
+        Assert.Equal(seen, Decide([], seen));
+        Assert.Equal(seen.Address, Decide([(1, seen.Address)], null)!.Address);
+        Assert.Null(Decide([(2, null)], null));
+        Assert.Null(Decide([(2, null)], seen));
+        Assert.Null(Decide([(1, seen.Address), (2, null)], null));
+        Assert.Null(Decide([(2, null), (1, seen.Address)], seen));
+    }
+
     /// <summary>What a page is called goes into messages, where nothing of it may turn or color the rest.</summary>
     [Fact]
     public void Titles_of_pages_are_plain_words() => OneThread.Run(async () =>
