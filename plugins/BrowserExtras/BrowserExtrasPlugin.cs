@@ -103,6 +103,9 @@ public sealed class BrowserExtrasPlugin : IPlugin
     /// <summary>For tests, which have no browser.</summary>
     internal Func<(IReadOnlyList<Page> Pages, string WhyNotLast)> Ask { get; set; }
 
+    /// <summary>For tests that hold back a reply without taking up a worker.</summary>
+    internal Func<Task<(IReadOnlyList<Page> Pages, string WhyNotLast)>>? AskAsync { get; set; }
+
     /// <summary>Only on a Mac, which has it.</summary>
     private Func<string> _safari = static () => "off";
 
@@ -460,7 +463,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
     private async Task<IReadOnlyList<Page>> RefreshAsync(long? request = null, bool preparing = false)
     {
         await Browsers.AllowAsync(TakesSafari, Ignored);
-        var asking = Task.Run(Ask);
+        var asking = AskAsync?.Invoke() ?? Task.Run(Ask);
         (IReadOnlyList<Page> Pages, string WhyNotLast) open;
         var late = false;
         try

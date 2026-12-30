@@ -146,18 +146,23 @@ public sealed class WindowsBrowserTests : IDisposable
         t.App.Current = a;
         Assert.True(await Commands.TypedAsync(t.App, a, "/pages"));
         var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var ready = new ManualResetEventSlim();
-        plugin.Ask = () =>
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answered = false;
+        plugin.AskAsync = async () =>
         {
             asked.TrySetResult();
-            Assert.True(ready.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            answered = true;
             return ([Tab("Dogs")], "");
         };
         var pending = Commands.TypedAsync(t.App, b, "/pages dogs");
         string? told = null;
+        bool finished;
         try
         {
             await asked.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.False(pending.IsCompleted);
+            plugin.AskAsync = null;
             plugin.Ask = () => ([Tab("Rabbits")], "");
             if (another)
             {
@@ -171,10 +176,14 @@ public sealed class WindowsBrowserTests : IDisposable
         }
         finally
         {
-            ready.Set();
-            await pending;
+            ready.SetResult();
+            finished = await pending;
         }
 
+        Assert.True(answered);
+        Assert.True(finished);
+        Assert.Contains(another ? "#a" : "#b", client.List!.Title, StringComparison.Ordinal);
+        Assert.Equal(another ? "Rabbits" : "Dogs", ((Page)Assert.Single(client.List.Rows).Tag!).Title);
         if (another)
         {
             client.List!.Buttons[0].Run(client.List.Rows);
@@ -183,8 +192,6 @@ public sealed class WindowsBrowserTests : IDisposable
 
         Assert.StartsWith("PRIVMSG #a ", told, StringComparison.Ordinal);
         Assert.Contains(another ? "Rabbits" : "Cats", told, StringComparison.Ordinal);
-        Assert.Contains(another ? "#a" : "#b", client.List!.Title, StringComparison.Ordinal);
-        Assert.Equal(another ? "Rabbits" : "Dogs", ((Page)Assert.Single(client.List.Rows).Tag!).Title);
     });
 
     [Fact]
