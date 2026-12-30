@@ -32,7 +32,7 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits, bool disabl
     private IReadOnlyDictionary<string, ClaudePrice> _prices = new Dictionary<string, ClaudePrice>();
     private readonly HashSet<string> _large = [];
     private DateTimeOffset _usedAt;
-    private string _version = "";
+    private (DateTimeOffset At, string Name) _version = (default, "");
 
     private sealed record Answer(DateTimeOffset Time, Count Count, double? Cost, string Conversation, string Model, int Searches, bool IsHelper);
 
@@ -92,7 +92,7 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits, bool disabl
             Tools = done.Count(d => d.IsTool),
             Searches = all.Sum(a => a.Searches) + done.Count(d => d.SearchOf is { } id && _answers.GetValueOrDefault(id)?.Searches is not > 0),
             Shortened = done.Count(d => !d.IsTool),
-            Version = _version,
+            Version = _version.Name,
         };
     }
 
@@ -169,7 +169,11 @@ internal sealed class ClaudeCode(string folder, ClaudeLimits limits, bool disabl
                 _last = (time, model, all.In("effort").Text(), count.Read + count.Repeated, all.In("sessionId").Text());
             }
 
-            _version = all.In("version").Text() is { Length: > 0 } version ? version : _version;
+            if (time >= _version.At && all.In("version").Text() is { Length: > 0 } version)
+            {
+                _version = (time, version);
+            }
+
             if (time >= today && message.In("content") is { ValueKind: JsonValueKind.Array } parts)
             {
                 // Only which kind each part is.

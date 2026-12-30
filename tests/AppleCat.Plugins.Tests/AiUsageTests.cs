@@ -124,6 +124,16 @@ public sealed class AiUsageTests : IDisposable
     }
 
     [Fact]
+    public void Reading_an_older_file_last_keeps_the_latest_version()
+    {
+        var reader = new ClaudeCode(_folder, Plan());
+        Write("projects/1.jsonl", Claude(_now, "a", 1).Insert(1, "\"version\":\"3.2\","));
+        Assert.Equal("3.2", reader.Read(_now)!.Version);
+        Write("projects/2.jsonl", Claude(_now.AddHours(-1), "b", 1).Insert(1, "\"version\":\"3.1\","));
+        Assert.Equal("3.2", reader.Read(_now)!.Version);
+    }
+
+    [Fact]
     public void Each_answer_of_Claude_Code_counts_once_and_only_today()
     {
         var claude = new ClaudeCode(_folder, Plan());
