@@ -394,7 +394,7 @@ public sealed class ChannelGuardPlugin : IPlugin
         || People.Has(_applecat.Read(_ops, channel), member.User, channel.Network.Rules.CaseMapping)
         || People.Has(_applecat.Read(_voices, channel), member.User, channel.Network.Rules.CaseMapping);
 
-    /// <summary>Several people can come from one address, and answer only for themselves. Someone who was always alone there can't start over with a new nick.</summary>
+    /// <summary>Several people can come from one address and answer only for themselves.</summary>
     private static Who AsWho(Conversation channel, UserInfo user) => new(user.Nick, user.Host is null ? null : $"{user.User}@{user.Host}", user.Account,
         user.Host is not null && !channel.People.Any(p => !channel.Network.Names.Equals(p.Nick, user.Nick) && string.Equals(p.Member.User.Host, user.Host, StringComparison.OrdinalIgnoreCase)));
 

@@ -88,11 +88,13 @@ public sealed class ChannelGuardTests
         Assert.Equal(1, Offend("bob", "u@h", "bobsaccount"));
         Assert.Equal(2, Offend("ann2", "x@elsewhere", "AnnsAccount"));
 
-        // Without an account the address tells, and who comes back with a new nick starts nothing over.
+        // With no account it takes both the address and the nick to recognize someone.
         Assert.Equal(1, Offend("dan", "d@h2"));
         watch.Left(new("dan", "d@h2", IsAlone: true));
         watch.Came(new("dan2", "d@h2", IsAlone: true));
-        Assert.Equal(2, Offend("dan2", "d@h2"));
+        Assert.Equal(1, Offend("dan2", "d@h2"));
+        watch.Came(new("dan", "d@h2", IsAlone: true));
+        Assert.Equal(2, Offend("dan", "d@h2"));
         Assert.Equal(1, Offend("eve", "d@h2", isAlone: false));
         watch.Rename("eve", "fay");
         Assert.Equal(2, Offend("fay", "d@h2", isAlone: false));
@@ -341,7 +343,8 @@ public sealed class ChannelGuardTests
     {
         using var folder = new Folder();
         using var server = new ScriptedServer();
-        await using var t = new TestApp(server.Config("#a"), clock: null, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(folder.Path, "data")) { Server = server };
         PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
         var connecting = t.Network.ConnectAsync();
         await server.Accept();
@@ -358,13 +361,13 @@ public sealed class ChannelGuardTests
         await server.Send([":ann!guest@web JOIN #a", ":bob!guest@web JOIN #a", .. Lines("ann", 5), ":ann!guest@web PART #a", .. Lines("bob", 1), ":bob!guest@web PRIVMSG #a :spam"]);
         Assert.StartsWith("NOTICE bob :#a: Words that aren't wanted here", await Ticking(t, server.Expect("NOTICE")), StringComparison.Ordinal);
 
-        // Someone who was alone there, and comes back with a new nick after a kick, is the same.
+        // The next guest with that address starts with a warning of their own.
         await server.Send([":dan!dan@home JOIN #a", ":dan!dan@home PRIVMSG #a :spam"]);
         Assert.StartsWith("NOTICE dan ", await Ticking(t, server.Expect("NOTICE")), StringComparison.Ordinal);
         await server.Send([":me!u@h KICK #a dan :Bye", ":dan2!dan@home JOIN #a"]);
-        await Task.Delay(Watch.Grace + TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
+        clock.Advance(Watch.Grace);
         await server.Send(":dan2!dan@home PRIVMSG #a :spam");
-        Assert.Equal("KICK #a dan2 :Words that aren't wanted here", await Ticking(t, server.Expect("KICK")));
+        Assert.StartsWith("NOTICE dan2 ", await Ticking(t, server.Expect("")), StringComparison.Ordinal);
     });
 
     [Fact]
