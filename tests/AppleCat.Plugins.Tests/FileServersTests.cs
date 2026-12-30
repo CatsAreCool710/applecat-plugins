@@ -249,7 +249,7 @@ public sealed class FileServersTests : IDisposable
         await Pass(6);
         Assert.Equal("PRIVMSG Bot :xdcc send #2", await server.Expect("PRIVMSG Bot"));
         Assert.True(await Commands.TypedAsync(t.App, t.App.Current, "/packs wanted"));
-        Assert.Equal(["cat.txt, Bot, failed: you declined it", "pack 2, Bot, asked for"], client.List!.Rows.Select(r => r.Text));
+        Assert.Equal(["cat.txt, Bot #1, failed: you declined it", "pack 2, Bot #2, asked for"], client.List!.Rows.Select(r => r.Text));
     });
 
     [Fact]
@@ -434,6 +434,28 @@ public sealed class FileServersTests : IDisposable
 
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/packs zebra"));
         Assert.StartsWith("zebra.txt", Assert.Single(list.Rows).Text, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void Packs_with_one_name_can_be_told_apart_in_wanted_files() => OneThread.Run(async () =>
+    {
+        var settings = new Settings { Networks = [new NetworkConfig { Name = "One", Nick = "me" }, new NetworkConfig { Name = "Two", Nick = "me" }] };
+        await using var t = new TestApp(settings: settings, folder: Path.Combine(_folder, "data"));
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        var client = new Shown();
+        t.App.Client = client;
+        foreach (var network in t.App.Networks)
+        {
+            network.Handle(Said("Bot", "#1  2x [6B] cat.txt"));
+            network.Handle(Said("Bot", "#2  2x [6B] cat.txt"));
+            Assert.True(await Commands.TypedAsync(t.App, network.Server, "/packs get Bot 1,2"));
+        }
+
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/packs wanted"));
+        var rows = client.List!.Rows;
+        Assert.Equal(4, rows.Select(r => r.Text).Distinct().Count());
+        Assert.StartsWith("cat.txt, Bot #1 on One,", rows[0].Text, StringComparison.Ordinal);
+        Assert.StartsWith("cat.txt, Bot #2 on Two,", rows[3].Text, StringComparison.Ordinal);
     });
 
     private static MessageEvent Said(string nick, string text) => new() { Sender = new IrcSource(nick, "u", "h"), Conversation = "#a", Text = text, Kind = MessageKind.Message };

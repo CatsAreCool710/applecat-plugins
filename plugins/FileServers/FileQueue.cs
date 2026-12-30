@@ -60,7 +60,15 @@ internal sealed class Wanted(ChatNetwork network, FileOffer offer, int number)
 
     public bool IsOver => State is WantedState.Done or WantedState.Failed;
 
-    public string Text => $"{(offer.IsUnnamed && Transfer is { } its ? its.Name : offer.Name)}, {offer.Bot}, " + State switch
+    public string Text(bool withNetwork)
+    {
+        var name = offer.IsUnnamed && Transfer is { } its ? its.Name : offer.Name;
+        var pack = offer.Number > 0 ? $" #{offer.Number}" : "";
+        var where = withNetwork ? $" on {network.Config.Name}" : "";
+        return $"{name}, {offer.Bot}{pack}{where}, {Status}";
+    }
+
+    private string Status => State switch
     {
         WantedState.Waiting => WaitingFor.Length > 0 ? $"waiting for {WaitingFor}" : "waiting",
         WantedState.Asked => "asked for",

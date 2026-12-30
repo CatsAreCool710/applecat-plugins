@@ -105,7 +105,8 @@ public sealed class FileServersPlugin : IPlugin
         });
         _queue.Changed += () =>
         {
-            _wanted.Set(_queue.All.Select(w => new ListEntry(w.Number.ToString(CultureInfo.InvariantCulture), w.Text) { Tag = w }));
+            var several = _queue.All.Any(w => w.Network != _queue.All[0].Network);
+            _wanted.Set(_queue.All.Select(w => new ListEntry(w.Number.ToString(CultureInfo.InvariantCulture), w.Text(several)) { Tag = w }));
             var open = _queue.All.Count(w => !w.IsOver);
             applecat.SetStatus("wanted", open == 0 ? null : open == 1 ? "1 file wanted" : $"{open} files wanted");
         };
