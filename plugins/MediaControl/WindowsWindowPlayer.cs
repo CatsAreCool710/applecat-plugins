@@ -40,6 +40,8 @@ internal sealed partial class WindowPlayer(nint window, uint process, Playing no
 
     public bool IsMuted => isMuted;
 
+    public IReadOnlyList<string> Repeats => ["off", "all"];
+
     public bool Can(Deed deed) => deed switch
     {
         Deed.Stop => !IsPot,

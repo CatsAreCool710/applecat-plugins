@@ -35,6 +35,8 @@ public sealed class MediaTests
 
         public HashSet<Deed> Cannot { get; } = [];
 
+        public IReadOnlyList<string> Repeats { get; init; } = IPlayer.AllRepeats;
+
         public bool Refuses { get; set; }
 
         public List<Order> Done { get; } = [];
@@ -158,6 +160,23 @@ public sealed class MediaTests
         Assert.Equal(answer, said.Text);
         Assert.Equal(level == 125, its.Done.Count == 0);
     }
+
+#if WINDOWS
+    [Theory]
+    [InlineData("Winamp")]
+    [InlineData("WACUP")]
+    public async Task A_window_player_turns_repeat_on_and_off(string name)
+    {
+        IPlayer window = new WindowPlayer(0, 0, new("Song", name), false, "");
+        var player = new Pretend(name) { Repeats = window.Repeats };
+        var media = With(player);
+        Assert.Equal("Repeat all", (await media.RunAsync("repeat", new())).Text);
+        Assert.Equal("Repeat off", (await media.RunAsync("repeat", new())).Text);
+        var answer = await media.RunAsync("repeat one", new());
+        Assert.False(answer.IsDone);
+        Assert.Equal(name + " only has repeat off and all", answer.Text);
+    }
+#endif
 
     [Fact]
     public async Task The_right_player_is_chosen()
