@@ -264,7 +264,7 @@ internal sealed partial class MacComputer(string root, Func<string, string[], st
         return count > 0 ? $"{count} (Homebrew)" : "";
     }
 
-    public override bool IsWireless(string network) => Regex.IsMatch(ask("networksetup", ["-listallhardwareports"]), $@"^Hardware Port: Wi-Fi\s+Device: {Regex.Escape(network)}\s*$", RegexOptions.Multiline);
+    public override bool IsWireless(string network) => Regex.IsMatch(ask("/usr/sbin/networksetup", ["-listallhardwareports"]), $@"^Hardware Port: Wi-Fi\s+Device: {Regex.Escape(network)}\s*$", RegexOptions.Multiline);
 
     // ---- Reading what the commands say.
 
@@ -274,7 +274,7 @@ internal sealed partial class MacComputer(string root, Func<string, string[], st
     {
         try
         {
-            using var all = JsonDocument.Parse(ask("system_profiler", ["-json", kind]));
+            using var all = JsonDocument.Parse(ask("/usr/sbin/system_profiler", ["-json", kind]));
             return Children(all.RootElement.Clone(), kind);
         }
         catch (JsonException)

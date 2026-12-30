@@ -274,6 +274,40 @@ public sealed class PluginTests : IDisposable
         Assert.Equal(("", ""), (LinuxComputer.Run("applecat-there-is-no-such-command", []), Computer.Named("Default string", "To be filled by O.E.M.")));
     }
 
+    /// <summary>The system's own commands are asked, and not what lies in the folder that AppleCat was started from.</summary>
+    [Fact]
+    public void Commands_are_not_looked_for_in_the_current_folder()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no such commands.");
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var (mark, before) = (Path.Combine(_folder, "mark"), Directory.GetCurrentDirectory());
+        string[] names = ["applecat-only-here", "uname"];
+        foreach (var name in names)
+        {
+            var file = Path.Combine(_folder, name);
+            File.WriteAllText(file, $"#!/bin/sh\necho {name} >> '{mark}'\necho meow\n");
+            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        Directory.SetCurrentDirectory(_folder);
+        try
+        {
+            Assert.Equal("", LinuxComputer.Run(names[0], []));
+            Assert.DoesNotContain("meow", LinuxComputer.Run(names[1], []), StringComparison.Ordinal);
+            Assert.NotEmpty(LinuxComputer.Run(names[1], []));
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(before);
+        }
+
+        Assert.False(File.Exists(mark), "a command in the current folder ran");
+    }
+
     [Fact]
     public void Firmware_tells_the_processor_and_the_memory()
     {

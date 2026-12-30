@@ -18,6 +18,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using AppleCat.Core;
 using NowPlaying;
 
 namespace MediaControl;
@@ -100,7 +101,7 @@ internal sealed partial class WindowPlayer(nint window, uint process, Playing no
         try
         {
             using var its = Process.GetProcessById((int)process);
-            if (its.MainModule?.FileName is not { } program)
+            if (its.MainModule?.FileName is not { } file || Programs.Find(file) is not { } program)
             {
                 return false;
             }

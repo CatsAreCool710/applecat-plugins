@@ -491,7 +491,10 @@ public sealed class MacTests : IDisposable
 
     private MacComputer Mac(Dictionary<string, string> answers)
     {
-        string Answer(string command, string[] words) => answers.GetValueOrDefault($"{command} {string.Join(' ', words)}".Trim()) ?? answers.GetValueOrDefault(command, "");
+        string Answer(string command, string[] words) => answers.GetValueOrDefault($"{Name(command)} {string.Join(' ', words)}".Trim()) ?? answers.GetValueOrDefault(Name(command), "");
+
+        // Those that are always in the same folder are asked for with it.
+        static string Name(string command) => command.StartsWith("/usr/sbin/", StringComparison.Ordinal) ? command["/usr/sbin/".Length..] : command;
         return new(_folder, Answer, Answer);
     }
 

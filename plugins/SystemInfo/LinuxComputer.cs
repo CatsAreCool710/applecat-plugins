@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
+using AppleCat.Core;
 
 namespace SystemInfo;
 
@@ -440,9 +441,15 @@ internal sealed partial class LinuxComputer(string root, Func<string, string[], 
     /// <summary>Runs one of the desktop's commands, which gets a moment and no more.</summary>
     internal static string Run(string command, string[] words)
     {
+        // Only the system's own, and none that lies in the folder that AppleCat was started from.
+        if (Programs.Find(command) is not { } program)
+        {
+            return "";
+        }
+
         try
         {
-            var start = new global::System.Diagnostics.ProcessStartInfo(command, words) { RedirectStandardOutput = true, RedirectStandardError = true };
+            var start = new global::System.Diagnostics.ProcessStartInfo(program, words) { RedirectStandardOutput = true, RedirectStandardError = true };
 
             // In words that can be looked for.
             start.Environment["LC_ALL"] = "C.UTF-8";
@@ -460,7 +467,7 @@ internal sealed partial class LinuxComputer(string root, Func<string, string[], 
         }
         catch (Exception e) when (e is global::System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
-            // Not every computer has it.
+            // It can't be run after all.
             return "";
         }
     }
