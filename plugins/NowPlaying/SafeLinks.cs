@@ -79,7 +79,7 @@ internal static partial class SafeLinks
             fragment = "";
         }
 
-        if (uri.UserInfo.Length > 0 || Array.Exists(parts, IsSecret) || IsSecretPath(uri.AbsolutePath) || IsSecretFragment(fragment.TrimStart('#')))
+        if (uri.UserInfo.Length > 0 || Array.Exists(parts, IsSecret) || IsSecretPath(uri.AbsolutePath) || IsSecretFragment(fragment.TrimStart('#')) || IsUnlistedVideo(host, uri.AbsolutePath, parts))
         {
             return (null, "Its address has something like a password or a key in it");
         }
@@ -93,6 +93,22 @@ internal static partial class SafeLinks
         host.Equals("youtu.be", StringComparison.OrdinalIgnoreCase)
         || ((host.Equals("youtube.com", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase))
             && (path == "/watch" || path.StartsWith("/shorts/", StringComparison.Ordinal) || path.StartsWith("/live/", StringComparison.Ordinal)));
+
+    /// <summary>
+    /// Whether it is a video on Vimeo that only opens with its link, which has a key after the number of the
+    /// video: vimeo.com/123456789/0a1b2c3d4e, or ?h=0a1b2c3d4e in a player.
+    /// </summary>
+    private static bool IsUnlistedVideo(string host, string path, string[] parts)
+    {
+        if (!host.Equals("vimeo.com", StringComparison.OrdinalIgnoreCase) && !host.EndsWith(".vimeo.com", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var all = path.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToList();
+        return Array.Exists(parts, p => Name(p).Equals("h", StringComparison.OrdinalIgnoreCase))
+            || all.Zip(all.Skip(1)).Any(p => p.First.All(char.IsAsciiDigit) && p.Second.All(char.IsAsciiHexDigit));
+    }
 
     private static string Name(string part) => Uri.UnescapeDataString(part.Split('=')[0]);
 

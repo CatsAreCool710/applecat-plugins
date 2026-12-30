@@ -46,6 +46,32 @@ public sealed class SafeLinksTests
     [InlineData("", null)]
     public void Addresses_are_fit_to_tell_others(string address, string? told) => Assert.Equal(told, SafeLinks.Clean(address).Address);
 
+    /// <summary>A video that isn't listed only opens with the key in its link, so whoever gets that can see it.</summary>
+    [Theory]
+    [InlineData("https://vimeo.com/123456789", true)]
+    [InlineData("https://vimeo.com/123456789#t=30s", true)]
+    [InlineData("https://vimeo.com/channels/staffpicks/123456789", true)]
+    [InlineData("https://vimeo.com/groups/12345/videos/123456789", true)]
+    [InlineData("https://player.vimeo.com/video/123456789", true)]
+    [InlineData("https://example.org/123456789/0a1b2c3d4e", true)]
+    [InlineData("https://example.org/a?h=0a1b2c3d4e", true)]
+    [InlineData("https://notvimeo.com/123456789/0a1b2c3d4e", true)]
+    [InlineData("https://vimeo.com/123456789/0a1b2c3d4e", false)]
+    [InlineData("https://www.vimeo.com/123456789/0A1B2C3D4E/", false)]
+    [InlineData("https://vimeo.com./123456789/0a1b2c3d4e?share=copy", false)]
+    [InlineData("https://vimeo.com/123456789/%30a1b2c3d4e", false)]
+    [InlineData("https://vimeo.com//123456789//0a1b2c3d4e", false)]
+    [InlineData("https://vimeo.com/manage/videos/123456789/0a1b2c3d4e", false)]
+    [InlineData("https://vimeo.com/123456789?h=0a1b2c3d4e", false)]
+    [InlineData("https://player.vimeo.com/video/123456789?h=0a1b2c3d4e", false)]
+    [InlineData("https://player.vimeo.com/video/123456789?badge=0&%68=0a1b2c3d4e", false)]
+    public void A_video_that_is_not_listed_is_not_told(string address, bool isTold)
+    {
+        var (told, why) = SafeLinks.Clean(address);
+        Assert.Equal(isTold ? address : null, told);
+        Assert.Equal(isTold ? "" : "Its address has something like a password or a key in it", why);
+    }
+
     /// <summary>Links that people send each other every day.</summary>
     [Theory]
     [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ")]

@@ -19,6 +19,7 @@ A page isn't told either when its link has something that could let others in, o
 
 - a name and password, or something called token, session, password, key, code or the like
 - what follows reset, session, token, password, invite or the like in the path, such as `/reset/token/EXAMPLE`
+- the key of a video on Vimeo that isn't listed, such as `vimeo.com/123456789/0a1b2c3d4e`
 - a long mix of letters and digits, as in a link that was shared with you, in the path or behind the `#`
 
 Ordinary links stay as they are: articles, headings such as `#installation`, and the lines, comments and commits of code. A YouTube video is told with nothing after it, neither its time nor the list that it is in.
