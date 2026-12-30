@@ -138,14 +138,15 @@ public sealed class FileServersPlugin : IPlugin
             if (!e.IsOwn && e.RelayedBy is null)
             {
                 var isPrivate = IsPrivate(network, e);
-                if (isPrivate)
+                if (isPrivate && !e.IsHistory)
                 {
                     _queue.Heard(network, e.Sender.Name);
                 }
 
                 if (FileOffers.Said(e.Text, e.Sender.Name, isPrivate) is { } offer)
                 {
-                    Keep(network, [offer with { Channel = isPrivate ? _lists.GetValueOrDefault((network, e.Sender.Name.ToUpperInvariant())).Channel : e.Conversation }]);
+                    var channel = isPrivate ? _lists.GetValueOrDefault((network, e.Sender.Name.ToUpperInvariant())).Channel : e.Conversation;
+                    Keep(network, [offer with { Channel = channel, OfferedAt = e.Time }]);
                 }
             }
 
@@ -177,9 +178,14 @@ public sealed class FileServersPlugin : IPlugin
             _offers[network] = known = new(StringComparer.OrdinalIgnoreCase);
         }
 
+        var now = _applecat.App.Clock.GetUtcNow();
         foreach (var offer in offers)
         {
-            known[offer.Key] = offer;
+            var at = offer.OfferedAt == default ? now : offer.OfferedAt;
+            if (!known.TryGetValue(offer.Key, out var previous) || at >= previous.OfferedAt)
+            {
+                known[offer.Key] = offer with { OfferedAt = at };
+            }
         }
 
         if (known.Count > MostOffers)

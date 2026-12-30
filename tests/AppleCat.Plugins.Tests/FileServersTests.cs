@@ -25,6 +25,7 @@ using AppleCat.Core.Tests;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 using FileServers;
+using Microsoft.Extensions.Time.Testing;
 
 namespace AppleCat.Plugins.Tests;
 
@@ -241,6 +242,61 @@ public sealed class FileServersTests : IDisposable
         Assert.Equal("PRIVMSG Bot :xdcc send #2", await server.Expect("PRIVMSG Bot"));
         Assert.True(await Commands.TypedAsync(t.App, t.App.Current, "/packs wanted"));
         Assert.Equal(["cat.txt, Bot, failed: you declined it", "pack 2, Bot, asked for"], client.List!.Rows.Select(r => r.Text));
+    });
+
+    [Fact]
+    public void A_file_keeps_the_newest_offer_even_when_scrolling_back() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(_folder, "data")) { Server = server };
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        var client = new Shown();
+        t.App.Client = client;
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me Bot", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("Bot") is not null, "the channel");
+        t.App.Current = t.Conversation("#a");
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+        var now = clock.GetUtcNow();
+        t.Network.Handle(Said("Bot", "#7  2x [6B] current.txt") with { Time = now });
+        t.Network.Handle(Said("Bot", "#7  2x [6B] past.txt") with { Time = now.AddDays(-1), IsHistory = true });
+        Assert.True(await Type("/packs"));
+        Assert.StartsWith("current.txt", Assert.Single(client.List!.Rows).Text, StringComparison.Ordinal);
+        t.Network.Handle(Said("Bot", "#7  2x [6B] changed.txt") with { Time = now });
+        Assert.True(await Type("/packs"));
+        Assert.StartsWith("changed.txt", Assert.Single(client.List.Rows).Text, StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Only_a_new_answer_keeps_a_request_open(bool old) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(_folder, "data")) { Server = server };
+        PluginTests.Install(t, typeof(FileServersPlugin), _folder);
+        var client = new Shown();
+        t.App.Client = client;
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me Bot", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("Bot") is not null, "the channel");
+        t.App.Current = t.Conversation("#a");
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+        Assert.True(await Type("/packs get Bot 3"));
+        await server.Expect("PRIVMSG Bot :xdcc send #3");
+        var since = server.Received.Count;
+        t.Network.Handle(Said("Bot", "You are in line") with { Conversation = "Bot", IsHistory = old, Time = clock.GetUtcNow() });
+        clock.Advance(FileQueue.Silence);
+        Assert.True(await Type("/packs wanted"));
+        Assert.Equal(old ? 1 : 0, (await server.Rest(t, since)).Count(l => l == "PRIVMSG Bot :xdcc send #3"));
     });
 
     private static MessageEvent Said(string nick, string text) => new() { Sender = new IrcSource(nick, "u", "h"), Conversation = "#a", Text = text, Kind = MessageKind.Message };
