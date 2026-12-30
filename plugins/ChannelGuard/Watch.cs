@@ -61,23 +61,33 @@ internal sealed class Watch(TimeProvider clock)
     }
 
     /// <summary>Takes in what someone said. Returns what is wrong with it, or null.</summary>
-    public string? See(Who who, string text, Limits limits)
+    public string? See(Who who, string text, Limits limits, DateTimeOffset sent = default)
     {
         var now = clock.GetUtcNow();
         var record = Of(who, now);
 
+        // A slow connection can deliver several messages together. Keep the local clock for the grace period.
+        var at = sent == default || sent > now ? now : sent;
+        if (record.Lines.Count > 0 && (sent > now || at < record.Lines[^1].At))
+        {
+            at = record.Lines[^1].At;
+        }
+
         // Only what a rule needs is kept, and only for as long.
         var (flood, repeat) = (limits.FloodLines > 0 ? limits.FloodTime : TimeSpan.Zero, limits.RepeatTimes > 0 ? limits.RepeatTime : TimeSpan.Zero);
         var longest = flood > repeat ? flood : repeat;
-        bool IsOld(DateTimeOffset at) => longest == TimeSpan.Zero || now - at > longest;
         if (now - _sweptAt > TimeSpan.FromMinutes(1))
         {
             _sweptAt = now;
-            _people.ForEach(p => p.Lines.RemoveAll(l => IsOld(l.At)));
+            foreach (var idle in _people.Where(p => now - p.Last > longest))
+            {
+                idle.Lines.Clear();
+            }
+
             _people.RemoveAll(p => p != record && p.Lines.Count == 0 && p.Offended is null);
         }
 
-        record.Lines.RemoveAll(l => IsOld(l.At));
+        record.Lines.RemoveAll(l => longest == TimeSpan.Zero || at - l.At > longest);
         if (now - record.Offended < Grace)
         {
             return null;
@@ -85,12 +95,12 @@ internal sealed class Watch(TimeProvider clock)
 
         if (longest > TimeSpan.Zero)
         {
-            record.Lines.Add((now, limits.RepeatTimes > 0 ? text.Trim() : ""));
+            record.Lines.Add((at, limits.RepeatTimes > 0 ? text.Trim() : ""));
             record.Lines.RemoveRange(0, Math.Max(0, record.Lines.Count - MostLines));
         }
 
-        var reason = limits.FloodLines > 0 && record.Lines.Count(l => now - l.At <= limits.FloodTime) >= limits.FloodLines ? "Too many messages at once"
-            : limits.RepeatTimes > 0 && record.Lines.Count(l => now - l.At <= limits.RepeatTime && l.Text.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase)) >= limits.RepeatTimes
+        var reason = limits.FloodLines > 0 && record.Lines.Count(l => at - l.At <= limits.FloodTime) >= limits.FloodLines ? "Too many messages at once"
+            : limits.RepeatTimes > 0 && record.Lines.Count(l => at - l.At <= limits.RepeatTime && l.Text.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase)) >= limits.RepeatTimes
                 ? "Saying the same again and again"
             : IsShouting(text, limits) ? "Writing in capitals"
             : limits.Words.Any(w => IsIn(w, text)) ? "Words that aren't wanted here"

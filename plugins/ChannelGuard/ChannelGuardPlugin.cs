@@ -428,7 +428,7 @@ public sealed class ChannelGuardPlugin : IPlugin
             _number("flood_lines"), TimeSpan.FromSeconds(_number("flood_seconds")), _number("repeat_times"), TimeSpan.FromSeconds(_number("repeat_seconds")),
             _number("caps_percent"), _number("caps_letters"),
             [.. $"{_text("all_words")}\n{_applecat.Read(_words, channel)}".Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]);
-        if (watch.See(who, FormattedText.Strip(e.Text), limits) is not { } reason)
+        if (watch.See(who, FormattedText.Strip(e.Text), limits, e.Time) is not { } reason)
         {
             return;
         }

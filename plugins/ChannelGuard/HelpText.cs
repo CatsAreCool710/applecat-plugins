@@ -24,7 +24,7 @@ internal static class HelpText
         It works by itself in channels where you are an operator, and everything is off until you turn it on for a channel. Its limits and what happens hold for every channel that is protected.
         Operators are always left alone, and people with voice unless you change that.
         - `/protect on`: protects this channel from floods, repeats, capitals and unwanted words
-        - `/set ChannelGuard.flood_lines 8`: allows 8 messages, within the seconds in ChannelGuard.flood_seconds
+        - `/set ChannelGuard.flood_lines 8`: 8 messages within the time in ChannelGuard.flood_seconds are a flood
         - `/set ChannelGuard.second ban`: kicks and bans at the second time already
         - `/chanset ChannelGuard.words badword; other*`: words that aren't wanted in this channel only
         - `/autovoice add ann`: gives ann voice whenever ann joins

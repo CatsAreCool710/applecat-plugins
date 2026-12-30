@@ -345,6 +345,59 @@ public sealed class ChannelGuardTests
         }
     });
 
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(1, true)]
+    [InlineData(0, true)]
+    [InlineData(-1, true)]
+    [InlineData(-2, true)]
+    public void A_flood_depends_on_when_the_messages_were_sent(int apart, bool flood) => OneThread.Run(async () =>
+    {
+        using var folder = new Folder();
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock, folder: Path.Combine(folder.Path, "data")) { Server = server };
+        PluginTests.Install(t, typeof(ChannelGuardPlugin), folder.Path);
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :@me ann", ":s 366 me #a :End");
+        await connecting;
+        await t.Until(() => t.Network.Find("#a") is { IsOperator: true }, "the channel");
+        var channel = t.Conversation("#a");
+        t.App.Current = channel;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/protect on"));
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/set ChannelGuard.flood_lines 8"));
+        var since = server.Received.Count;
+        for (var i = 0; i < 8; i++)
+        {
+            t.Network.Handle(new MessageEvent
+            {
+                Sender = new IrcSource("ann", "u", "h"),
+                Conversation = "#a",
+                Text = $"message {i}",
+                Kind = MessageKind.Message,
+                Time = clock.GetUtcNow().AddSeconds(apart switch
+                {
+                    -1 => i switch { 3 => -90, 5 => 120, _ => 0 },
+                    -2 => i == 7 ? 60 : i - 36,
+                    _ => (i - 7) * apart,
+                }),
+            });
+            if (i == 6)
+            {
+                Assert.DoesNotContain(await server.Rest(t, since), l => l.StartsWith("NOTICE ann ", StringComparison.Ordinal));
+            }
+        }
+
+        var sent = await server.Rest(t, since);
+        Assert.Equal(flood ? 1 : 0, sent.Count(l => l.StartsWith("NOTICE ann :#a: Too many messages", StringComparison.Ordinal)));
+    });
+
+    [Fact]
+    public void The_number_in_the_help_is_the_first_message_too_many() =>
+        Assert.Contains("8 messages within", ChannelGuard.HelpText.All, StringComparison.Ordinal);
+
     /// <summary>All of them are here with one address and without an account, as guests of a web page are.</summary>
     [Fact]
     public void A_flood_is_only_blamed_on_who_made_it() => OneThread.Run(async () =>
