@@ -72,6 +72,13 @@ public sealed class SafeLinksTests
         Assert.Equal(isTold ? "" : "Its address has something like a password or a key in it", why);
     }
 
+    [Theory]
+    [InlineData("http://fritz.box/")]
+    [InlineData("https://wiki.corp./")]
+    [InlineData("http://EXAMPLE.ONION/cats")]
+    [InlineData("http://example.onion./cats")]
+    public void Sites_that_not_everyone_can_open_are_not_told(string address) => Assert.Equal((null, "It is on your own network, where others can't open it"), SafeLinks.Clean(address));
+
     /// <summary>Links that people send each other every day.</summary>
     [Theory]
     [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ")]

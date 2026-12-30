@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Text.RegularExpressions;
+using AppleCat.Core;
 
 namespace NowPlaying;
 
@@ -53,8 +54,6 @@ internal static partial class SafeLinks
         "verify", "verification", "confirm", "confirmation", "activate", "activation", "unsubscribe", "account", "share", "shared", "private", "unlisted", "download", "downloads", "key", "keys",
     };
 
-    private static readonly string[] _private = [".local", ".localhost", ".localdomain", ".lan", ".home", ".internal", ".intranet", ".corp", ".private", ".home.arpa", ".test", ".onion"];
-
     /// <summary>The address without traces. Null with the reason when others can't use it or shouldn't have it.</summary>
     public static (string? Address, string WhyNot) Clean(string address)
     {
@@ -65,7 +64,7 @@ internal static partial class SafeLinks
 
         // A name with a dot at its end is the same name.
         var host = uri.Host.TrimEnd('.');
-        if (uri.HostNameType != UriHostNameType.Dns || !host.Contains('.', StringComparison.Ordinal) || Array.Exists(_private, p => host.EndsWith(p, StringComparison.OrdinalIgnoreCase)))
+        if (uri.HostNameType != UriHostNameType.Dns || !LinkPreviews.IsPublicName(host) || host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase))
         {
             return (null, "It is on your own network, where others can't open it");
         }
