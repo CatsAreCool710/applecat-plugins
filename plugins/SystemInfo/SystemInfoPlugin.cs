@@ -143,7 +143,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         _computer = ThisComputer ?? Ask() ?? _computer;
         foreach (var part in Parts().Where(p => !IsMac || !_notOnMac.Contains(p.Name)).Select(p => IsMac && _onMac.TryGetValue(p.Name, out var its) ? p with { Title = its.Title ?? p.Title, About = its.About } : p))
         {
-            applecat.AddVariable(part.Name, part.About, () => (_measured.Value ?? _early)?.GetValueOrDefault(part.Name) ?? part.Read());
+            applecat.AddVariable(part.Name, part.About, () => (_measured.Value ?? Early)?.GetValueOrDefault(part.Name) ?? part.Read());
             _parts.Add(part);
         }
 
@@ -151,7 +151,7 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         applecat.OnVariablesWanted(async names =>
         {
             var values = await MeasureAsync(names);
-            _early = values;
+            _early = new Prepared(values, TimeProvider.System.GetTimestamp());
         });
         ReadRecord(applecat.DataFolder);
         _networks = [.. _app.Networks];
@@ -205,7 +205,15 @@ public sealed partial class SystemInfoPlugin : IPlugin, IDisposable
         Task.Run(() => _parts.Where(p => names.Contains(p.Name)).ToDictionary(p => p.Name, Try));
 
     /// <summary>What was measured for a text that is about to be filled in.</summary>
-    private volatile IReadOnlyDictionary<string, string>? _early;
+    private volatile Prepared? _early;
+
+    private sealed record Prepared(IReadOnlyDictionary<string, string> Values, long At);
+
+    /// <summary>
+    /// What was measured for a text that is filled in now. The slowest of what else it waits for has ten seconds.
+    /// After that it is for another text, which would tell what was true a while ago.
+    /// </summary>
+    private IReadOnlyDictionary<string, string>? Early => _early is { } its && TimeProvider.System.GetElapsedTime(its.At) < TimeSpan.FromSeconds(12) ? its.Values : null;
 
     private async Task<bool> RunAsync(CommandCall c, Extension applecat, Func<string> format)
     {

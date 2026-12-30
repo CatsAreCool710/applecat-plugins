@@ -36,6 +36,9 @@ public sealed class BrowserExtrasPlugin : IPlugin
     private static readonly TimeSpan _longPatience = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan _fresh = TimeSpan.FromSeconds(1);
 
+    /// <summary>For a text that is filled in now, whose other variables have ten seconds at most.</summary>
+    private static readonly TimeSpan _forText = TimeSpan.FromSeconds(12);
+
     private static readonly ImmutableArray<(string Name, string Value)> _presets =
     [
         ("Title, link and browser", "/me is reading $title[ $link][ in $browser]"),
@@ -507,7 +510,7 @@ public sealed class BrowserExtrasPlugin : IPlugin
     {
         lock (_asking)
         {
-            if (!_prepared && (_askedAt == 0 || _clock.GetElapsedTime(_askedAt) >= _fresh))
+            if (_askedAt == 0 || _clock.GetElapsedTime(_askedAt) >= (_prepared ? _forText : _fresh))
             {
                 // Not on the window's own thread, where waiting for a browser could wait for itself.
                 var asking = Task.Run(Ask);

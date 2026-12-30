@@ -46,7 +46,10 @@ internal static class Players
         var volumes = WindowsVolume.Read();
         var sessions = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
         var current = sessions.GetCurrentSession()?.SourceAppUserModelId;
-        var found = await Task.WhenAll(sessions.GetSessions().OrderByDescending(s => s.SourceAppUserModelId == current).Select(s => TryAsync(s, volumes)));
+
+        // Windows doesn't promise the same object for a player each time. So it is known by its program, and by its place among those of that program.
+        var numbered = sessions.GetSessions().GroupBy(s => s.SourceAppUserModelId ?? "").SelectMany(g => g.Select((s, i) => (Session: s, Id: (g.Key, i))));
+        var found = await Task.WhenAll(numbered.OrderByDescending(s => s.Id.Key == current).Select(s => TryAsync(s.Session, s.Id, volumes)));
         List<IPlayer> all = [.. found.OfType<IPlayer>()];
         all.AddRange(WindowsTitles.Find([.. all.Select(p => p.Now.Player)], takesIdle: true)
             .Select(f => new WindowPlayer(f.Window, f.Process, WithVolume(WindowPlayer.Complete(f.Its, f.Window), volumes, out var isMuted, out var mixer), isMuted, mixer)));
@@ -69,11 +72,11 @@ internal static class Players
         (its.Browser.Length > 0 && !WindowsApps.IsNumber(its.Browser) ? its.Browser : its.Player) is var name && names.Contains(name, StringComparer.OrdinalIgnoreCase) ? name : "";
 
     /// <summary>One that is stuck gets a moment, so that the others can still be controlled.</summary>
-    private static async Task<IPlayer?> TryAsync(Session session, Dictionary<string, (int Volume, bool IsMuted)> volumes)
+    private static async Task<IPlayer?> TryAsync(Session session, object id, Dictionary<string, (int Volume, bool IsMuted)> volumes)
     {
         try
         {
-            return await ReadAsync(session, volumes).WaitAsync(TimeSpan.FromMilliseconds(500));
+            return await ReadAsync(session, id, volumes).WaitAsync(TimeSpan.FromMilliseconds(500));
         }
         catch (Exception e) when (e is COMException or TimeoutException)
         {
@@ -82,7 +85,7 @@ internal static class Players
         }
     }
 
-    private static async Task<IPlayer?> ReadAsync(Session session, Dictionary<string, (int Volume, bool IsMuted)> volumes)
+    private static async Task<IPlayer?> ReadAsync(Session session, object key, Dictionary<string, (int Volume, bool IsMuted)> volumes)
     {
         if (session.GetPlaybackInfo() is not { PlaybackStatus: State.Playing or State.Paused or State.Stopped } info || await session.TryGetMediaPropertiesAsync() is not { } media)
         {
@@ -108,12 +111,12 @@ internal static class Players
             IsShuffled = info.IsShuffleActive == true,
             Repeat = info.AutoRepeatMode switch { MediaPlaybackAutoRepeatMode.Track => "repeat track", MediaPlaybackAutoRepeatMode.List => "repeat all", _ => "" },
         }, volumes, out var isMuted, out var mixer);
-        return new SessionPlayer(session, info.Controls, time.StartTime, its, isMuted, mixer);
+        return new SessionPlayer(session, key, info.Controls, time.StartTime, its, isMuted, mixer);
     }
 
-    private sealed class SessionPlayer(Session session, GlobalSystemMediaTransportControlsSessionPlaybackControls can, TimeSpan start, Playing now, bool isMuted, string mixer) : IPlayer
+    private sealed class SessionPlayer(Session session, object id, GlobalSystemMediaTransportControlsSessionPlaybackControls can, TimeSpan start, Playing now, bool isMuted, string mixer) : IPlayer
     {
-        public object Id => session;
+        public object Id => id;
 
         public Playing Now => now;
 
