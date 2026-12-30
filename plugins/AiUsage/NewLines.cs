@@ -127,7 +127,14 @@ internal sealed class NewLines(string folder, string? archive = null)
             {
                 if (!isTooLong)
                 {
-                    reader(buffer.AsMemory(start, stop - start));
+                    try
+                    {
+                        reader(buffer.AsMemory(start, stop - start));
+                    }
+                    catch (Exception e) when (e is InvalidOperationException or FormatException or System.Text.Json.JsonException)
+                    {
+                        // JSON can be readable until the first time a string in it is used.
+                    }
                 }
 
                 (start, isTooLong) = (stop + 1, false);

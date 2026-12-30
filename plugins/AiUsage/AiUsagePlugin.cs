@@ -237,7 +237,20 @@ public sealed class AiUsagePlugin : IPlugin
             lock (_reading)
             {
                 _open = _agents.Where(a => IsRunning(a.Program)).Select(a => a.Id).ToHashSet();
-                _known = [.. _agents.Select(a => (Agent: a, Usage: a.Read(now))).Where(u => u.Usage is not null).Select(u => (u.Agent, u.Usage!)).OrderByDescending(u => u.Item2.UsedAt)];
+                Usage? Read(IAgent agent)
+                {
+                    try
+                    {
+                        return agent.Read(now);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException or System.Text.Json.JsonException)
+                    {
+                        // The other app can still answer.
+                        return _known.FirstOrDefault(k => k.Agent == agent).Usage;
+                    }
+                }
+
+                _known = [.. _agents.Select(a => (Agent: a, Usage: Read(a))).Where(u => u.Usage is not null).Select(u => (u.Agent, u.Usage!)).OrderByDescending(u => u.Item2.UsedAt)];
             }
         });
     }

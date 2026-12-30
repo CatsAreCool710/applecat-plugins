@@ -415,6 +415,26 @@ public sealed class AiUsageTests : IDisposable
     }
 
     [Fact]
+    public void A_damaged_line_leaves_the_good_ones_before_and_after_it()
+    {
+        var path = Write("sessions/one.jsonl", Begin("one") + Record(_now, "a", 100));
+        var broken = Encoding.UTF8.GetBytes(Record(_now, "x", 90));
+        broken[Array.IndexOf(broken, (byte)'x')] = 0xff;
+        using (var file = File.Open(path, FileMode.Append))
+        {
+            file.Write(broken);
+        }
+
+        Write("sessions/one.jsonl", Record(_now, "b", 30));
+        Write("projects/here/one.jsonl", Claude(_now, "one", 1));
+        var codex = new Codex(_folder);
+        Assert.Equal(130, codex.Read(_now)!.Today.Count.Tokens);
+        Assert.Equal(101, new ClaudeCode(_folder, Plan()).Read(_now)!.Today.Count.Tokens);
+        Write("sessions/one.jsonl", Record(_now, "c", 5));
+        Assert.Equal(135, codex.Read(_now)!.Today.Count.Tokens);
+    }
+
+    [Fact]
     public void Tools_searches_and_the_time_worked_are_counted_once()
     {
         string Answer(int minute, string id, string content) => $$$$$$"""{"type":"assistant","version":"3.1","sessionId":"s1","timestamp":"{{{{{{Text(_now.AddMinutes(minute))}}}}}}","message":{"id":"{{{{{{id}}}}}}","model":"claude-opus-5-6","content":[{{{{{{content}}}}}}],"usage":{"input_tokens":1,"output_tokens":1,"server_tool_use":{"web_search_requests":1}}}}""" + "\n";
