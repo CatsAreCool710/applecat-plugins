@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "NowPlaying",
-  "version": "1.11.1",
+  "version": "1.11.2",
   "about": "Adds /np, which tells others what is playing in Spotify, Brave, VLC or nearly any other player or browser, and on the Mac in Apple Music, Spotify, Apple TV, VLC, QuickTime Player and browsers like Chrome. It can announce each new track by itself. Its variables, such as $np.track, work in aliases, messages and scripts.",
   "author": "Jeremiah Ticket",
   "group": "Music and computer",
@@ -14,6 +14,12 @@
     "macos"
   ],
   "changes": [
+    {
+      "version": "1.11.2",
+      "what": [
+        "$np.link and $trackurl have the link in Chrome, Brave, Edge and the like also when only their address bar tells it"
+      ]
+    },
     {
       "version": "1.11.1",
       "what": [

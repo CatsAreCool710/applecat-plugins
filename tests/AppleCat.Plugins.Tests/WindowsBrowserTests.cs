@@ -70,6 +70,16 @@ public sealed class WindowsBrowserTests : IDisposable
     [InlineData("C:/Users/ann/cats.html", "")]
     public void The_address_bar_leaves_some_out(string value, string address) => Assert.Equal(address, Pages.Typed(value));
 
+    /// <summary>A page of Chrome often has no address to tell, though the box above it does.</summary>
+    [Fact]
+    public void The_address_bar_is_asked_when_the_page_does_not_tell()
+    {
+        Assert.Equal("https://youtube.com/watch?v=abc", Pages.Either("", () => "youtube.com/watch?v=abc"));
+        Assert.Equal("", Pages.Either("", () => null));
+        Assert.Equal("", Pages.Either("", () => "words to search for"));
+        Assert.Equal("https://example.org/one", Pages.Either("https://example.org/one", () => throw new InvalidOperationException("Not needed")));
+    }
+
     /// <summary>A private window can be the one that plays, so it isn't left out: nothing is told then.</summary>
     [Fact]
     public void A_private_window_is_never_told_as_what_plays()

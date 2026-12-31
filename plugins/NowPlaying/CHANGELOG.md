@@ -1,5 +1,9 @@
 # Changes in NowPlaying
 
+## 1.11.2
+
+- $np.link and $trackurl have the link in Chrome, Brave, Edge and the like also when only their address bar tells it
+
 ## 1.11.1
 
 - Showing what plays in the status bar doesn't hold up typing
