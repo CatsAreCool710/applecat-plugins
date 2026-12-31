@@ -430,6 +430,8 @@ public sealed class FileServersTests : IDisposable
         t.Network.CheckNow();
         await server.Accept();
         await server.Expect("JOIN");
+        // The server can have that before this side knows that it is connected.
+        await t.Until(() => t.Network.IsConnected, "the connection");
         var since = server.Received.Count;
         Assert.True(await Type("/packs wanted"));
         Assert.All(client.List.Rows, r => Assert.EndsWith("waiting for #a", r.Text, StringComparison.Ordinal));
