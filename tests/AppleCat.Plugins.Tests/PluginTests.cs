@@ -165,7 +165,7 @@ public sealed class PluginTests : IDisposable
         Assert.False(await Type(t, "/sysinfo nothing"));
         Assert.Contains("cpuload", Completion.Start(t.Network.Server, "/sysinfo cpu", 12)!.Choices);
         Assert.True(it.OwnSettings[0].HasVariables);
-        Assert.DoesNotContain("$", Variables.Fill("$sysinfo.edition $sysinfo.version $sysinfo.build $sysinfo.cpuspeed $sysinfo.cpuload $sysinfo.gpumemory $sysinfo.screens $sysinfo.scale $sysinfo.theme $sysinfo.audio $sysinfo.connection $sysinfo.traffic $sysinfo.started $sysinfo.processes", t.Network), StringComparison.Ordinal);
+        Assert.DoesNotContain("$", Variables.Fill((OperatingSystem.IsMacOS() ? "" : "$sysinfo.edition ") + "$sysinfo.version $sysinfo.build $sysinfo.cpuspeed $sysinfo.cpuload $sysinfo.gpumemory $sysinfo.screens $sysinfo.scale $sysinfo.theme $sysinfo.audio $sysinfo.connection $sysinfo.traffic $sysinfo.started $sysinfo.processes", t.Network), StringComparison.Ordinal);
         foreach (var name in new[] { "memoryused", "memoryfree", "storage", "uptime", "screen" })
         {
             Assert.NotEqual("$sysinfo." + name, Variables.Fill("$sysinfo." + name, t.Network));
@@ -669,7 +669,9 @@ public sealed class PluginTests : IDisposable
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
         Install(t, typeof(SystemInfoPlugin));
-        await Says(t, "/appstats -me", @"AppleCat has been open for \d+\w.*, was opened 1 time and was open for \d+\w.* in all\. It uses \d+ MB of memory, at most \d+ MB, and took .+ of processor time$");
+        // A Mac doesn't tell the most.
+        var most = OperatingSystem.IsMacOS() ? "" : @", at most \d+ MB";
+        await Says(t, "/appstats -me", $@"AppleCat has been open for \d+\w.*, was opened 1 time and was open for \d+\w.* in all\. It uses \d+ MB of memory{most}, and took .+ of processor time$");
         await Says(t, "/sysmem", @"Memory: .+ of .+ in use \(\d+%\), .+ free$");
         await Says(t, "/diskspace -me", "Free space: .+");
         Assert.False(await Type(t, "/netstats dogs"));
@@ -682,7 +684,8 @@ public sealed class PluginTests : IDisposable
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
         Install(t, typeof(SystemInfoPlugin));
-        Assert.SkipUnless(Variables.Fill(variable, t.Network).Length > 0, reason);
+        // One that this system doesn't have stays as it is written.
+        Assert.SkipWhen(Variables.Fill(variable, t.Network) is var filled && (filled.Length == 0 || filled == variable), reason);
         await Says(t, command, pattern);
     });
 

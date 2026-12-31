@@ -101,7 +101,7 @@ public sealed class RulesTests : IDisposable
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
         var it = PluginTests.Install(t, type, _folder);
         var text = File.ReadAllText(Path.Combine(_root, "plugins", name, "README.md"));
-        var missing = it.Commands.Select(c => "/" + c.Command.Name).Concat(it.Variables.Select(v => $"${it.VariableSpace}.{v.Name}")).Concat(it.OwnSettings.Select(s => s.Label.Split(" (")[0].Split(':')[0]))
+        var missing = it.Commands.Select(c => "/" + c.Command.Name).Concat(it.Variables.Select(v => $"${it.VariableSpace}.{v.Name}")).Concat(it.OwnSettings.Select(s => s.Label.Split(" (")[0].Split(':')[0].Split(", such as")[0]))
             .Where(n => !text.Contains(n, StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.True(missing.Count == 0, $"{name}'s README doesn't have {string.Join(", ", missing)}");
 
