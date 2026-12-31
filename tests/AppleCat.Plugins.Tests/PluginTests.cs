@@ -314,6 +314,21 @@ public sealed class PluginTests : IDisposable
             await Task.WhenAll(first.Accept(), second.Accept());
             await connecting;
             await t.Until(() => t.Network.IsConnected && network.IsConnected, "both networks");
+
+            // Each still says a line or two of its own after that, which would count in between.
+            var (last, since) = (-1L, TimeProvider.System.GetTimestamp());
+            await t.Until(
+                () =>
+                {
+                    var now = t.Network.Moved.LinesSent + network.Moved.LinesSent;
+                    if (now != last)
+                    {
+                        (last, since) = (now, TimeProvider.System.GetTimestamp());
+                    }
+
+                    return TimeProvider.System.GetElapsedTime(since) > TimeSpan.FromMilliseconds(400);
+                },
+                "the first lines to be sent");
             const string Text = "$sysinfo.applines $sysinfo.apptraffic $sysinfo.applinesall $sysinfo.apptrafficall";
             var before = Variables.Fill(Text, t.Network);
             Assert.Contains("received", before, StringComparison.Ordinal);
