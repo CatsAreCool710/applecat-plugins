@@ -1,7 +1,7 @@
 {
   "kind": "plugin",
   "name": "BrowserExtras",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "about": "Adds /www, which tells others the page that is open in your browser, and /pages, which lists the open tabs of Firefox, Chrome, Brave, Edge and the like, to share or copy one. On the Mac, Firefox can't be asked. Nothing is asked of any website, and private windows are never told.",
   "author": "Jeremiah Ticket",
   "group": "Music and computer",
@@ -13,6 +13,12 @@
     "macos"
   ],
   "changes": [
+    {
+      "version": "1.5.2",
+      "what": [
+        "An address that you are still typing in Chrome, Brave, Edge and the like isn't told as the address of the page"
+      ]
+    },
     {
       "version": "1.5.1",
       "what": [

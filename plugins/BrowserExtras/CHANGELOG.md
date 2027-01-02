@@ -1,5 +1,9 @@
 # Changes in BrowserExtras
 
+## 1.5.2
+
+- An address that you are still typing in Chrome, Brave, Edge and the like isn't told as the address of the page
+
 ## 1.5.1
 
 - Browsers that you ignore don't hold up the others

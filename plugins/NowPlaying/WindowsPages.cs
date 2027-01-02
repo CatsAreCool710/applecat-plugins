@@ -81,7 +81,7 @@ internal static partial class WindowsPages
     }
 
     /// <summary>The address of the page that a window shows, or empty.</summary>
-    public static string AddressOf(nint window, string program) => Either(OfPage(window, program), () => InAddressBar(window, unlessTyping: true));
+    public static string AddressOf(nint window, string program) => Either(OfPage(window, program), () => InAddressBar(window));
 
     /// <summary>Chrome and its kin only tell about their pages while they work for a screen reader, and about their own window always.</summary>
     internal static string Either(string ofPage, Func<string?> inAddressBar) => ofPage.Length > 0 ? ofPage : Typed(inAddressBar() ?? "");
@@ -115,7 +115,7 @@ internal static partial class WindowsPages
             {
                 var left = 4000;
                 FindTabs(root, tabs, 0, ref left, withIdentity);
-                address = Either(address, () => InAddressBar(window, unlessTyping: false));
+                address = Either(address, () => InAddressBar(window));
             }
 
             if (tabs.Count == 0 && IsOnTop(window))
@@ -216,15 +216,14 @@ internal static partial class WindowsPages
         }
     }
 
-    /// <param name="unlessTyping">Nothing while the box has the focus, as another address can be half written in it.</param>
-    private static string? InAddressBar(nint window, bool unlessTyping)
+    private static string? InAddressBar(nint window)
     {
         var left = 4000;
-        return Ask(window) is { } root ? InAddressBar(root, 0, ref left, unlessTyping) : null;
+        return Ask(window) is { } root ? InAddressBar(root, 0, ref left) : null;
     }
 
     /// <summary>What the box for addresses has in it, which is the first box to type in outside the page.</summary>
-    private static string? InAddressBar(IAccessible from, int depth, ref int left, bool unlessTyping)
+    private static string? InAddressBar(IAccessible from, int depth, ref int left)
     {
         if (depth > 16)
         {
@@ -243,10 +242,11 @@ internal static partial class WindowsPages
                 var role = child.get_accRole(0) as int? ?? 0;
                 if (role is TextBox or Combo && child.get_accValue(0) is { Length: > 0 } value)
                 {
-                    return unlessTyping && ((child.get_accState(0) as int? ?? 0) & Focused) != 0 ? "" : value;
+                    // While the box has the focus, another address can be half written in it.
+                    return ((child.get_accState(0) as int? ?? 0) & Focused) != 0 ? "" : value;
                 }
 
-                if (role is not (Document or TabList) && InAddressBar(child, depth + 1, ref left, unlessTyping) is { } found)
+                if (role is not (Document or TabList) && InAddressBar(child, depth + 1, ref left) is { } found)
                 {
                     return found;
                 }

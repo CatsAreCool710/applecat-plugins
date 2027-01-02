@@ -1,5 +1,9 @@
 # Changes in SystemInfo
 
+## 1.12.2
+
+- The programs that it asks on Linux can't take keys that you type in the terminal version
+
 ## 1.12.1
 
 - Counts the traffic of networks that you removed

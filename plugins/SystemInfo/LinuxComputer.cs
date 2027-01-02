@@ -487,11 +487,12 @@ internal sealed partial class LinuxComputer(string root, Func<string, string[], 
 
         try
         {
-            var start = new global::System.Diagnostics.ProcessStartInfo(program, words) { RedirectStandardOutput = true, RedirectStandardError = true };
+            var start = new global::System.Diagnostics.ProcessStartInfo(program, words) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
 
             // In words that can be looked for.
             start.Environment["LC_ALL"] = "C.UTF-8";
             using var process = global::System.Diagnostics.Process.Start(start)!;
+            process.StandardInput.Close();
             process.ErrorDataReceived += static (_, _) => { };
             process.BeginErrorReadLine();
             var text = process.StandardOutput.ReadToEndAsync();
